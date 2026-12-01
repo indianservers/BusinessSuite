@@ -9,13 +9,23 @@ class InventoryProductionOrderForm extends StatefulWidget {
     super.key,
     required this.api,
     required this.scopeHeaders,
-    required this.bom,
-  });
+    required Json bom,
+  }) : record = bom,
+       posting = false;
+
+  const InventoryProductionOrderForm.post({
+    super.key,
+    required this.api,
+    required this.scopeHeaders,
+    required Json order,
+  }) : record = order,
+       posting = true;
 
   static const endpoint = '/srm/inventory/manufacturing/orders';
   final ApiClient api;
   final Map<String, String> scopeHeaders;
-  final Json bom;
+  final Json record;
+  final bool posting;
 
   @override
   State<InventoryProductionOrderForm> createState() =>
@@ -34,6 +44,14 @@ class _InventoryProductionOrderFormState
   bool _saving = false;
   bool _uncertain = false;
   String? _error;
+
+  num? get _remaining {
+    final planned = num.tryParse("${widget.record['planned_quantity'] ?? ''}");
+    final completed = num.tryParse(
+      "${widget.record['completed_quantity'] ?? 0}",
+    );
+    return planned == null || completed == null ? null : planned - completed;
+  }
 
   Future<List<Json>> _loadWarehouses() {
     final result = loadActiveInventoryWarehouses(
@@ -65,27 +83,35 @@ class _InventoryProductionOrderFormState
       _error = null;
     });
     try {
-      await widget.api.request(
-        'POST',
-        InventoryProductionOrderForm.endpoint,
-        scopeHeaders: widget.scopeHeaders,
-        data: {
-          'bom_id': widget.bom['id'],
-          'planned_quantity': _quantity,
-          'order_date': _date.toIso8601String().split('T').first,
-          if (_warehouse != null) 'warehouse_id': _warehouse,
-          if (_notes.isNotEmpty) 'notes': _notes,
-        },
-      );
+      final saved =
+          await widget.api.request(
+                'POST',
+                widget.posting
+                    ? "${InventoryProductionOrderForm.endpoint}/${widget.record['id']}/post"
+                    : InventoryProductionOrderForm.endpoint,
+                scopeHeaders: widget.scopeHeaders,
+                data: {
+                  if (widget.posting)
+                    'completed_quantity': _quantity
+                  else ...{
+                    'bom_id': widget.record['id'],
+                    'planned_quantity': _quantity,
+                    'order_date': _date.toIso8601String().split('T').first,
+                    if (_notes.isNotEmpty) 'notes': _notes,
+                  },
+                  if (_warehouse != null) 'warehouse_id': _warehouse,
+                },
+              )
+              as Json;
       if (mounted && widget.api.sessionRevision == _revision) {
-        Navigator.pop(context, true);
+        Navigator.pop(context, saved);
       }
     } on ApiFailure catch (error) {
       if (mounted && widget.api.sessionRevision == _revision) {
         setState(() {
           _uncertain = error.status == null || error.status! >= 500;
           _error = _uncertain
-              ? 'Creation could not be confirmed. Check Production Orders before trying again.'
+              ? 'The server could not confirm this action. Check Production Orders before trying again.'
               : error.message;
         });
       }
@@ -97,12 +123,19 @@ class _InventoryProductionOrderFormState
   @override
   Widget build(BuildContext context) {
     final revision = _revision;
+    final warehouseDefault = widget.posting
+        ? 'Use order or product default'
+        : 'Use finished product default';
     final disabled =
         _saving || _uncertain || widget.api.sessionRevision != revision;
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Create production order')),
+        appBar: AppBar(
+          title: Text(
+            widget.posting ? 'Post production' : 'Create production order',
+          ),
+        ),
         body: Form(
           key: _form,
           child: SingleChildScrollView(
@@ -112,9 +145,15 @@ class _InventoryProductionOrderFormState
               children: [
                 ListTile(
                   title: Text(
-                    "${widget.bom['bom_name'] ?? 'Bill of materials'}",
+                    widget.posting
+                        ? "${widget.record['production_number']}"
+                        : "${widget.record['bom_name'] ?? 'Bill of materials'}",
                   ),
-                  subtitle: Text("${widget.bom['bom_number'] ?? ''}"),
+                  subtitle: Text(
+                    widget.posting
+                        ? 'Remaining quantity ${_remaining ?? 'unavailable'}'
+                        : "${widget.record['bom_number'] ?? ''}",
+                  ),
                 ),
                 TextFormField(
                   enabled: !disabled,
@@ -122,31 +161,41 @@ class _InventoryProductionOrderFormState
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(
-                    labelText: 'Planned quantity',
+                  decoration: InputDecoration(
+                    labelText: widget.posting
+                        ? 'Completed quantity'
+                        : 'Planned quantity',
                   ),
                   onChanged: (value) => _quantity = value.trim(),
                   validator: (value) {
                     final amount = num.tryParse(value?.trim() ?? '');
-                    return amount == null || !amount.isFinite || amount <= 0
-                        ? 'Enter a quantity greater than zero.'
+                    if (amount == null || !amount.isFinite || amount <= 0) {
+                      return 'Enter a quantity greater than zero.';
+                    }
+                    final remaining = _remaining;
+                    return widget.posting &&
+                            remaining != null &&
+                            amount > remaining
+                        ? 'Enter a quantity no greater than $remaining.'
                         : null;
                   },
                 ),
-                ListTile(
-                  title: const Text('Order date'),
-                  subtitle: Text(
-                    MaterialLocalizations.of(context).formatShortDate(_date),
+                if (!widget.posting)
+                  ListTile(
+                    title: const Text('Order date'),
+                    subtitle: Text(
+                      MaterialLocalizations.of(context).formatShortDate(_date),
+                    ),
+                    trailing: const Icon(Icons.calendar_today_outlined),
+                    onTap: disabled ? null : _chooseDate,
                   ),
-                  trailing: const Icon(Icons.calendar_today_outlined),
-                  onTap: disabled ? null : _chooseDate,
-                ),
-                TextFormField(
-                  enabled: !disabled,
-                  decoration: const InputDecoration(labelText: 'Notes'),
-                  maxLines: 2,
-                  onChanged: (value) => _notes = value.trim(),
-                ),
+                if (!widget.posting)
+                  TextFormField(
+                    enabled: !disabled,
+                    decoration: const InputDecoration(labelText: 'Notes'),
+                    maxLines: 2,
+                    onChanged: (value) => _notes = value.trim(),
+                  ),
                 FutureBuilder<List<Json>>(
                   future: _warehouses,
                   builder: (context, snapshot) {
@@ -172,11 +221,11 @@ class _InventoryProductionOrderFormState
                           ),
                           isExpanded: true,
                           initialValue: _warehouse,
-                          hint: const Text('Use finished product default'),
+                          hint: Text(warehouseDefault),
                           items: [
-                            const DropdownMenuItem(
+                            DropdownMenuItem(
                               value: null,
-                              child: Text('Use finished product default'),
+                              child: Text(warehouseDefault),
                             ),
                             for (final row in snapshot.data ?? const <Json>[])
                               DropdownMenuItem(
@@ -192,7 +241,11 @@ class _InventoryProductionOrderFormState
                         const SizedBox(height: 12),
                         FilledButton(
                           onPressed: disabled ? null : _create,
-                          child: Text(_saving ? 'Creating…' : 'Create order'),
+                          child: Text(
+                            widget.posting
+                                ? (_saving ? 'Posting…' : 'Post stock')
+                                : (_saving ? 'Creating…' : 'Create order'),
+                          ),
                         ),
                       ],
                     );

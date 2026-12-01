@@ -1823,7 +1823,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
   Future<void> _planProduction(Json bom) async {
     final api = widget.controller.api;
     final revision = api.sessionRevision;
-    final created = await Navigator.of(context).push<bool>(
+    final created = await Navigator.of(context).push<Json>(
       MaterialPageRoute(
         builder: (_) => InventoryProductionOrderForm(
           api: api,
@@ -1832,7 +1832,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
         ),
       ),
     );
-    if (!mounted || created != true || api.sessionRevision != revision) return;
+    if (!mounted || created == null || api.sessionRevision != revision) return;
     if (widget.cachePrefix case final scope?) {
       try {
         await SuiteReadCache.invalidate('$scope:$_productionPath');
@@ -1843,6 +1843,26 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     if (mounted && api.sessionRevision == revision) {
       _openManufacturing(_productionPath);
     }
+  }
+
+  Future<void> _postProduction(Json order) async {
+    final api = widget.controller.api;
+    final revision = api.sessionRevision;
+    final result = await Navigator.of(context).push<Json>(
+      MaterialPageRoute(
+        builder: (_) => InventoryProductionOrderForm.post(
+          api: api,
+          scopeHeaders: widget.scopeHeaders,
+          order: order,
+        ),
+      ),
+    );
+    if (!mounted || result == null || api.sessionRevision != revision) return;
+    await _refreshStockLists({
+      for (final movement
+          in (result['movements'] as List? ?? const []).whereType<Json>())
+        if (movement['product_id'] case final int id) id,
+    });
   }
   SalesOrderDrafts? get _priceListDrafts => widget.cachePrefix == null
       ? null
@@ -4507,18 +4527,25 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                             ],
                           );
                         }
-                        if (widget.path == _bomsPath &&
+                        if (_manufacturing &&
                             widget.canCreateOrder &&
                             !_offlineOnly &&
                             !_usedSavedFallback &&
-                            item['id'] is int) {
+                            item['id'] is int &&
+                            (widget.path == _bomsPath ||
+                                const {'planned', 'partially_completed'}
+                                    .contains(item['status']))) {
+                          final bom = widget.path == _bomsPath;
                           return ListTile(
                             title: Text('$label'),
                             subtitle: Text(subtitle),
                             trailing: IconButton(
-                              tooltip: 'Plan production for $label',
-                              icon: const Icon(Icons.add),
-                              onPressed: () => _planProduction(item),
+                              tooltip: bom
+                                  ? 'Plan production for $label'
+                                  : 'Post production for $label',
+                              icon: Icon(bom ? Icons.add : Icons.inventory_2_outlined),
+                              onPressed: () =>
+                                  bom ? _planProduction(item) : _postProduction(item),
                             ),
                           );
                         }

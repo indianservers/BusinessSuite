@@ -1734,6 +1734,7 @@ void main() {
     var priceListSaved = false;
     final priceWrites = <RequestOptions>[];
     final productionWrites = <RequestOptions>[];
+    final productionPosts = <RequestOptions>[];
     final requests = <String>[];
     final transport = Dio()
       ..httpClientAdapter = FakeAdapter((request) async {
@@ -1743,6 +1744,14 @@ void main() {
             request.path == '/srm/inventory/manufacturing/orders') {
           productionWrites.add(request);
           return response({'id': 53, 'production_number': 'MFG-53'}, 201);
+        }
+        if (request.method == 'POST' &&
+            request.path == '/srm/inventory/manufacturing/orders/53/post') {
+          productionPosts.add(request);
+          return response({
+            'production_order': {'id': 53, 'status': 'completed'},
+            'movements': [{'product_id': 11}],
+          });
         }
         if (request.path == '/srm/pricing/price-lists') {
           if (request.method == 'POST') {
@@ -1838,7 +1847,8 @@ void main() {
                   'production_number': 'MFG-53',
                   'bom_id': 51,
                   'planned_quantity': 4,
-                  'status': 'planned',
+                  'status': productionPosts.isEmpty ? 'planned' : 'completed',
+                  'completed_quantity': productionPosts.isEmpty ? 0 : 4,
                 },
               {
                 'id': 52,
@@ -1968,11 +1978,23 @@ void main() {
           expect(find.text('MFG-53'), findsOneWidget);
           expect(productionWrites.single.data['bom_id'], 51);
           expect(productionWrites.single.data['planned_quantity'], '4');
+          await tap(find.byTooltip('Post production for MFG-53'));
+          expect(find.text('Remaining quantity 4'), findsOneWidget);
+          await tester.enterText(
+            find.widgetWithText(TextFormField, 'Completed quantity'),
+            '4',
+          );
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
+          await tap(find.text('Post stock'));
+          expect(productionPosts.single.data['completed_quantity'], '4');
+          expect(find.byTooltip('Post production for MFG-53'), findsNothing);
           await tester.pageBack();
           await tester.pumpAndSettle();
         }
         if (screen == 'Production Orders') {
           expect(find.text('MFG-53'), findsOneWidget);
+          expect(find.textContaining('Completed quantity 4'), findsOneWidget);
         }
         await tester.pageBack();
         await tester.pumpAndSettle();
