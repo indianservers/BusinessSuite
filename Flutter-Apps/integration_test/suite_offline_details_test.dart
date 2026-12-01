@@ -1733,11 +1733,17 @@ void main() {
     var connected = true;
     var priceListSaved = false;
     final priceWrites = <RequestOptions>[];
+    final productionWrites = <RequestOptions>[];
     final requests = <String>[];
     final transport = Dio()
       ..httpClientAdapter = FakeAdapter((request) async {
         requests.add(request.path);
         if (!connected) throw StateError('Offline request ${request.path}');
+        if (request.method == 'POST' &&
+            request.path == '/srm/inventory/manufacturing/orders') {
+          productionWrites.add(request);
+          return response({'id': 53, 'production_number': 'MFG-53'}, 201);
+        }
         if (request.path == '/srm/pricing/price-lists') {
           if (request.method == 'POST') {
             priceWrites.add(request);
@@ -1826,6 +1832,14 @@ void main() {
           }),
           '/srm/inventory/manufacturing/orders' => response({
             'items': [
+              if (productionWrites.isNotEmpty)
+                {
+                  'id': 53,
+                  'production_number': 'MFG-53',
+                  'bom_id': 51,
+                  'planned_quantity': 4,
+                  'status': 'planned',
+                },
               {
                 'id': 52,
                 'production_number': 'MFG-52',
@@ -1942,6 +1956,24 @@ void main() {
         await tap(find.text(screen));
         expect(find.text(record), findsOneWidget);
         expect(find.textContaining(detail), findsOneWidget);
+        if (screen == 'Bills of Materials' && !offline) {
+          await tap(find.byTooltip('Plan production for Carton assembly'));
+          await tester.enterText(
+            find.widgetWithText(TextFormField, 'Planned quantity'),
+            '4',
+          );
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
+          await tap(find.text('Create order'));
+          expect(find.text('MFG-53'), findsOneWidget);
+          expect(productionWrites.single.data['bom_id'], 51);
+          expect(productionWrites.single.data['planned_quantity'], '4');
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+        }
+        if (screen == 'Production Orders') {
+          expect(find.text('MFG-53'), findsOneWidget);
+        }
         await tester.pageBack();
         await tester.pumpAndSettle();
       }

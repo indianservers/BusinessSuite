@@ -24,6 +24,7 @@ import 'inventory_batch_page.dart';
 import 'inventory_finance_report_page.dart';
 import 'inventory_procurement_page.dart';
 import 'inventory_price_list_form.dart';
+import 'inventory_production_order_form.dart';
 import 'inventory_purchase_order_form.dart';
 import 'inventory_tracking_form.dart';
 import 'crm_customer_page.dart';
@@ -1779,7 +1780,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
   static const _priceListsPath = InventoryPriceListForm.endpoint;
   bool get _priceLists => widget.path == _priceListsPath;
   static const _bomsPath = '/srm/inventory/manufacturing/bom';
-  static const _productionPath = '/srm/inventory/manufacturing/orders';
+  static const _productionPath = InventoryProductionOrderForm.endpoint;
   static const _manufacturingReports = {
     _bomsPath: 'Bills of Materials',
     _productionPath: 'Production Orders',
@@ -1802,6 +1803,47 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     },
     _ => const {},
   };
+
+  void _openManufacturing(String path) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _SuiteRecords(
+          title: _manufacturingReports[path]!,
+          controller: widget.controller,
+          path: path,
+          canCreateOrder: widget.canCreateOrder,
+          scopeHeaders: widget.scopeHeaders,
+          cachePrefix: widget.cachePrefix,
+          offlineOnly: _offlineOnly || _usedSavedFallback,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _planProduction(Json bom) async {
+    final api = widget.controller.api;
+    final revision = api.sessionRevision;
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => InventoryProductionOrderForm(
+          api: api,
+          scopeHeaders: widget.scopeHeaders,
+          bom: bom,
+        ),
+      ),
+    );
+    if (!mounted || created != true || api.sessionRevision != revision) return;
+    if (widget.cachePrefix case final scope?) {
+      try {
+        await SuiteReadCache.invalidate('$scope:$_productionPath');
+      } catch (_) {
+        // A cache failure cannot undo the server save.
+      }
+    }
+    if (mounted && api.sessionRevision == revision) {
+      _openManufacturing(_productionPath);
+    }
+  }
   SalesOrderDrafts? get _priceListDrafts => widget.cachePrefix == null
       ? null
       : SalesOrderDrafts.priceLists(
@@ -3469,22 +3511,20 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           PopupMenuButton<String>(
             tooltip: 'Manufacturing',
             icon: const Icon(Icons.precision_manufacturing_outlined),
-            onSelected: (path) => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => _SuiteRecords(
-                  title: _manufacturingReports[path]!,
-                  controller: widget.controller,
-                  path: path,
-                  scopeHeaders: widget.scopeHeaders,
-                  cachePrefix: widget.cachePrefix,
-                  offlineOnly: _offlineOnly || _usedSavedFallback,
-                ),
-              ),
-            ),
+            onSelected: _openManufacturing,
             itemBuilder: (_) => [
               for (final report in _manufacturingReports.entries)
                 PopupMenuItem(value: report.key, child: Text(report.value)),
             ],
+          ),
+        if (widget.path == _productionPath &&
+            widget.canCreateOrder &&
+            !_offlineOnly &&
+            !_usedSavedFallback)
+          IconButton(
+            tooltip: 'Choose BOM for production',
+            icon: const Icon(Icons.add),
+            onPressed: () => _openManufacturing(_bomsPath),
           ),
         if (_inventory)
           IconButton(
@@ -4465,6 +4505,21 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                                     ].join('\n')),
                                   ),
                             ],
+                          );
+                        }
+                        if (widget.path == _bomsPath &&
+                            widget.canCreateOrder &&
+                            !_offlineOnly &&
+                            !_usedSavedFallback &&
+                            item['id'] is int) {
+                          return ListTile(
+                            title: Text('$label'),
+                            subtitle: Text(subtitle),
+                            trailing: IconButton(
+                              tooltip: 'Plan production for $label',
+                              icon: const Icon(Icons.add),
+                              onPressed: () => _planProduction(item),
+                            ),
                           );
                         }
                         final procurement = _procurement;
