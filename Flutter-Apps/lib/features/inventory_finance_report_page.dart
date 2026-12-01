@@ -237,17 +237,27 @@ enum InventoryFinanceReport {
       'posted_inventory_movements': 'Posted movements',
     },
   ),
-  stockGroups('Stock Groups', 'stock-groups', {
-    'group_code': 'Group code',
-    'parent_group_id': 'Parent group ID',
-    'active': 'Active',
-  }, metrics: {'total': 'Stock groups'}),
-  units('Units', 'units', {
-    'unit_code': 'Unit code',
-    'symbol': 'Symbol',
-    'decimal_allowed': 'Decimals allowed',
-    'active': 'Active',
-  }, metrics: {'total': 'Units'}),
+  stockGroups(
+    'Stock Groups',
+    'stock-groups',
+    {
+      'group_code': 'Group code',
+      'parent_group_id': 'Parent group ID',
+      'active': 'Active',
+    },
+    metrics: {'total': 'Stock groups'},
+  ),
+  units(
+    'Units',
+    'units',
+    {
+      'unit_code': 'Unit code',
+      'symbol': 'Symbol',
+      'decimal_allowed': 'Decimals allowed',
+      'active': 'Active',
+    },
+    metrics: {'total': 'Units'},
+  ),
   stockAudit(
     'Stock Movement Audit',
     'audit',
@@ -327,6 +337,8 @@ class InventoryFinanceReportPage extends StatefulWidget {
     this.initialSearch = '',
     this.movementId,
     this.financeAnalysis = false,
+    this.canCreateMaster = false,
+    this.canEditMaster = false,
   });
 
   final ApiClient api;
@@ -338,6 +350,7 @@ class InventoryFinanceReportPage extends StatefulWidget {
   final String initialSearch;
   final int? movementId;
   final bool financeAnalysis;
+  final bool canCreateMaster, canEditMaster;
 
   @override
   State<InventoryFinanceReportPage> createState() =>
@@ -346,6 +359,9 @@ class InventoryFinanceReportPage extends StatefulWidget {
 
 class _InventoryFinanceReportPageState
     extends State<InventoryFinanceReportPage> {
+  bool get _stockGroups => widget.report == InventoryFinanceReport.stockGroups;
+  bool get _inventoryMaster =>
+      _stockGroups || widget.report == InventoryFinanceReport.units;
   Json? _cached;
   int _request = 0;
   int _pageSize = 25;
@@ -444,6 +460,7 @@ class _InventoryFinanceReportPageState
               for (final key in [
                 widget.report.labelField,
                 ...widget.report.fields.keys,
+                if (_inventoryMaster) 'id',
                 if (_analysis) ...['movement_id', 'product_id', 'warehouse_id'],
               ])
                 key: row[key],
@@ -614,6 +631,161 @@ class _InventoryFinanceReportPageState
     return _value(value);
   }
 
+  Future<void> _editInventoryMaster(List<Json> rows, [Json? existing]) async {
+    final id = existing?['id'];
+    final group = _stockGroups;
+    final codeField = group ? 'group_code' : 'unit_code';
+    final nameField = group ? 'group_name' : 'unit_name';
+    var code = existing?[codeField]?.toString() ?? '';
+    var name = existing?[nameField]?.toString() ?? '';
+    var symbol = existing?['symbol']?.toString() ?? '';
+    var decimals = existing?['decimal_allowed'] != false;
+    int? parent = existing?['parent_group_id'] as int?;
+    final parents = rows
+        .where((row) => row['id'] is int && row['id'] != id)
+        .toList();
+    final revision = widget.api.sessionRevision;
+    var saving = false;
+    String? error;
+    final form = GlobalKey<FormState>();
+    final changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => PopScope(
+          canPop: !saving,
+          child: AlertDialog(
+            title: Text(
+              "${existing == null ? 'New' : 'Edit'} ${group ? 'stock group' : 'unit'}",
+            ),
+            content: Form(
+              key: form,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      initialValue: code,
+                      maxLength: group ? 80 : 40,
+                      enabled: !saving,
+                      decoration: const InputDecoration(labelText: 'Code'),
+                      onChanged: (value) => code = value.trim(),
+                      validator: (value) =>
+                          code.isEmpty ? 'Enter a code' : null,
+                    ),
+                    TextFormField(
+                      initialValue: name,
+                      maxLength: group ? 180 : 120,
+                      enabled: !saving,
+                      decoration: const InputDecoration(labelText: 'Name'),
+                      onChanged: (value) => name = value.trim(),
+                      validator: (value) =>
+                          name.isEmpty ? 'Enter a name' : null,
+                    ),
+                    if (group)
+                      DropdownButtonFormField<int>(
+                        initialValue: parent,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Parent group',
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: null,
+                            child: Text('No parent'),
+                          ),
+                          if (parent != null &&
+                              !parents.any((row) => row['id'] == parent))
+                            DropdownMenuItem(
+                              value: parent,
+                              child: Text('Group #$parent'),
+                            ),
+                          for (final row in parents)
+                            DropdownMenuItem(
+                              value: row['id'] as int,
+                              child: Text('${row['group_name']}'),
+                            ),
+                        ],
+                        onChanged: saving
+                            ? null
+                            : (value) => update(() => parent = value),
+                      )
+                    else ...[
+                      TextFormField(
+                        initialValue: symbol,
+                        enabled: !saving,
+                        decoration: const InputDecoration(labelText: 'Symbol'),
+                        onChanged: (value) => symbol = value.trim(),
+                      ),
+                      SwitchListTile(
+                        title: const Text('Allow decimals'),
+                        value: decimals,
+                        onChanged: saving
+                            ? null
+                            : (value) => update(() => decimals = value),
+                      ),
+                    ],
+                    if (error != null) Text(error!),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!form.currentState!.validate() ||
+                            widget.api.sessionRevision != revision) {
+                          return;
+                        }
+                        update(() {
+                          saving = true;
+                          error = null;
+                        });
+                        try {
+                          await widget.api.request(
+                            id == null ? 'POST' : 'PUT',
+                            '$_endpoint${id == null ? '' : '/$id'}',
+                            scopeHeaders: widget.scopeHeaders,
+                            data: {
+                              codeField: code,
+                              nameField: name,
+                              if (group) 'parent_group_id': parent,
+                              if (!group) ...{
+                                'symbol': symbol.isEmpty ? null : symbol,
+                                'decimal_allowed': decimals,
+                              },
+                            },
+                          );
+                          if (context.mounted) Navigator.pop(context, true);
+                        } on ApiFailure catch (failure) {
+                          if (context.mounted) {
+                            update(() {
+                              saving = false;
+                              error = failure.message;
+                            });
+                          }
+                        }
+                      },
+                child: const Text('Save'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mounted && changed == true && widget.api.sessionRevision == revision) {
+      setState(() {
+        _report = _load(refresh: true);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -621,6 +793,19 @@ class _InventoryFinanceReportPageState
         widget.movementId == null ? widget.report.title : 'Stock Movement',
       ),
       actions: [
+        if (_inventoryMaster && widget.canCreateMaster && !_offline)
+          FutureBuilder<({Json? record, bool live})>(
+            future: _report,
+            builder: (context, snapshot) => IconButton(
+              tooltip: _stockGroups ? 'New stock group' : 'New unit',
+              icon: const Icon(Icons.add),
+              onPressed: snapshot.data?.record == null
+                  ? null
+                  : () => _editInventoryMaster(
+                      _rows(snapshot.data?.record).toList(),
+                    ),
+            ),
+          ),
         IconButton(
           tooltip: 'Refresh report',
           onPressed: () => setState(() {
@@ -830,7 +1015,16 @@ class _InventoryFinanceReportPageState
             return Card(
               child: ListTile(
                 trailing:
-                    _analysis && widget.movementId == null && movement is int
+                    _inventoryMaster &&
+                        widget.canEditMaster &&
+                        !_offline &&
+                        row['id'] is int
+                    ? IconButton(
+                        tooltip: 'Edit ${row[widget.report.labelField]}',
+                        icon: const Icon(Icons.edit_outlined),
+                        onPressed: () => _editInventoryMaster(rows, row),
+                      )
+                    : _analysis && widget.movementId == null && movement is int
                     ? IconButton(
                         tooltip: 'View source movement',
                         icon: const Icon(Icons.chevron_right),

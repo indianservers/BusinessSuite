@@ -2546,10 +2546,40 @@ void main() {
     (tester) async {
       var connected = true;
       final requests = <String>[];
+      final writes = <RequestOptions>[];
+      final group = <String, dynamic>{
+        'id': 8,
+        'group_code': 'PACK',
+        'group_name': 'Packaging',
+        'parent_group_id': 7,
+        'active': true,
+      };
+      final units = <Json>[
+        {
+          'id': 9,
+          'unit_code': 'KG',
+          'unit_name': 'Kilogram',
+          'symbol': 'kg',
+          'decimal_allowed': true,
+          'active': true,
+        },
+      ];
       final dio = Dio()
         ..httpClientAdapter = FakeAdapter((request) async {
           requests.add(request.path);
           if (!connected) throw StateError('Offline request ${request.path}');
+          if (request.method == 'PUT' &&
+              request.path == '/fam/inventory/stock-groups/8') {
+            writes.add(request);
+            group.addAll(request.data as Json);
+            return response(group);
+          }
+          if (request.method == 'POST' && request.path == '/fam/inventory/units') {
+            writes.add(request);
+            final unit = {'id': 10, ...request.data as Json};
+            units.add(unit);
+            return response(unit, 201);
+          }
           if (request.path == '/fam/parties') {
             expectSync(request.queryParameters['summary_only'], isTrue);
           }
@@ -2586,27 +2616,12 @@ void main() {
               'total': 1,
             }),
             '/fam/inventory/stock-groups' => response({
-              'items': [
-                {
-                  'group_code': 'PACK',
-                  'group_name': 'Packaging',
-                  'parent_group_id': 7,
-                  'active': true,
-                },
-              ],
+              'items': [group],
               'total': 1,
             }),
             '/fam/inventory/units' => response({
-              'items': [
-                {
-                  'unit_code': 'KG',
-                  'unit_name': 'Kilogram',
-                  'symbol': 'kg',
-                  'decimal_allowed': true,
-                  'active': true,
-                },
-              ],
-              'total': 1,
+              'items': units,
+              'total': units.length,
             }),
             _ => throw StateError('Unexpected request ${request.path}'),
           };
@@ -2623,6 +2638,9 @@ void main() {
       final user = SessionUser.fromJson({
         'id': DateTime.now().microsecondsSinceEpoch,
         'email': 'qa@example.test',
+        'role': {
+          'permissions': [{'name': 'fam_inventory_manage'}],
+        },
       });
       Future<void> openFinance(bool offline) async {
         final controller = AppController(api, suiteLogin: true)
@@ -2655,7 +2673,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      Future<void> checkInventoryReports() async {
+      Future<void> checkInventoryReports({bool offline = false}) async {
         for (final (title, name, detail) in [
           ('Stock Movement Audit', 'STOCK_OUT', 'Record ID: 44'),
           ('Stock Groups', 'Packaging', 'Parent group ID: 7'),
@@ -2669,6 +2687,32 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text(name), findsOneWidget);
           expect(find.textContaining(detail), findsOneWidget);
+          final action = title == 'Stock Groups' ? 'Edit Packaging' : 'New unit';
+          if (title != 'Stock Movement Audit' && !offline) {
+            await tester.tap(find.byTooltip(action));
+            await tester.pumpAndSettle();
+            await tester.enterText(
+              find.widgetWithText(TextFormField, 'Code'),
+              title == 'Stock Groups' ? 'PACK-NEW' : 'BOX',
+            );
+            if (title == 'Units') {
+              await tester.enterText(
+                find.widgetWithText(TextFormField, 'Name'),
+                'Box',
+              );
+            }
+            FocusManager.instance.primaryFocus?.unfocus();
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Save'));
+            await tester.pumpAndSettle();
+          } else if (offline) {
+            expect(find.byTooltip(action), findsNothing);
+          }
+          if (title == 'Stock Groups') {
+            expect(find.textContaining('Group code: PACK-NEW'), findsOneWidget);
+          } else if (title == 'Units') {
+            expect(find.text('Box'), findsOneWidget);
+          }
           await tester.pageBack();
           await tester.pumpAndSettle();
         }
@@ -2678,6 +2722,7 @@ void main() {
       await openFinance(false);
       expect(supplier, findsOneWidget);
       await checkInventoryReports();
+      expect(writes.map((request) => request.method), ['PUT', 'POST']);
       expect(
         requests.where((path) => path == '/fam/inventory/audit'),
         hasLength(1),
@@ -2689,7 +2734,7 @@ void main() {
       await tester.pumpAndSettle();
       connected = false;
       await openFinance(true);
-      await checkInventoryReports();
+      await checkInventoryReports(offline: true);
       await tester.tap(supplier);
       await tester.pumpAndSettle();
       expect(find.text('Saved party summary'), findsOneWidget);

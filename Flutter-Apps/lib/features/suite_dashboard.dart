@@ -564,9 +564,9 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
             access['managed'] != true ||
             (grant?['actions'] as List?)?.contains(action) == true);
     final finance = (access['grants'] as Json?)?['fam'] as Json?;
-    bool allowsVoucherAction(String permission, String action) {
+    bool allowsFinanceAction(String permission, String action) {
       final permissions = {'fam_admin', permission};
-      return app.grant == 'fam' &&
+      return _allowed(access, 'fam') &&
           !controller.offline &&
           (controller.user?.isSuperuser == true ||
               (access['managed'] == true
@@ -578,6 +578,8 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
                   : controller.user?.permissions.any(permissions.contains) ==
                         true));
     }
+    bool allowsVoucherAction(String permission, String action) =>
+        app.grant == 'fam' && allowsFinanceAction(permission, action);
 
     final hr = (access['grants'] as Json?)?['hrms'] as Json?;
     final canCreateTimesheets =
@@ -591,6 +593,8 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
         controller: controller,
         path: app.endpoint,
         canViewFinanceInventory: _allowed(access, 'fam'),
+        canCreateInventoryMaster: allowsFinanceAction('fam_inventory_manage', 'create'),
+        canEditInventoryMaster: allowsFinanceAction('fam_inventory_manage', 'edit'),
         canPostVoucher: allowsVoucherAction('fam_vouchers_post', 'approve'),
         canCreateVoucher: allowsVoucherAction('fam_vouchers_create', 'create'),
         canEditVoucher: allowsVoucherAction('fam_vouchers_create', 'edit'),
@@ -1640,6 +1644,8 @@ class _SuiteRecords extends StatefulWidget {
     this.canCreateTimesheets = false,
     this.showInventory = false,
     this.canViewFinanceInventory = false,
+    this.canCreateInventoryMaster = false,
+    this.canEditInventoryMaster = false,
     this.canPostVoucher = false,
     this.canCreateVoucher = false,
     this.canEditVoucher = false,
@@ -1683,6 +1689,7 @@ class _SuiteRecords extends StatefulWidget {
   final bool canCreateTimesheets;
   final bool showInventory;
   final bool canViewFinanceInventory;
+  final bool canCreateInventoryMaster, canEditInventoryMaster;
   final bool canPostVoucher;
   final bool canCreateVoucher;
   final bool canEditVoucher;
@@ -2756,6 +2763,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           scopeHeaders: {...headers, 'X-Suite-Branch': '${branch['id']}'},
           cachePrefix: widget.cachePrefix,
           canViewFinanceInventory: widget.canViewFinanceInventory,
+          canCreateInventoryMaster: widget.canCreateInventoryMaster,
+          canEditInventoryMaster: widget.canEditInventoryMaster,
           offlineOnly: _offlineOnly || _usedSavedFallback,
         ),
       ),
@@ -3416,7 +3425,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                 return;
               }
               if (saved['queued'] == true) {
-                ScaffoldMessenger.of(context).showSnackBar(
+                ScaffoldMessenger.of(this.context).showSnackBar(
                   const SnackBar(content: Text('Price list saved for sync.')),
                 );
                 return;
@@ -3454,6 +3463,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   controller: widget.controller,
                   path: _stockSummaryPath,
                   canViewFinanceInventory: widget.canViewFinanceInventory,
+                  canCreateInventoryMaster: widget.canCreateInventoryMaster,
+                  canEditInventoryMaster: widget.canEditInventoryMaster,
                   scopeHeaders: widget.scopeHeaders,
                   cachePrefix: widget.cachePrefix,
                   offlineOnly: _offlineOnly || _usedSavedFallback,
@@ -3621,6 +3632,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   api: widget.controller.api,
                   report: report,
                   financeAnalysis: report.analysisReport,
+                  canCreateMaster: widget.canCreateInventoryMaster,
+                  canEditMaster: widget.canEditInventoryMaster,
                   scopeHeaders: widget.scopeHeaders,
                   cacheScope: widget.cachePrefix,
                   offline: _offlineOnly || _usedSavedFallback,
@@ -3841,6 +3854,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   path: InventoryOfflineCreates.itemsEndpoint,
                   canExportSalesDocuments: widget.canExportSalesDocuments,
                   canViewFinanceInventory: widget.canViewFinanceInventory,
+                  canCreateInventoryMaster: widget.canCreateInventoryMaster,
+                  canEditInventoryMaster: widget.canEditInventoryMaster,
                   canEditOrders:
                       widget.canEditOrders && widget.canEditWarehouses,
                   canEditInventoryProducts: widget.canEditInventoryProducts,
