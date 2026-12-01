@@ -1864,6 +1864,10 @@ void main() {
                   'id': 53,
                   'production_number': 'MFG-53',
                   'bom_id': 51,
+                  'bom': {'bom_name': 'Carton assembly'},
+                  'finished_product': {'item_name': 'Assembled carton'},
+                  'warehouse': {'warehouse_name': 'Finished goods store'},
+                  'order_date': '2026-12-02',
                   'planned_quantity': 4,
                   'status': productionPosts.isEmpty ? 'planned' : 'completed',
                   'completed_quantity': productionPosts.isEmpty ? 0 : 4,
@@ -2038,8 +2042,15 @@ void main() {
           expect(find.text('Carton kit'), findsOneWidget);
         }
         if (screen == 'Production Orders') {
-          expect(find.text('MFG-53'), findsOneWidget);
-          expect(find.textContaining('Completed quantity 4'), findsOneWidget);
+          await tap(find.text('MFG-53'));
+          expect(find.text('Finished goods store'), findsOneWidget);
+          expect(find.text('Assembled carton'), findsOneWidget);
+          expect(find.text('Carton assembly'), findsOneWidget);
+          expect(find.text('2026-12-02'), findsOneWidget);
+          expect(find.widgetWithText(ListTile, 'Completed quantity'), findsOneWidget);
+          expect(find.text('completed'), findsOneWidget);
+          await tester.pageBack();
+          await tester.pumpAndSettle();
         }
         await tester.pageBack();
         await tester.pumpAndSettle();

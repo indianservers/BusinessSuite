@@ -1868,6 +1868,51 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     );
   }
 
+  Json _productionDetails(Json record) => {
+    'bom_name': (record['bom'] as Json?)?['bom_name'] ?? record['bom_name'],
+    'finished_product_name':
+        (record['finished_product'] as Json?)?['item_name'] ??
+        record['finished_product_name'],
+    'warehouse_name': (record['warehouse'] as Json?)?['warehouse_name'] ??
+        record['warehouse_name'],
+    'order_date': record['order_date'],
+    'notes': record['notes'],
+  };
+
+  void _openProductionDetails(Json order) {
+    final details = _productionDetails(order);
+    final fields = {
+      'Bill of materials': details['bom_name'] ?? order['bom_id'],
+      'Finished product': details['finished_product_name'] ??
+          order['finished_product_id'],
+      'Output warehouse': details['warehouse_name'],
+      'Order date': details['order_date'],
+      'Status': order['status']?.toString().replaceAll('_', ' '),
+      'Planned quantity': order['planned_quantity'],
+      'Completed quantity': order['completed_quantity'],
+      'Component cost': order['total_component_cost'],
+      'Notes': details['notes'],
+    };
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text("${order['production_number'] ?? 'Production order'}")),
+          body: ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              for (final field in fields.entries)
+                if (field.value != null && field.value.toString().trim().isNotEmpty)
+                  ListTile(
+                    title: Text(field.key),
+                    subtitle: Text('${field.value}'),
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _openManufacturing(String path) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -2501,6 +2546,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               'totals_by_currency': record['totals_by_currency'],
             if (_priceLists) ...SalesOrderDrafts.priceListSnapshot(record),
             if (path == _bomsPath) ..._bomDetails(record),
+            if (path == _productionPath) ..._productionDetails(record),
           },
       ];
       Future<void> saveProjection() async {
@@ -4469,8 +4515,9 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                         ].whereType<String>().join(' ');
                         final label =
                             (_priceLists ? item['price_list_name'] : null) ??
-                            (_manufacturing
-                                ? item['bom_name'] ?? item['production_number']
+                            (widget.path == _bomsPath ? item['bom_name'] : null) ??
+                            (widget.path == _productionPath
+                                ? item['production_number']
                                 : null) ??
                             (_warehouses ? item['warehouse_name'] : null) ??
                             item['item_name'] ??
@@ -4632,21 +4679,24 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                                 : const Icon(Icons.chevron_right),
                           );
                         }
-                        if (widget.path == _productionPath &&
-                            widget.canCreateOrder &&
-                            !_offlineOnly &&
-                            !_usedSavedFallback &&
-                            item['id'] is int &&
-                            const {'planned', 'partially_completed'}
-                                .contains(item['status'])) {
+                        if (widget.path == _productionPath) {
+                          final canPost = widget.canCreateOrder &&
+                              !_offlineOnly &&
+                              !_usedSavedFallback &&
+                              item['id'] is int &&
+                              const {'planned', 'partially_completed'}
+                                  .contains(item['status']);
                           return ListTile(
                             title: Text('$label'),
                             subtitle: Text(subtitle),
-                            trailing: IconButton(
-                              tooltip: 'Post production for $label',
-                              icon: const Icon(Icons.inventory_2_outlined),
-                              onPressed: () => _postProduction(item),
-                            ),
+                            onTap: () => _openProductionDetails(item),
+                            trailing: canPost
+                                ? IconButton(
+                                    tooltip: 'Post production for $label',
+                                    icon: const Icon(Icons.inventory_2_outlined),
+                                    onPressed: () => _postProduction(item),
+                                  )
+                                : const Icon(Icons.chevron_right),
                           );
                         }
                         final procurement = _procurement;
