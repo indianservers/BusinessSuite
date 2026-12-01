@@ -114,7 +114,7 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
       _error = null;
     });
     try {
-      await widget.api.request(
+      final saved = await widget.api.request(
         'POST',
         InventoryPriceListForm.endpoint,
         scopeHeaders: widget.scopeHeaders,
@@ -143,9 +143,9 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
             },
           ],
         },
-      );
+      ) as Json;
       if (mounted && widget.api.sessionRevision == _revision) {
-        Navigator.pop(context, true);
+        Navigator.pop(context, saved);
       }
     } on ApiFailure catch (error) {
       if (!mounted) return;

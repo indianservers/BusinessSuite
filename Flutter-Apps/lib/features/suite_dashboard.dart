@@ -1777,6 +1777,37 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     'discount_percent': 'Discount percent',
     'discount_amount': 'Discount amount',
   };
+
+  Json _priceListSnapshot(Json record) => {
+    for (final key in ['id', ..._priceListFields, 'active']) key: record[key],
+    if (record['lines'] case final List lines)
+      'lines': [
+        for (final line in lines.whereType<Json>())
+          {
+            for (final key in [
+              'item_name',
+              ..._priceLineFields.keys,
+              'tax_inclusive',
+              'active',
+            ])
+              key: line[key],
+          },
+      ],
+  };
+
+  Future<void> _rememberPriceList(Json saved) async {
+    final id = saved['id'];
+    if (id is! int) return;
+    final row = _priceListSnapshot(saved);
+    _cached = [row, ...?_cached?.where((item) => item['id'] != id)];
+    if (_cacheKey case final key?) {
+      try {
+        await SuiteReadCache.write(key, [row], retainRecent: 100);
+      } catch (_) {
+        // The server already confirmed the save.
+      }
+    }
+  }
   bool get _inventory => widget.path == InventoryOfflineCreates.itemsEndpoint;
 
   num? _stockNumber(Object? value) =>
@@ -2193,7 +2224,6 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               'status',
               'title',
               'name',
-              if (_priceLists) ..._priceListFields,
               'first_name',
               'last_name',
               'full_name',
@@ -2275,22 +2305,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               ),
             if (_valuation && record['totals_by_currency'] is List)
               'totals_by_currency': record['totals_by_currency'],
-            if (_priceLists) ...{
-              'active': record['active'],
-              if (record['lines'] is List)
-                'lines': [
-                  for (final line in (record['lines'] as List).whereType<Json>())
-                    {
-                      for (final key in [
-                        'item_name',
-                        ..._priceLineFields.keys,
-                        'tax_inclusive',
-                        'active',
-                      ])
-                        key: line[key],
-                    },
-                ],
-            },
+            if (_priceLists) ..._priceListSnapshot(record),
           },
       ];
       Future<void> saveProjection() async {
@@ -3345,7 +3360,9 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             tooltip: widget.canCreateOrder ? 'Create price list' : 'Price lookup',
             icon: Icon(widget.canCreateOrder ? Icons.add : Icons.search),
             onPressed: () async {
-              final saved = await Navigator.of(context).push<bool>(
+              final api = widget.controller.api;
+              final revision = api.sessionRevision;
+              final saved = await Navigator.of(context).push<Json>(
                 MaterialPageRoute(
                   builder: (_) => InventoryPriceListForm(
                     api: widget.controller.api,
@@ -3354,7 +3371,11 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   ),
                 ),
               );
-              if (mounted && saved == true) _refresh();
+              if (!mounted || saved == null || api.sessionRevision != revision) {
+                return;
+              }
+              await _rememberPriceList(saved);
+              if (mounted && api.sessionRevision == revision) _refresh();
             },
           ),
         if (_inventory)

@@ -1731,16 +1731,33 @@ void main() {
 
   testWidgets('Android reopens stock activity reports offline', (tester) async {
     var connected = true;
+    var priceListSaved = false;
     final requests = <String>[];
     final transport = Dio()
       ..httpClientAdapter = FakeAdapter((request) async {
         requests.add(request.path);
         if (!connected) throw StateError('Offline request ${request.path}');
+        if (request.path == '/srm/pricing/price-lists') {
+          if (request.method == 'POST') {
+            priceListSaved = true;
+            return response({
+              'id': 32,
+              'price_list_name': 'Just saved on Android',
+              'price_list_code': 'PL-32',
+              'active': true,
+            }, 201);
+          }
+          if (priceListSaved) return response({'detail': 'Unavailable'}, 503);
+        }
         return switch (request.path) {
           '/access/me' => response({
             'companyId': 7,
             'grants': {
-              'srm': {'enabled': true},
+              'srm': {
+                'enabled': true,
+                'permissions': ['srm_manage'],
+                'actions': ['create'],
+              },
             },
           }),
           '/notifications/unread-count' => response({'unread': 0}),
@@ -1864,6 +1881,9 @@ void main() {
     final user = SessionUser.fromJson({
       'id': DateTime.now().microsecondsSinceEpoch,
       'email': 'qa@example.test',
+      'role': {
+        'permissions': [{'name': 'srm_manage'}],
+      },
     });
 
     Future<void> tap(Finder finder) async {
@@ -1896,6 +1916,22 @@ void main() {
       expect(find.text('Effective from 2026-11-01'), findsOneWidget);
       expect(find.textContaining('Minimum quantity: 12'), findsOneWidget);
       expect(find.textContaining('Tax inclusive'), findsOneWidget);
+      if (!offline) {
+        await tap(find.byTooltip('Create price list'));
+        await tap(find.text('Choose product'));
+        await tap(find.text('Sample inventory item'));
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Price list name'),
+          'Just saved on Android',
+        );
+        final price = find.widgetWithText(TextFormField, 'Price');
+        await tester.ensureVisible(price);
+        await tester.enterText(price, '24');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        await tap(find.text('Save price list'));
+      }
+      expect(find.text('Just saved on Android'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tap(find.byTooltip('Warehouses'));
