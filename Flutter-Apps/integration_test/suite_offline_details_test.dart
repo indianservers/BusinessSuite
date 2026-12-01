@@ -2030,11 +2030,21 @@ void main() {
     );
     final queued = (await drafts.entries()).single;
     connected = true;
-    await drafts.sync(api);
+    final reconnected = AppController(api, suiteLogin: true)
+      ..loading = false
+      ..user = user;
+    await tester.pumpWidget(BusinessSuiteApp(controller: reconnected));
+    final syncDeadline = DateTime.now().add(const Duration(seconds: 15));
+    while ((await drafts.entries()).isNotEmpty &&
+        DateTime.now().isBefore(syncDeadline)) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     expect(await drafts.entries(), isEmpty);
     expect(priceWrites, hasLength(2));
     expect(priceWrites.last.headers['X-Offline-Operation'], queued['operation']);
     expect(priceWrites.last.data, queued['payload']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 
   testWidgets('Android saves a stock movement offline and sends it later', (
