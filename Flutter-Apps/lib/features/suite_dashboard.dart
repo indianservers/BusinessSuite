@@ -1787,6 +1787,11 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     _productionPath: 'Production Orders',
   };
   bool get _manufacturing => _manufacturingReports.containsKey(widget.path);
+  static const _bomComponentFields = {
+    'quantity': 'Quantity',
+    'scrap_percent': 'Scrap percent',
+    'unit_cost': 'Unit cost',
+  };
   Map<String, String> get _manufacturingFields => switch (widget.path) {
     _bomsPath => const {
       'bom_number': 'BOM',
@@ -1804,6 +1809,64 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     },
     _ => const {},
   };
+
+  Json _bomDetails(Json record) => {
+    'finished_product_name':
+        (record['finished_product'] as Json?)?['item_name'] ??
+        record['finished_product_name'],
+    if (record['components'] case final List components)
+      'components': [
+        for (final component in components.whereType<Json>())
+          {
+            'name': (component['component_product'] as Json?)?['item_name'] ??
+                component['name'],
+            'warehouse_name': (component['warehouse'] as Json?)?['warehouse_name'] ??
+                component['warehouse_name'],
+            for (final key in ['component_product_id', ..._bomComponentFields.keys])
+              key: component[key],
+          },
+      ],
+  };
+
+  void _openBomDetails(Json bom) {
+    final details = _bomDetails(bom);
+    final components = details['components'] as List?;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text("${bom['bom_name'] ?? 'Bill of materials'}")),
+          body: ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              ListTile(
+                title: Text("${bom['bom_number'] ?? ''}"),
+                subtitle: Text([
+                  "Finished product ${details['finished_product_name'] ?? bom['finished_product_id'] ?? '—'}",
+                  "Output quantity ${bom['output_quantity'] ?? '—'}",
+                ].join('\n')),
+              ),
+              if (components == null)
+                const ListTile(title: Text('Refresh Bills of Materials to load components.'))
+              else if (components.isEmpty)
+                const ListTile(title: Text('No components recorded'))
+              else
+                for (final component in components.whereType<Json>())
+                  ListTile(
+                    title: Text("${component['name'] ?? 'Product #${component['component_product_id']}'}"),
+                    subtitle: Text([
+                      if (component['warehouse_name'] case final String name)
+                        'Warehouse $name',
+                      for (final field in _bomComponentFields.entries)
+                        if (component[field.key] case final Object value)
+                          '${field.value} $value',
+                    ].join('\n')),
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   void _openManufacturing(String path) {
     Navigator.of(context).push(
@@ -2437,6 +2500,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             if (_valuation && record['totals_by_currency'] is List)
               'totals_by_currency': record['totals_by_currency'],
             if (_priceLists) ...SalesOrderDrafts.priceListSnapshot(record),
+            if (path == _bomsPath) ..._bomDetails(record),
           },
       ];
       Future<void> saveProjection() async {
@@ -4551,25 +4615,37 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                             ],
                           );
                         }
-                        if (_manufacturing &&
+                        if (widget.path == _bomsPath) {
+                          return ListTile(
+                            title: Text('$label'),
+                            subtitle: Text(subtitle),
+                            onTap: () => _openBomDetails(item),
+                            trailing: widget.canCreateOrder &&
+                                    !_offlineOnly &&
+                                    !_usedSavedFallback &&
+                                    item['id'] is int
+                                ? IconButton(
+                                    tooltip: 'Plan production for $label',
+                                    icon: const Icon(Icons.add),
+                                    onPressed: () => _planProduction(item),
+                                  )
+                                : const Icon(Icons.chevron_right),
+                          );
+                        }
+                        if (widget.path == _productionPath &&
                             widget.canCreateOrder &&
                             !_offlineOnly &&
                             !_usedSavedFallback &&
                             item['id'] is int &&
-                            (widget.path == _bomsPath ||
-                                const {'planned', 'partially_completed'}
-                                    .contains(item['status']))) {
-                          final bom = widget.path == _bomsPath;
+                            const {'planned', 'partially_completed'}
+                                .contains(item['status'])) {
                           return ListTile(
                             title: Text('$label'),
                             subtitle: Text(subtitle),
                             trailing: IconButton(
-                              tooltip: bom
-                                  ? 'Plan production for $label'
-                                  : 'Post production for $label',
-                              icon: Icon(bom ? Icons.add : Icons.inventory_2_outlined),
-                              onPressed: () =>
-                                  bom ? _planProduction(item) : _postProduction(item),
+                              tooltip: 'Post production for $label',
+                              icon: const Icon(Icons.inventory_2_outlined),
+                              onPressed: () => _postProduction(item),
                             ),
                           );
                         }

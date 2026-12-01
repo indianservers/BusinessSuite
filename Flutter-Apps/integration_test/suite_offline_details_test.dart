@@ -1842,6 +1842,16 @@ void main() {
                 'bom_number': 'BOM-51',
                 'bom_name': 'Carton assembly',
                 'finished_product_id': 11,
+                'finished_product': {'item_name': 'Assembled carton'},
+                'components': [
+                  {
+                    'component_product_id': 4,
+                    'component_product': {'item_name': 'Packaging board'},
+                    'warehouse': {'warehouse_name': 'Component store'},
+                    'quantity': 12,
+                    'scrap_percent': 2,
+                  },
+                ],
                 'output_quantity': 6,
                 'status': 'active',
               },
@@ -1975,6 +1985,15 @@ void main() {
         await tap(find.text(screen));
         expect(find.text(record), findsOneWidget);
         expect(find.textContaining(detail), findsOneWidget);
+        if (screen == 'Bills of Materials') {
+          await tap(find.text(record));
+          expect(find.textContaining('Finished product Assembled carton'), findsOneWidget);
+          expect(find.text('Packaging board'), findsOneWidget);
+          expect(find.textContaining('Warehouse Component store'), findsOneWidget);
+          expect(find.textContaining('Quantity 12'), findsOneWidget);
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+        }
         if (screen == 'Bills of Materials' && !offline) {
           await tap(find.byTooltip('Create BOM'));
           await tester.enterText(
