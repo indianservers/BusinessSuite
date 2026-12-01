@@ -339,6 +339,7 @@ class InventoryFinanceReportPage extends StatefulWidget {
     this.financeAnalysis = false,
     this.canCreateMaster = false,
     this.canEditMaster = false,
+    this.canRetireMaster = false,
   });
 
   final ApiClient api;
@@ -351,6 +352,7 @@ class InventoryFinanceReportPage extends StatefulWidget {
   final int? movementId;
   final bool financeAnalysis;
   final bool canCreateMaster, canEditMaster;
+  final bool canRetireMaster;
 
   @override
   State<InventoryFinanceReportPage> createState() =>
@@ -362,6 +364,7 @@ class _InventoryFinanceReportPageState
   bool get _stockGroups => widget.report == InventoryFinanceReport.stockGroups;
   bool get _inventoryMaster =>
       _stockGroups || widget.report == InventoryFinanceReport.units;
+  bool _retiring = false;
   Json? _cached;
   int _request = 0;
   int _pageSize = 25;
@@ -786,6 +789,56 @@ class _InventoryFinanceReportPageState
     }
   }
 
+  Future<void> _retireInventoryMaster(Json row) async {
+    final revision = widget.api.sessionRevision;
+    final name = row[widget.report.labelField];
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Retire $name?'),
+        content: const Text(
+          'This removes the record from active lists and keeps its history.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Retire'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        confirmed != true ||
+        widget.api.sessionRevision != revision) {
+      return;
+    }
+    setState(() => _retiring = true);
+    try {
+      await widget.api.request(
+        'DELETE',
+        "$_endpoint/${row['id']}",
+        scopeHeaders: widget.scopeHeaders,
+      );
+      if (mounted && widget.api.sessionRevision == revision) {
+        setState(() {
+          _report = _load(refresh: true);
+        });
+      }
+    } on ApiFailure catch (failure) {
+      if (mounted && widget.api.sessionRevision == revision) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(failure.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _retiring = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -1016,13 +1069,30 @@ class _InventoryFinanceReportPageState
               child: ListTile(
                 trailing:
                     _inventoryMaster &&
-                        widget.canEditMaster &&
+                        (widget.canEditMaster || widget.canRetireMaster) &&
                         !_offline &&
                         row['id'] is int
-                    ? IconButton(
-                        tooltip: 'Edit ${row[widget.report.labelField]}',
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: () => _editInventoryMaster(rows, row),
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (widget.canEditMaster)
+                            IconButton(
+                              tooltip: 'Edit ${row[widget.report.labelField]}',
+                              icon: const Icon(Icons.edit_outlined),
+                              onPressed: _retiring
+                                  ? null
+                                  : () => _editInventoryMaster(rows, row),
+                            ),
+                          if (widget.canRetireMaster)
+                            IconButton(
+                              tooltip:
+                                  'Retire ${row[widget.report.labelField]}',
+                              icon: const Icon(Icons.archive_outlined),
+                              onPressed: _retiring
+                                  ? null
+                                  : () => _retireInventoryMaster(row),
+                            ),
+                        ],
                       )
                     : _analysis && widget.movementId == null && movement is int
                     ? IconButton(

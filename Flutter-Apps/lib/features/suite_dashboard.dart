@@ -595,6 +595,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
         canViewFinanceInventory: _allowed(access, 'fam'),
         canCreateInventoryMaster: allowsFinanceAction('fam_inventory_manage', 'create'),
         canEditInventoryMaster: allowsFinanceAction('fam_inventory_manage', 'edit'),
+        canRetireInventoryMaster: allowsFinanceAction('fam_inventory_manage', 'delete'),
         canPostVoucher: allowsVoucherAction('fam_vouchers_post', 'approve'),
         canCreateVoucher: allowsVoucherAction('fam_vouchers_create', 'create'),
         canEditVoucher: allowsVoucherAction('fam_vouchers_create', 'edit'),
@@ -1646,6 +1647,7 @@ class _SuiteRecords extends StatefulWidget {
     this.canViewFinanceInventory = false,
     this.canCreateInventoryMaster = false,
     this.canEditInventoryMaster = false,
+    this.canRetireInventoryMaster = false,
     this.canPostVoucher = false,
     this.canCreateVoucher = false,
     this.canEditVoucher = false,
@@ -1690,6 +1692,7 @@ class _SuiteRecords extends StatefulWidget {
   final bool showInventory;
   final bool canViewFinanceInventory;
   final bool canCreateInventoryMaster, canEditInventoryMaster;
+  final bool canRetireInventoryMaster;
   final bool canPostVoucher;
   final bool canCreateVoucher;
   final bool canEditVoucher;
@@ -2765,6 +2768,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           canViewFinanceInventory: widget.canViewFinanceInventory,
           canCreateInventoryMaster: widget.canCreateInventoryMaster,
           canEditInventoryMaster: widget.canEditInventoryMaster,
+          canRetireInventoryMaster: widget.canRetireInventoryMaster,
           offlineOnly: _offlineOnly || _usedSavedFallback,
         ),
       ),
@@ -3465,6 +3469,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   canViewFinanceInventory: widget.canViewFinanceInventory,
                   canCreateInventoryMaster: widget.canCreateInventoryMaster,
                   canEditInventoryMaster: widget.canEditInventoryMaster,
+                  canRetireInventoryMaster: widget.canRetireInventoryMaster,
                   scopeHeaders: widget.scopeHeaders,
                   cachePrefix: widget.cachePrefix,
                   offlineOnly: _offlineOnly || _usedSavedFallback,
@@ -3634,6 +3639,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   financeAnalysis: report.analysisReport,
                   canCreateMaster: widget.canCreateInventoryMaster,
                   canEditMaster: widget.canEditInventoryMaster,
+                  canRetireMaster: widget.canRetireInventoryMaster,
                   scopeHeaders: widget.scopeHeaders,
                   cacheScope: widget.cachePrefix,
                   offline: _offlineOnly || _usedSavedFallback,
@@ -3856,6 +3862,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   canViewFinanceInventory: widget.canViewFinanceInventory,
                   canCreateInventoryMaster: widget.canCreateInventoryMaster,
                   canEditInventoryMaster: widget.canEditInventoryMaster,
+                  canRetireInventoryMaster: widget.canRetireInventoryMaster,
                   canEditOrders:
                       widget.canEditOrders && widget.canEditWarehouses,
                   canEditInventoryProducts: widget.canEditInventoryProducts,

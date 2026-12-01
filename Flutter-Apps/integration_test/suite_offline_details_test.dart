@@ -2580,6 +2580,12 @@ void main() {
             units.add(unit);
             return response(unit, 201);
           }
+          if (request.method == 'DELETE' &&
+              request.path == '/fam/inventory/units/9') {
+            writes.add(request);
+            units.removeWhere((unit) => unit['id'] == 9);
+            return ResponseBody.fromString('', 204);
+          }
           if (request.path == '/fam/parties') {
             expectSync(request.queryParameters['summary_only'], isTrue);
           }
@@ -2685,8 +2691,12 @@ void main() {
           await tester.ensureVisible(report);
           await tester.tap(report);
           await tester.pumpAndSettle();
-          expect(find.text(name), findsOneWidget);
-          expect(find.textContaining(detail), findsOneWidget);
+          if (offline && title == 'Units') {
+            expect(find.text(name), findsNothing);
+          } else {
+            expect(find.text(name), findsOneWidget);
+            expect(find.textContaining(detail), findsOneWidget);
+          }
           final action = title == 'Stock Groups' ? 'Edit Packaging' : 'New unit';
           if (title != 'Stock Movement Audit' && !offline) {
             await tester.tap(find.byTooltip(action));
@@ -2712,6 +2722,19 @@ void main() {
             expect(find.textContaining('Group code: PACK-NEW'), findsOneWidget);
           } else if (title == 'Units') {
             expect(find.text('Box'), findsOneWidget);
+            if (!offline) {
+              await tester.tap(find.byTooltip('Retire Kilogram'));
+              await tester.pumpAndSettle();
+              expect(find.text('Retire Kilogram?'), findsOneWidget);
+              await tester.tap(find.text('Cancel'));
+              await tester.pumpAndSettle();
+              expect(find.text('Kilogram'), findsOneWidget);
+              await tester.tap(find.byTooltip('Retire Kilogram'));
+              await tester.pumpAndSettle();
+              await tester.tap(find.text('Retire'));
+              await tester.pumpAndSettle();
+              expect(find.text('Kilogram'), findsNothing);
+            }
           }
           await tester.pageBack();
           await tester.pumpAndSettle();
@@ -2722,7 +2745,7 @@ void main() {
       await openFinance(false);
       expect(supplier, findsOneWidget);
       await checkInventoryReports();
-      expect(writes.map((request) => request.method), ['PUT', 'POST']);
+      expect(writes.map((request) => request.method), ['PUT', 'POST', 'DELETE']);
       expect(
         requests.where((path) => path == '/fam/inventory/audit'),
         hasLength(1),
