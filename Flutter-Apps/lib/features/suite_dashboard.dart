@@ -1774,45 +1774,10 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           widget.cachePrefix!,
           invalidate: SuiteReadCache.invalidate,
         );
-  static const _priceListFields = [
-    'price_list_code',
-    'price_list_name',
-    'channel',
-    'customer_type',
-    'currency',
-    'priority',
-    'effective_from',
-    'effective_to',
-  ];
-  static const _priceLineFields = {
-    'sku': 'SKU',
-    'min_quantity': 'Minimum quantity',
-    'price': 'Price',
-    'discount_percent': 'Discount percent',
-    'discount_amount': 'Discount amount',
-  };
-
-  Json _priceListSnapshot(Json record) => {
-    for (final key in ['id', ..._priceListFields, 'active']) key: record[key],
-    if (record['lines'] case final List lines)
-      'lines': [
-        for (final line in lines.whereType<Json>())
-          {
-            for (final key in [
-              'item_name',
-              ..._priceLineFields.keys,
-              'tax_inclusive',
-              'active',
-            ])
-              key: line[key],
-          },
-      ],
-  };
-
   Future<void> _rememberPriceList(Json saved) async {
     final id = saved['id'];
     if (id is! int) return;
-    final row = _priceListSnapshot(saved);
+    final row = SalesOrderDrafts.priceListSnapshot(saved);
     _cached = [row, ...?_cached?.where((item) => item['id'] != id)];
     if (_cacheKey case final key?) {
       try {
@@ -2371,7 +2336,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               ),
             if (_valuation && record['totals_by_currency'] is List)
               'totals_by_currency': record['totals_by_currency'],
-            if (_priceLists) ..._priceListSnapshot(record),
+            if (_priceLists) ...SalesOrderDrafts.priceListSnapshot(record),
           },
       ];
       Future<void> saveProjection() async {
@@ -3972,7 +3937,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                               [
                                     'title',
                                     'name',
-                                    if (_priceLists) ..._priceListFields,
+                                    if (_priceLists) ...SalesOrderDrafts.priceListFields,
                                     'first_name',
                                     'last_name',
                                     'order_number',
@@ -4411,7 +4376,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                                   ListTile(
                                     title: Text("${line['item_name'] ?? 'Product'}"),
                                     subtitle: Text([
-                                      for (final field in _priceLineFields.entries)
+                                      for (final field in SalesOrderDrafts.priceLineFields.entries)
                                         if (line[field.key] case final Object value)
                                           '${field.value}: $value',
                                       if (line['tax_inclusive'] == true)

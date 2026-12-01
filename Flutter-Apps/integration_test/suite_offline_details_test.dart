@@ -1746,7 +1746,7 @@ void main() {
             return response({
               'id': name == 'Queued Android prices' ? 33 : 32,
               'price_list_name': name,
-              'price_list_code': 'PL-32',
+              'price_list_code': name == 'Queued Android prices' ? 'PL-33' : 'PL-32',
               'active': true,
             }, 201);
           }
@@ -2025,9 +2025,8 @@ void main() {
       everyElement(SalesOrderDrafts.priceListsEndpoint),
     );
     expect(priceWrites, hasLength(1));
-    final drafts = SalesOrderDrafts.priceLists(
-      '["https://example.test/api/v1",${user.id},7]',
-    );
+    final scope = '["https://example.test/api/v1",${user.id},7]';
+    final drafts = SalesOrderDrafts.priceLists(scope);
     final queued = (await drafts.entries()).single;
     connected = true;
     final reconnected = AppController(api, suiteLogin: true)
@@ -2043,6 +2042,13 @@ void main() {
     expect(priceWrites, hasLength(2));
     expect(priceWrites.last.headers['X-Offline-Operation'], queued['operation']);
     expect(priceWrites.last.data, queued['payload']);
+    final cached = await SuiteReadCache.read(
+      '$scope:${SalesOrderDrafts.priceListsEndpoint}',
+    );
+    expect(
+      cached!.map((row) => row['price_list_code']),
+      containsAll(['PL-31', 'PL-32', 'PL-33']),
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

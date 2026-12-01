@@ -46,6 +46,40 @@ class SalesOrderDrafts {
   static const purchaseOrdersEndpoint = '/srm/procurement/purchase-orders';
   static const gstInvoicesEndpoint = '/srm/invoices';
   static const priceListsEndpoint = '/srm/pricing/price-lists';
+  static const priceListFields = [
+    'price_list_code',
+    'price_list_name',
+    'channel',
+    'customer_type',
+    'currency',
+    'priority',
+    'effective_from',
+    'effective_to',
+  ];
+  static const priceLineFields = {
+    'sku': 'SKU',
+    'min_quantity': 'Minimum quantity',
+    'price': 'Price',
+    'discount_percent': 'Discount percent',
+    'discount_amount': 'Discount amount',
+  };
+
+  static Json priceListSnapshot(Json record) => {
+    for (final key in ['id', ...priceListFields, 'active']) key: record[key],
+    if (record['lines'] case final List lines)
+      'lines': [
+        for (final line in lines.whereType<Json>())
+          {
+            for (final key in [
+              'item_name',
+              ...priceLineFields.keys,
+              'tax_inclusive',
+              'active',
+            ])
+              key: line[key],
+          },
+      ],
+  };
   final Future<void> Function(String)? invalidate;
   Stream<String> get changes => _changes.stream.where((scope) => scope == _key);
   static String productPickerCacheKey(String scope) =>
@@ -319,7 +353,7 @@ class SalesOrderDrafts {
           if (!api.hasSession || api.sessionRevision != revision) return;
         }
         try {
-          await submit(
+          final confirmed = await submit(
             api,
             operation,
             draft['payload'] as Json,
@@ -327,6 +361,19 @@ class SalesOrderDrafts {
             scopeHeaders:
                 (draft['headers'] as Json?)?.cast<String, String>() ?? const {},
           );
+          if (_endpoint == priceListsEndpoint &&
+              confirmed is Json &&
+              api.sessionRevision == revision) {
+            try {
+              await SuiteReadCache.write(
+                '$_scope:$_endpoint',
+                [priceListSnapshot(confirmed)],
+                retainRecent: 100,
+              );
+            } catch (_) {
+              // A failed snapshot write cannot undo a confirmed sync.
+            }
+          }
           drafts.remove(operation);
         } on ApiFailure catch (error) {
           if (error.connectionFailure ||
