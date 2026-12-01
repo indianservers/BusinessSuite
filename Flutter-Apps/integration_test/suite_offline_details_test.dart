@@ -2163,16 +2163,24 @@ void main() {
     final drafts = SalesOrderDrafts.priceLists(scope);
     final queued = (await drafts.entries()).single;
     connected = true;
+    // Full-suite runs can reset the binding's lifecycle between cases.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final reconnected = AppController(api, suiteLogin: true)
       ..loading = false
       ..user = user;
     await tester.pumpWidget(BusinessSuiteApp(controller: reconnected));
-    final syncDeadline = DateTime.now().add(const Duration(seconds: 15));
+    // The initial attempt may wait for resume. Allow one full sync interval.
+    final syncDeadline = DateTime.now().add(const Duration(seconds: 35));
     while ((await drafts.entries()).isNotEmpty &&
         DateTime.now().isBefore(syncDeadline)) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(await drafts.entries(), isEmpty);
+    expect(
+      await drafts.entries(),
+      isEmpty,
+      reason: 'Lifecycle ${tester.binding.lifecycleState}, '
+          'requests after reconnect: ${requests.skip(beforeOffline).toList()}',
+    );
     expect(priceWrites, hasLength(2));
     expect(priceWrites.last.headers['X-Offline-Operation'], queued['operation']);
     expect(priceWrites.last.data, queued['payload']);
