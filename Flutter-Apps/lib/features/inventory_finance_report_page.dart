@@ -237,6 +237,17 @@ enum InventoryFinanceReport {
       'posted_inventory_movements': 'Posted movements',
     },
   ),
+  stockGroups('Stock Groups', 'stock-groups', {
+    'group_code': 'Group code',
+    'parent_group_id': 'Parent group ID',
+    'active': 'Active',
+  }, metrics: {'total': 'Stock groups'}),
+  units('Units', 'units', {
+    'unit_code': 'Unit code',
+    'symbol': 'Symbol',
+    'decimal_allowed': 'Decimals allowed',
+    'active': 'Active',
+  }, metrics: {'total': 'Units'}),
   stockAudit(
     'Stock Movement Audit',
     'audit',
@@ -273,6 +284,7 @@ enum InventoryFinanceReport {
   String get endpoint => switch (this) {
     _ when analysisReport => '/srm/inventory/reports',
     stockAudit => '/fam/inventory/audit',
+    stockGroups || units => '/fam/inventory/$slug',
     _ =>
       '/fam/inventory/${reconciliation ? 'reconciliation' : 'reports'}/$slug',
   };
@@ -296,6 +308,8 @@ enum InventoryFinanceReport {
     glReconciliation => 'inventory_ledger_id',
     gstReconciliation => 'sku',
     salesReconciliation => 'id',
+    stockGroups => 'group_name',
+    units => 'unit_name',
     stockAudit => 'action',
   };
   bool get hasRows => this != glReconciliation && this != salesReconciliation;
@@ -387,7 +401,11 @@ class _InventoryFinanceReportPageState
           : '$ledgerScope:$_pageSize:${Uri.encodeComponent(jsonEncode(_filters))}',
       headers: widget.scopeHeaders,
       offline: offline,
-      reuseFresh: _analysis && !refresh,
+      reuseFresh:
+          !refresh &&
+          (_analysis ||
+              widget.report == InventoryFinanceReport.stockGroups ||
+              widget.report == InventoryFinanceReport.units),
       clearDeniedSnapshots: !_analysis || scope == null
           ? null
           : () => SuiteReadCache.clearInventoryReportSnapshots(

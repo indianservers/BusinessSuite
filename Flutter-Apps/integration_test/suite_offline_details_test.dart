@@ -2585,6 +2585,29 @@ void main() {
               ],
               'total': 1,
             }),
+            '/fam/inventory/stock-groups' => response({
+              'items': [
+                {
+                  'group_code': 'PACK',
+                  'group_name': 'Packaging',
+                  'parent_group_id': 7,
+                  'active': true,
+                },
+              ],
+              'total': 1,
+            }),
+            '/fam/inventory/units' => response({
+              'items': [
+                {
+                  'unit_code': 'KG',
+                  'unit_name': 'Kilogram',
+                  'symbol': 'kg',
+                  'decimal_allowed': true,
+                  'active': true,
+                },
+              ],
+              'total': 1,
+            }),
             _ => throw StateError('Unexpected request ${request.path}'),
           };
         });
@@ -2632,23 +2655,29 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      Future<void> checkAudit() async {
-        await tester.tap(find.byTooltip('Inventory financial reports'));
-        await tester.pumpAndSettle();
-        final audit = find.text('Stock Movement Audit');
-        await tester.ensureVisible(audit);
-        await tester.tap(audit);
-        await tester.pumpAndSettle();
-        expect(find.text('STOCK_OUT'), findsOneWidget);
-        expect(find.textContaining('Record ID: 44'), findsOneWidget);
-        await tester.pageBack();
-        await tester.pumpAndSettle();
+      Future<void> checkInventoryReports() async {
+        for (final (title, name, detail) in [
+          ('Stock Movement Audit', 'STOCK_OUT', 'Record ID: 44'),
+          ('Stock Groups', 'Packaging', 'Parent group ID: 7'),
+          ('Units', 'Kilogram', 'Unit code: KG'),
+        ]) {
+          await tester.tap(find.byTooltip('Inventory financial reports'));
+          await tester.pumpAndSettle();
+          final report = find.text(title);
+          await tester.ensureVisible(report);
+          await tester.tap(report);
+          await tester.pumpAndSettle();
+          expect(find.text(name), findsOneWidget);
+          expect(find.textContaining(detail), findsOneWidget);
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+        }
       }
 
       final supplier = find.text('Saved Android Supplier');
       await openFinance(false);
       expect(supplier, findsOneWidget);
-      await checkAudit();
+      await checkInventoryReports();
       expect(
         requests.where((path) => path == '/fam/inventory/audit'),
         hasLength(1),
@@ -2660,7 +2689,7 @@ void main() {
       await tester.pumpAndSettle();
       connected = false;
       await openFinance(true);
-      await checkAudit();
+      await checkInventoryReports();
       await tester.tap(supplier);
       await tester.pumpAndSettle();
       expect(find.text('Saved party summary'), findsOneWidget);
