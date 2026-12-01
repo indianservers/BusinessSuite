@@ -1735,11 +1735,17 @@ void main() {
     final priceWrites = <RequestOptions>[];
     final productionWrites = <RequestOptions>[];
     final productionPosts = <RequestOptions>[];
+    final bomWrites = <RequestOptions>[];
     final requests = <String>[];
     final transport = Dio()
       ..httpClientAdapter = FakeAdapter((request) async {
         requests.add(request.path);
         if (!connected) throw StateError('Offline request ${request.path}');
+        if (request.method == 'POST' &&
+            request.path == '/srm/inventory/manufacturing/bom') {
+          bomWrites.add(request);
+          return response({'id': 54, 'bom_number': 'BOM-54'}, 201);
+        }
         if (request.method == 'POST' &&
             request.path == '/srm/inventory/manufacturing/orders') {
           productionWrites.add(request);
@@ -1829,6 +1835,8 @@ void main() {
           }),
           '/srm/inventory/manufacturing/bom' => response({
             'items': [
+              if (bomWrites.isNotEmpty)
+                {'id': 54, 'bom_number': 'BOM-54', 'bom_name': 'Carton kit'},
               {
                 'id': 51,
                 'bom_number': 'BOM-51',
@@ -1897,6 +1905,7 @@ void main() {
           '/srm/inventory/items' => response({
             'items': [
               {'id': 4, 'item_name': 'Sample inventory item'},
+              {'id': 11, 'item_name': 'Carton component'},
             ],
           }),
           final path
@@ -1967,6 +1976,20 @@ void main() {
         expect(find.text(record), findsOneWidget);
         expect(find.textContaining(detail), findsOneWidget);
         if (screen == 'Bills of Materials' && !offline) {
+          await tap(find.byTooltip('Create BOM'));
+          await tester.enterText(
+            find.widgetWithText(TextFormField, 'BOM name'), 'Carton kit',
+          );
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
+          await tap(find.text('Finished product'));
+          await tap(find.text('Sample inventory item'));
+          await tap(find.text('Component product'));
+          await tap(find.text('Carton component'));
+          await tap(find.text('Save BOM'));
+          expect(bomWrites.single.data['finished_product_id'], 4);
+          expect(bomWrites.single.data['components'].single['component_product_id'], 11);
+          expect(find.text('Carton kit'), findsOneWidget);
           await tap(find.byTooltip('Plan production for Carton assembly'));
           await tester.enterText(
             find.widgetWithText(TextFormField, 'Planned quantity'),
@@ -1991,6 +2014,9 @@ void main() {
           expect(find.byTooltip('Post production for MFG-53'), findsNothing);
           await tester.pageBack();
           await tester.pumpAndSettle();
+        }
+        if (screen == 'Bills of Materials') {
+          expect(find.text('Carton kit'), findsOneWidget);
         }
         if (screen == 'Production Orders') {
           expect(find.text('MFG-53'), findsOneWidget);

@@ -24,6 +24,7 @@ import 'inventory_batch_page.dart';
 import 'inventory_finance_report_page.dart';
 import 'inventory_procurement_page.dart';
 import 'inventory_price_list_form.dart';
+import 'inventory_bom_form.dart';
 import 'inventory_production_order_form.dart';
 import 'inventory_purchase_order_form.dart';
 import 'inventory_tracking_form.dart';
@@ -1779,7 +1780,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
   bool get _stockAlerts => widget.path == _reorderPath;
   static const _priceListsPath = InventoryPriceListForm.endpoint;
   bool get _priceLists => widget.path == _priceListsPath;
-  static const _bomsPath = '/srm/inventory/manufacturing/bom';
+  static const _bomsPath = InventoryBomForm.endpoint;
   static const _productionPath = InventoryProductionOrderForm.endpoint;
   static const _manufacturingReports = {
     _bomsPath: 'Bills of Materials',
@@ -3545,6 +3546,29 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             tooltip: 'Choose BOM for production',
             icon: const Icon(Icons.add),
             onPressed: () => _openManufacturing(_bomsPath),
+          ),
+        if (widget.path == _bomsPath &&
+            widget.canCreateOrder &&
+            !_offlineOnly &&
+            !_usedSavedFallback)
+          IconButton(
+            tooltip: 'Create BOM',
+            icon: const Icon(Icons.add),
+            onPressed: () async {
+              final api = widget.controller.api;
+              final revision = api.sessionRevision;
+              final saved = await Navigator.of(context).push<bool>(
+                MaterialPageRoute(
+                  builder: (_) => InventoryBomForm(
+                    api: api,
+                    headers: widget.scopeHeaders,
+                  ),
+                ),
+              );
+              if (mounted && saved == true && api.sessionRevision == revision) {
+                _refresh();
+              }
+            },
           ),
         if (_inventory)
           IconButton(
