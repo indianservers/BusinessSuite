@@ -1812,6 +1812,30 @@ void main() {
               },
             ],
           }),
+          '/srm/inventory/manufacturing/bom' => response({
+            'items': [
+              {
+                'id': 51,
+                'bom_number': 'BOM-51',
+                'bom_name': 'Carton assembly',
+                'finished_product_id': 11,
+                'output_quantity': 6,
+                'status': 'active',
+              },
+            ],
+          }),
+          '/srm/inventory/manufacturing/orders' => response({
+            'items': [
+              {
+                'id': 52,
+                'production_number': 'MFG-52',
+                'bom_id': 51,
+                'planned_quantity': 12,
+                'completed_quantity': 3,
+                'status': 'partially_completed',
+              },
+            ],
+          }),
           '/srm/inventory/reports/stock-summary' => response({
             'items': [
               {
@@ -1910,6 +1934,17 @@ void main() {
       await tap(find.text('Favorites (1)'));
       await tap(find.text('Sales & POS'));
       await tap(find.byTooltip('Inventory'));
+      for (final (screen, record, detail) in [
+        ('Bills of Materials', 'Carton assembly', 'Output quantity 6'),
+        ('Production Orders', 'MFG-52', 'Completed quantity 3'),
+      ]) {
+        await tap(find.byTooltip('Manufacturing'));
+        await tap(find.text(screen));
+        expect(find.text(record), findsOneWidget);
+        expect(find.textContaining(detail), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
       await tap(find.byTooltip('Price Lists'));
       expect(find.text('Wholesale rates'), findsOneWidget);
       expect(find.textContaining('PL-31'), findsOneWidget);

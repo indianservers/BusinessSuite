@@ -1778,6 +1778,30 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
   bool get _stockAlerts => widget.path == _reorderPath;
   static const _priceListsPath = InventoryPriceListForm.endpoint;
   bool get _priceLists => widget.path == _priceListsPath;
+  static const _bomsPath = '/srm/inventory/manufacturing/bom';
+  static const _productionPath = '/srm/inventory/manufacturing/orders';
+  static const _manufacturingReports = {
+    _bomsPath: 'Bills of Materials',
+    _productionPath: 'Production Orders',
+  };
+  bool get _manufacturing => _manufacturingReports.containsKey(widget.path);
+  Map<String, String> get _manufacturingFields => switch (widget.path) {
+    _bomsPath => const {
+      'bom_number': 'BOM',
+      'bom_name': 'Name',
+      'finished_product_id': 'Finished product ID',
+      'output_quantity': 'Output quantity',
+    },
+    _productionPath => const {
+      'production_number': 'Production order',
+      'bom_id': 'BOM ID',
+      'finished_product_id': 'Finished product ID',
+      'planned_quantity': 'Planned quantity',
+      'completed_quantity': 'Completed quantity',
+      'total_component_cost': 'Component cost',
+    },
+    _ => const {},
+  };
   SalesOrderDrafts? get _priceListDrafts => widget.cachePrefix == null
       ? null
       : SalesOrderDrafts.priceLists(
@@ -1919,6 +1943,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
       _crmCpq ||
       _crmGuidedSelling ||
       _batchTracking ||
+      _manufacturing ||
       _procurement == ProcurementRecord.order;
   bool get _isEmployees => widget.path == '/employees/';
   bool get _hasPages => _cachePagedRecords || _isEmployees;
@@ -2081,6 +2106,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   _stockSummary ||
                   _stockAlerts ||
                   _priceLists ||
+                  _manufacturing ||
                   _valuation ||
                   _activityReport ||
                   path == '/srm/sales-orders' ||
@@ -2265,6 +2291,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               'status',
               'title',
               'name',
+              if (_manufacturing) ..._manufacturingFields.keys,
               'first_name',
               'last_name',
               'full_name',
@@ -3439,6 +3466,27 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             },
           ),
         if (_inventory)
+          PopupMenuButton<String>(
+            tooltip: 'Manufacturing',
+            icon: const Icon(Icons.precision_manufacturing_outlined),
+            onSelected: (path) => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => _SuiteRecords(
+                  title: _manufacturingReports[path]!,
+                  controller: widget.controller,
+                  path: path,
+                  scopeHeaders: widget.scopeHeaders,
+                  cachePrefix: widget.cachePrefix,
+                  offlineOnly: _offlineOnly || _usedSavedFallback,
+                ),
+              ),
+            ),
+            itemBuilder: (_) => [
+              for (final report in _manufacturingReports.entries)
+                PopupMenuItem(value: report.key, child: Text(report.value)),
+            ],
+          ),
+        if (_inventory)
           IconButton(
             tooltip: 'Price Lists',
             icon: const Icon(LucideIcons.receipt),
@@ -3960,6 +4008,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                                     'title',
                                     'name',
                                     if (_priceLists) ...SalesOrderDrafts.priceListFields,
+                                    if (_manufacturing) ..._manufacturingFields.keys,
                                     'first_name',
                                     'last_name',
                                     'order_number',
@@ -4272,6 +4321,9 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                         ].whereType<String>().join(' ');
                         final label =
                             (_priceLists ? item['price_list_name'] : null) ??
+                            (_manufacturing
+                                ? item['bom_name'] ?? item['production_number']
+                                : null) ??
                             (_warehouses ? item['warehouse_name'] : null) ??
                             item['item_name'] ??
                             item['title'] ??
@@ -4289,6 +4341,12 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                                 ? 'Record ${item['id'] ?? index + 1}'
                                 : name);
                         final subtitle = [
+                          if (_manufacturing)
+                            for (final field in _manufacturingFields.entries)
+                              if (field.key != 'bom_name' &&
+                                  field.key != 'production_number' &&
+                                  item[field.key] != null)
+                                '${field.value} ${item[field.key]}',
                           if (_priceLists) ...[
                             item['price_list_code'],
                             item['channel'],
