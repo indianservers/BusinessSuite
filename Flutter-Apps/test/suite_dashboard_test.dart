@@ -1106,6 +1106,9 @@ void main() {
           }
           if (request.method == 'POST') {
             writes.add(request);
+            if (writes.length == 1) {
+              return response({'detail': 'Confirmation unavailable'}, 503);
+            }
             return response({'id': 31});
           }
           expect(request.path, SalesOrderDrafts.productsEndpoint);
@@ -1143,7 +1146,16 @@ void main() {
     await tester.ensureVisible(save);
     await tester.tap(save);
     await tester.pumpAndSettle();
-    final request = writes.single;
+    final retry = find.text('Retry save');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(writes, hasLength(2));
+    final request = writes.last;
+    expect(request.headers['X-Offline-Operation'], isNotEmpty);
+    expect(request.headers['X-Offline-Operation'],
+        writes.first.headers['X-Offline-Operation']);
+    expect(request.data, writes.first.data);
     expect(request.path, InventoryPriceListForm.endpoint);
     expect(request.headers['X-Suite-Organization'], '7');
     final payload = request.data as Map<String, dynamic>;

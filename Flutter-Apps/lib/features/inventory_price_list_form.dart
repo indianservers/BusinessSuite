@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -41,6 +42,8 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
   bool get _busy => _saving || _lookingUp;
   List<Json>? _lookupRows;
   bool _uncertain = false;
+  String? _operation;
+  bool get _locked => _busy || _uncertain;
   String? _error;
   late final int _revision;
 
@@ -93,7 +96,6 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
   Future<void> _save() async {
     if (!widget.canCreate ||
         _busy ||
-        _uncertain ||
         !_form.currentState!.validate())
       return;
     final product = _product?['id'];
@@ -117,7 +119,10 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
       final saved = await widget.api.request(
         'POST',
         InventoryPriceListForm.endpoint,
-        scopeHeaders: widget.scopeHeaders,
+        scopeHeaders: {
+          ...widget.scopeHeaders,
+          'X-Offline-Operation': _operation ??= const Uuid().v4(),
+        },
         data: {
           if (_value('price_list_code').isNotEmpty)
             'price_list_code': _value('price_list_code'),
@@ -151,8 +156,9 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
       if (!mounted) return;
       setState(() {
         _uncertain = error.status == null || error.status! >= 500;
+        if (!_uncertain) _operation = null;
         _error = _uncertain
-            ? 'Save could not be confirmed. Reopen Price Lists to check before retrying.'
+            ? 'Save could not be confirmed. Retry to check this same request.'
             : error.message;
       });
     } finally {
@@ -161,7 +167,7 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
   }
 
   Future<void> _lookup() async {
-    if (_busy || widget.api.sessionRevision != _revision) return;
+    if (_locked || widget.api.sessionRevision != _revision) return;
     final product = _product?['id'];
     final quantity = num.tryParse(_value('min_quantity'));
     if (product is! int ||
@@ -218,7 +224,7 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
     String? Function(String)? validate,
   }) => TextFormField(
     initialValue: _values[key],
-    enabled: !_busy,
+    enabled: !_locked,
     maxLength: maxLength,
     keyboardType: maxLength == null
         ? const TextInputType.numberWithOptions(decimal: true, signed: true)
@@ -252,12 +258,12 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
   Widget _dateField(String label, DateTime? value, bool end) => ListTile(
     title: Text(label),
     subtitle: Text(value == null ? 'Choose date' : _date(value)),
-    onTap: _busy ? null : () => _pickDate(end),
+    onTap: _locked ? null : () => _pickDate(end),
     trailing: value == null
         ? null
         : IconButton(
             tooltip: 'Clear $label',
-            onPressed: _busy
+            onPressed: _locked
                 ? null
                 : () => setState(() {
                     if (end) {
@@ -329,7 +335,7 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
               subtitle: _product?['sku'] is String
                   ? Text(_product!['sku'] as String)
                   : null,
-              onTap: _busy ? null : _pickProduct,
+              onTap: _locked ? null : _pickProduct,
               trailing: const Icon(Icons.chevron_right),
             ),
             _field(
@@ -358,7 +364,7 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
               SwitchListTile(
                 title: const Text('Tax inclusive price'),
                 value: _inclusive,
-                onChanged: _busy
+                onChanged: _locked
                     ? null
                     : (value) => setState(() => _inclusive = value),
               ),
@@ -371,11 +377,11 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
             if (_busy) const LinearProgressIndicator(),
             if (widget.canCreate)
               FilledButton(
-                onPressed: _busy || _uncertain ? null : _save,
-                child: const Text('Save price list'),
+                onPressed: _busy ? null : _save,
+                child: Text(_uncertain ? 'Retry save' : 'Save price list'),
               ),
             OutlinedButton(
-              onPressed: _busy ? null : _lookup,
+              onPressed: _locked ? null : _lookup,
               child: const Text('Test lookup'),
             ),
             if (_lookupRows case final rows?) ...[

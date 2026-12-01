@@ -2367,7 +2367,30 @@ def list_price_lists(db: Session = Depends(get_db), current_user: User = Depends
 
 
 @router.post("/pricing/price-lists", status_code=201)
-def create_price_list(data: SRMPriceListCreate, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission("srm_manage", "srm_admin"))):
+def create_price_list(
+    data: SRMPriceListCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RequirePermission("srm_manage", "srm_admin")),
+    offline_operation: UUID | None = Header(None, alias="X-Offline-Operation"),
+):
+    if isinstance(offline_operation, UUID):
+        from app.access.service import check_background_access
+        from app.shared.offline_operations import perform_offline_operation
+
+        check_background_access(db, current_user, "srm", "create")
+        return perform_offline_operation(
+            db,
+            current_user,
+            offline_operation,
+            ("create_price_list", _org(current_user)),
+            data.model_dump(mode="json"),
+            lambda: _create_price_list(data, db, current_user, commit=False),
+            lambda receipt: get_price_list(receipt["id"], db, current_user),
+        )
+    return _create_price_list(data, db, current_user)
+
+
+def _create_price_list(data: SRMPriceListCreate, db: Session, current_user: User, *, commit: bool = True):
     from app.apps.srm.services.commercial import lock_tenant
     lock_tenant(db, current_user)
     org_id = _org(current_user)
@@ -2417,8 +2440,9 @@ def create_price_list(data: SRMPriceListCreate, db: Session = Depends(get_db), c
         db.add(line)
     db.flush()
     _audit(db, current_user, "price_list", price_list.id, "created", None, _price_list_payload(price_list))
-    db.commit()
-    db.refresh(price_list)
+    if commit:
+        db.commit()
+        db.refresh(price_list)
     return _price_list_payload(price_list)
 
 

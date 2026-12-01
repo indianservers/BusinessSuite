@@ -1,7 +1,31 @@
+from uuid import uuid4
+
 import pytest
 
 from app.apps.srm.models import SRMPriceList
 from tests.test_erp_audit_procurement import procurement
+
+
+def test_price_list_create_replays_the_same_offline_operation(client, db, procurement):
+    headers, line, _ = procurement
+    headers = {**headers, "X-Offline-Operation": str(uuid4())}
+    endpoint = "/api/v1/srm/pricing/price-lists"
+    payload = {
+        "price_list_name": "Queued wholesale rates",
+        "lines": [{"product_id": line["product_id"], "price": "24.50"}],
+    }
+
+    created = client.post(endpoint, headers=headers, json=payload)
+    assert created.status_code == 201, created.text
+    replayed = client.post(endpoint, headers=headers, json=payload)
+    assert replayed.status_code == 201, replayed.text
+    assert replayed.json() == created.json()
+
+    different = client.post(
+        endpoint, headers=headers, json={**payload, "price_list_name": "Different rates"}
+    )
+    assert different.status_code == 409, different.text
+    assert db.query(SRMPriceList).count() == 1
 
 
 @pytest.mark.parametrize("change", [{"discount_percent": -1}, {"discount_percent": 101}, {"discount_amount": -1}, {"discount_amount": 101}])
