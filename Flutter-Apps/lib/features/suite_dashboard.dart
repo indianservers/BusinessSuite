@@ -376,6 +376,14 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           if (mounted &&
               identical(_access, accessFuture) &&
               revision == controller.api.sessionRevision) {
+            await SalesOrderDrafts.priceLists(
+              scope,
+              invalidate: SuiteReadCache.invalidate,
+            ).sync(controller.api);
+          }
+          if (mounted &&
+              identical(_access, accessFuture) &&
+              revision == controller.api.sessionRevision) {
             await SalesOrderDrafts.purchaseOrders(
               scope,
               invalidate: SuiteReadCache.invalidate,
@@ -1760,6 +1768,12 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
   bool get _stockAlerts => widget.path == _reorderPath;
   static const _priceListsPath = InventoryPriceListForm.endpoint;
   bool get _priceLists => widget.path == _priceListsPath;
+  SalesOrderDrafts? get _priceListDrafts => widget.cachePrefix == null
+      ? null
+      : SalesOrderDrafts.priceLists(
+          widget.cachePrefix!,
+          invalidate: SuiteReadCache.invalidate,
+        );
   static const _priceListFields = [
     'price_list_code',
     'price_list_name',
@@ -1805,6 +1819,58 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
         await SuiteReadCache.write(key, [row], retainRecent: 100);
       } catch (_) {
         // The server already confirmed the save.
+      }
+    }
+  }
+
+  Future<void> _showPriceListDrafts() async {
+    final drafts = _priceListDrafts!;
+    final api = widget.controller.api;
+    final revision = api.sessionRevision;
+    try {
+      final entries = await drafts.entries();
+      if (!mounted || api.sessionRevision != revision) return;
+      final sync = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Saved price list drafts'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (entries.isEmpty) const Text('No saved drafts'),
+                for (final entry in entries)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${(entry['payload'] as Json)['price_list_name']}'),
+                    subtitle: Text('${entry['error'] ?? 'Awaiting sync'}'),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+            if (widget.canCreateOrder &&
+                entries.any((entry) => entry['error'] == null))
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Sync now'),
+              ),
+          ],
+        ),
+      );
+      if (!mounted || sync != true || api.sessionRevision != revision) return;
+      await drafts.sync(api);
+      if (mounted && api.sessionRevision == revision) _refresh();
+    } catch (_) {
+      if (mounted && api.sessionRevision == revision) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open saved price list drafts.')),
+        );
       }
     }
   }
@@ -3355,7 +3421,15 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             icon: const Icon(Icons.add),
             onPressed: _createTrackingRecord,
           ),
-        if (_priceLists && !_offlineOnly && !_usedSavedFallback)
+        if (_priceLists && _priceListDrafts != null)
+          IconButton(
+            tooltip: 'Saved price list drafts',
+            icon: const Icon(Icons.schedule),
+            onPressed: _showPriceListDrafts,
+          ),
+        if (_priceLists &&
+            ((!_offlineOnly && !_usedSavedFallback) ||
+                (widget.canCreateOrder && _priceListDrafts != null)))
           IconButton(
             tooltip: widget.canCreateOrder ? 'Create price list' : 'Price lookup',
             icon: Icon(widget.canCreateOrder ? Icons.add : Icons.search),
@@ -3368,10 +3442,18 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                     api: widget.controller.api,
                     scopeHeaders: widget.scopeHeaders,
                     canCreate: widget.canCreateOrder,
+                    offline: _offlineOnly || _usedSavedFallback,
+                    drafts: _priceListDrafts,
                   ),
                 ),
               );
               if (!mounted || saved == null || api.sessionRevision != revision) {
+                return;
+              }
+              if (saved['queued'] == true) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Price list saved for sync.')),
+                );
                 return;
               }
               await _rememberPriceList(saved);

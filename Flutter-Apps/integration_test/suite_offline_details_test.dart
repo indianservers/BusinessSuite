@@ -1732,6 +1732,7 @@ void main() {
   testWidgets('Android reopens stock activity reports offline', (tester) async {
     var connected = true;
     var priceListSaved = false;
+    final priceWrites = <RequestOptions>[];
     final requests = <String>[];
     final transport = Dio()
       ..httpClientAdapter = FakeAdapter((request) async {
@@ -1739,10 +1740,12 @@ void main() {
         if (!connected) throw StateError('Offline request ${request.path}');
         if (request.path == '/srm/pricing/price-lists') {
           if (request.method == 'POST') {
+            priceWrites.add(request);
+            final name = (request.data as Json)['price_list_name'];
             priceListSaved = true;
             return response({
-              'id': 32,
-              'price_list_name': 'Just saved on Android',
+              'id': name == 'Queued Android prices' ? 33 : 32,
+              'price_list_name': name,
               'price_list_code': 'PL-32',
               'active': true,
             }, 201);
@@ -1916,20 +1919,25 @@ void main() {
       expect(find.text('Effective from 2026-11-01'), findsOneWidget);
       expect(find.textContaining('Minimum quantity: 12'), findsOneWidget);
       expect(find.textContaining('Tax inclusive'), findsOneWidget);
-      if (!offline) {
-        await tap(find.byTooltip('Create price list'));
-        await tap(find.text('Choose product'));
-        await tap(find.text('Sample inventory item'));
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Price list name'),
-          'Just saved on Android',
-        );
-        final price = find.widgetWithText(TextFormField, 'Price');
-        await tester.ensureVisible(price);
-        await tester.enterText(price, '24');
-        FocusManager.instance.primaryFocus?.unfocus();
+      await tap(find.byTooltip('Create price list'));
+      await tap(find.text('Choose product'));
+      await tap(find.text('Sample inventory item'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Price list name'),
+        offline ? 'Queued Android prices' : 'Just saved on Android',
+      );
+      final price = find.widgetWithText(TextFormField, 'Price');
+      await tester.ensureVisible(price);
+      await tester.enterText(price, '24');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tap(find.text(offline ? 'Save for sync' : 'Save price list'));
+      if (offline) {
+        await tap(find.byTooltip('Saved price list drafts'));
+        expect(find.text('Queued Android prices'), findsOneWidget);
+        expect(find.text('Awaiting sync'), findsOneWidget);
+        await tester.tap(find.text('Close'));
         await tester.pumpAndSettle();
-        await tap(find.text('Save price list'));
       }
       expect(find.text('Just saved on Android'), findsOneWidget);
       await tester.pageBack();
@@ -2012,7 +2020,21 @@ void main() {
     final beforeOffline = requests.length;
     connected = false;
     await checkReports(true);
-    expect(requests, hasLength(beforeOffline));
+    expect(
+      requests.skip(beforeOffline),
+      everyElement(SalesOrderDrafts.priceListsEndpoint),
+    );
+    expect(priceWrites, hasLength(1));
+    final drafts = SalesOrderDrafts.priceLists(
+      '["https://example.test/api/v1",${user.id},7]',
+    );
+    final queued = (await drafts.entries()).single;
+    connected = true;
+    await drafts.sync(api);
+    expect(await drafts.entries(), isEmpty);
+    expect(priceWrites, hasLength(2));
+    expect(priceWrites.last.headers['X-Offline-Operation'], queued['operation']);
+    expect(priceWrites.last.data, queued['payload']);
   });
 
   testWidgets('Android saves a stock movement offline and sends it later', (

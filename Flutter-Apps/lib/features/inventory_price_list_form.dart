@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sales_order_drafts.dart';
 import 'sales_order_drafts_page.dart';
 
 class InventoryPriceListForm extends StatefulWidget {
@@ -11,12 +12,16 @@ class InventoryPriceListForm extends StatefulWidget {
     required this.api,
     required this.scopeHeaders,
     this.canCreate = true,
+    this.offline = false,
+    this.drafts,
   });
 
-  static const endpoint = '/srm/pricing/price-lists';
+  static const endpoint = SalesOrderDrafts.priceListsEndpoint;
   final ApiClient api;
   final Map<String, String> scopeHeaders;
   final bool canCreate;
+  final bool offline;
+  final SalesOrderDrafts? drafts;
 
   @override
   State<InventoryPriceListForm> createState() => _InventoryPriceListFormState();
@@ -62,7 +67,8 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
       builder: (_) => SalesRecordPicker(
         api: widget.api,
         scopeHeaders: widget.scopeHeaders,
-        offline: false,
+        offline: widget.offline,
+        drafts: widget.offline ? widget.drafts : null,
         product: true,
         activeOnly: true,
       ),
@@ -94,10 +100,7 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
   }
 
   Future<void> _save() async {
-    if (!widget.canCreate ||
-        _busy ||
-        !_form.currentState!.validate())
-      return;
+    if (!widget.canCreate || _busy || !_form.currentState!.validate()) return;
     final product = _product?['id'];
     if (product is! int || (_from != null && _to?.isBefore(_from!) == true)) {
       setState(
@@ -116,39 +119,57 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
       _error = null;
     });
     try {
-      final saved = await widget.api.request(
-        'POST',
-        InventoryPriceListForm.endpoint,
-        scopeHeaders: {
-          ...widget.scopeHeaders,
-          'X-Offline-Operation': _operation ??= const Uuid().v4(),
-        },
-        data: {
-          if (_value('price_list_code').isNotEmpty)
-            'price_list_code': _value('price_list_code'),
-          'price_list_name': _value('price_list_name'),
-          'channel': _value('channel'),
-          'customer_type': _value('customer_type'),
-          'currency': _value('currency').toUpperCase(),
-          'priority': int.parse(_value('priority')),
-          if (_from case final date?) 'effective_from': _date(date),
-          if (_to case final date?) 'effective_to': _date(date),
-          'active': true,
-          'lines': [
-            {
-              'product_id': product,
-              for (final key in [
-                'min_quantity',
-                'price',
-                'discount_percent',
-                'discount_amount',
-              ])
-                key: _value(key),
-              'tax_inclusive': _inclusive,
-            },
-          ],
-        },
-      ) as Json;
+      final operation = _operation ??= const Uuid().v4();
+      final payload = <String, dynamic>{
+        if (_value('price_list_code').isNotEmpty)
+          'price_list_code': _value('price_list_code'),
+        'price_list_name': _value('price_list_name'),
+        'channel': _value('channel'),
+        'customer_type': _value('customer_type'),
+        'currency': _value('currency').toUpperCase(),
+        'priority': int.parse(_value('priority')),
+        if (_from case final date?) 'effective_from': _date(date),
+        if (_to case final date?) 'effective_to': _date(date),
+        'active': true,
+        'lines': [
+          {
+            'product_id': product,
+            for (final key in [
+              'min_quantity',
+              'price',
+              'discount_percent',
+              'discount_amount',
+            ])
+              key: _value(key),
+            'tax_inclusive': _inclusive,
+          },
+        ],
+      };
+      if (widget.offline) {
+        final drafts = widget.drafts;
+        if (drafts == null)
+          throw ApiFailure('Local draft storage is unavailable.');
+        await drafts.save(
+          operation,
+          payload,
+          scopeHeaders: widget.scopeHeaders,
+        );
+        if (mounted && widget.api.sessionRevision == _revision) {
+          Navigator.pop(context, {'queued': true});
+        }
+        return;
+      }
+      final saved =
+          await widget.api.request(
+                'POST',
+                InventoryPriceListForm.endpoint,
+                scopeHeaders: {
+                  ...widget.scopeHeaders,
+                  'X-Offline-Operation': operation,
+                },
+                data: payload,
+              )
+              as Json;
       if (mounted && widget.api.sessionRevision == _revision) {
         Navigator.pop(context, saved);
       }
@@ -161,6 +182,8 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
             ? 'Save could not be confirmed. Retry to check this same request.'
             : error.message;
       });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not save the price list.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -378,12 +401,19 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
             if (widget.canCreate)
               FilledButton(
                 onPressed: _busy ? null : _save,
-                child: Text(_uncertain ? 'Retry save' : 'Save price list'),
+                child: Text(
+                  _uncertain
+                      ? 'Retry save'
+                      : widget.offline
+                      ? 'Save for sync'
+                      : 'Save price list',
+                ),
               ),
-            OutlinedButton(
-              onPressed: _locked ? null : _lookup,
-              child: const Text('Test lookup'),
-            ),
+            if (!widget.offline)
+              OutlinedButton(
+                onPressed: _locked ? null : _lookup,
+                child: const Text('Test lookup'),
+              ),
             if (_lookupRows case final rows?) ...[
               if (rows.isEmpty) const Text('No prices found.'),
               for (final row in rows)

@@ -26,6 +26,12 @@ class SalesOrderDrafts {
       _scope = scope,
       _endpoint = gstInvoicesEndpoint;
 
+  SalesOrderDrafts.priceLists(String scope, {this.invalidate})
+    : _key = 'price_list_drafts_${Uri.encodeComponent(scope)}',
+      _company = '${(jsonDecode(scope) as List)[2]}',
+      _scope = scope,
+      _endpoint = priceListsEndpoint;
+
   static const endpoint = '/srm/sales-orders';
   static const customersEndpoint = '/srm/business/customers';
   static const productsEndpoint = '/srm/inventory/items';
@@ -39,6 +45,7 @@ class SalesOrderDrafts {
       status == 422 || status == 404;
   static const purchaseOrdersEndpoint = '/srm/procurement/purchase-orders';
   static const gstInvoicesEndpoint = '/srm/invoices';
+  static const priceListsEndpoint = '/srm/pricing/price-lists';
   final Future<void> Function(String)? invalidate;
   Stream<String> get changes => _changes.stream.where((scope) => scope == _key);
   static String productPickerCacheKey(String scope) =>
@@ -292,6 +299,10 @@ class SalesOrderDrafts {
             result['id'] is! int ||
             result['status'] != 'draft')) {
       throw ApiFailure('Draft confirmation is unavailable.', 503);
+    }
+    if (_endpoint == priceListsEndpoint &&
+        (result is! Json || result['id'] is! int)) {
+      throw ApiFailure('Price list confirmation is unavailable.', 503);
     }
     return result;
   }
