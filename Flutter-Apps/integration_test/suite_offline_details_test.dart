@@ -1744,11 +1744,13 @@ void main() {
         if (request.method == 'POST' &&
             request.path == '/srm/inventory/manufacturing/bom') {
           bomWrites.add(request);
+          if (bomWrites.length == 1) return response({'detail': 'Confirmation unavailable'}, 503);
           return response({'id': 54, 'bom_number': 'BOM-54'}, 201);
         }
         if (request.method == 'POST' &&
             request.path == '/srm/inventory/manufacturing/orders') {
           productionWrites.add(request);
+          if (productionWrites.length == 1) return response({'detail': 'Confirmation unavailable'}, 503);
           return response({'id': 53, 'production_number': 'MFG-53'}, 201);
         }
         if (request.method == 'POST' &&
@@ -2010,8 +2012,14 @@ void main() {
           await tap(find.text('Component product'));
           await tap(find.text('Carton component'));
           await tap(find.text('Save BOM'));
-          expect(bomWrites.single.data['finished_product_id'], 4);
-          expect(bomWrites.single.data['components'].single['component_product_id'], 11);
+          await tap(find.text('Retry save'));
+          expect(bomWrites, hasLength(2));
+          expect(bomWrites.last.headers['X-Offline-Operation'], isNotEmpty);
+          expect(bomWrites.last.headers['X-Offline-Operation'],
+              bomWrites.first.headers['X-Offline-Operation']);
+          expect(bomWrites.last.data, bomWrites.first.data);
+          expect(bomWrites.last.data['finished_product_id'], 4);
+          expect(bomWrites.last.data['components'].single['component_product_id'], 11);
           expect(find.text('Carton kit'), findsOneWidget);
           await tap(find.byTooltip('Plan production for Carton assembly'));
           await tester.enterText(
@@ -2021,9 +2029,15 @@ void main() {
           FocusManager.instance.primaryFocus?.unfocus();
           await tester.pumpAndSettle();
           await tap(find.text('Create order'));
+          await tap(find.text('Retry create'));
           expect(find.text('MFG-53'), findsOneWidget);
-          expect(productionWrites.single.data['bom_id'], 51);
-          expect(productionWrites.single.data['planned_quantity'], '4');
+          expect(productionWrites, hasLength(2));
+          expect(productionWrites.last.headers['X-Offline-Operation'], isNotEmpty);
+          expect(productionWrites.last.headers['X-Offline-Operation'],
+              productionWrites.first.headers['X-Offline-Operation']);
+          expect(productionWrites.last.data, productionWrites.first.data);
+          expect(productionWrites.last.data['bom_id'], 51);
+          expect(productionWrites.last.data['planned_quantity'], '4');
           await tap(find.byTooltip('Post production for MFG-53'));
           expect(find.text('Remaining quantity 4'), findsOneWidget);
           await tester.enterText(

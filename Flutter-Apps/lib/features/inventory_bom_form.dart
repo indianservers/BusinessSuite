@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -25,6 +26,7 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
   int? _warehouse;
   bool _saving = false, _uncertain = false;
   String? _error;
+  String? _operation;
 
   String _value(String key) => _values[key] ?? '';
 
@@ -60,7 +62,7 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
   }
 
   Future<void> _save() async {
-    if (_saving || _uncertain || !_form.currentState!.validate()) return;
+    if (_saving || !_form.currentState!.validate()) return;
     final finished = _finished?['id'];
     final component = _component?['id'];
     if (finished is! int || component is! int || finished == component) {
@@ -80,7 +82,10 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
       await widget.api.request(
         'POST',
         InventoryBomForm.endpoint,
-        scopeHeaders: widget.headers,
+        scopeHeaders: {
+          ...widget.headers,
+          'X-Offline-Operation': _operation ??= const Uuid().v4(),
+        },
         data: {
           if (_value('number').isNotEmpty) 'bom_number': _value('number'),
           'bom_name': _value('name'),
@@ -105,8 +110,9 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
       if (mounted && widget.api.sessionRevision == _revision) {
         setState(() {
           _uncertain = error.status == null || error.status! >= 500;
+          if (!_uncertain) _operation = null;
           _error = _uncertain
-              ? 'Save could not be confirmed. Check Bills of Materials before trying again.'
+              ? 'Save could not be confirmed. Retry to check this same request.'
               : error.message;
         });
       }
@@ -215,8 +221,17 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
                         ),
                         if (_error case final error?) Text(error),
                         FilledButton(
-                          onPressed: disabled ? null : _save,
-                          child: Text(_saving ? 'Saving…' : 'Save BOM'),
+                          onPressed:
+                              _saving || widget.api.sessionRevision != _revision
+                              ? null
+                              : _save,
+                          child: Text(
+                            _saving
+                                ? 'Saving…'
+                                : _uncertain
+                                ? 'Retry save'
+                                : 'Save BOM',
+                          ),
                         ),
                       ],
                     );

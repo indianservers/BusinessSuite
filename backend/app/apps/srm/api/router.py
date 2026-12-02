@@ -1993,7 +1993,27 @@ def list_boms(search: str = Query("", max_length=180), page: int = Query(1, ge=1
 
 
 @router.post("/inventory/manufacturing/bom", status_code=201)
-def create_bom(data: SRMBillOfMaterialCreate, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission("srm_manage", "srm_admin"))):
+def create_bom(
+    data: SRMBillOfMaterialCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RequirePermission("srm_manage", "srm_admin")),
+    offline_operation: UUID | None = Header(None, alias="X-Offline-Operation"),
+):
+    if isinstance(offline_operation, UUID):
+        from app.access.service import check_background_access
+        from app.shared.offline_operations import perform_offline_operation
+
+        check_background_access(db, current_user, "srm", "create")
+        return perform_offline_operation(
+            db, current_user, offline_operation, ("create_bom", _org(current_user)),
+            data.model_dump(mode="json"),
+            lambda: _create_bom(data, db, current_user, commit=False),
+            lambda receipt: get_bom(receipt["id"], db, current_user),
+        )
+    return _create_bom(data, db, current_user)
+
+
+def _create_bom(data: SRMBillOfMaterialCreate, db: Session, current_user: User, *, commit: bool = True):
     from app.apps.srm.services.commercial import lock_tenant
     lock_tenant(db, current_user)
     org_id = _org(current_user)
@@ -2041,8 +2061,9 @@ def create_bom(data: SRMBillOfMaterialCreate, db: Session = Depends(get_db), cur
         db.add(component)
     db.flush()
     _audit(db, current_user, "bill_of_material", bom.id, "created", None, _bom_payload(bom))
-    db.commit()
-    db.refresh(bom)
+    if commit:
+        db.commit()
+        db.refresh(bom)
     return _bom_payload(bom)
 
 
@@ -2068,7 +2089,35 @@ def list_production_orders(search: str = Query("", max_length=180), page: int = 
 
 
 @router.post("/inventory/manufacturing/orders", status_code=201)
-def create_production_order(data: SRMProductionOrderCreate, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission("srm_manage", "srm_admin"))):
+def create_production_order(
+    data: SRMProductionOrderCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RequirePermission("srm_manage", "srm_admin")),
+    offline_operation: UUID | None = Header(None, alias="X-Offline-Operation"),
+):
+    if isinstance(offline_operation, UUID):
+        from app.access.service import check_background_access
+        from app.shared.offline_operations import perform_offline_operation
+
+        check_background_access(db, current_user, "srm", "create")
+        org_id = _org(current_user)
+
+        def verify_order(receipt):
+            if not db.query(SRMProductionOrder.id).filter_by(
+                id=receipt["id"], organization_id=org_id,
+            ).first():
+                raise HTTPException(status_code=404, detail="Production order not found")
+
+        return perform_offline_operation(
+            db, current_user, offline_operation, ("create_production_order", org_id),
+            data.model_dump(mode="json"),
+            lambda: _create_production_order(data, db, current_user, commit=False),
+            verify_order,
+        )
+    return _create_production_order(data, db, current_user)
+
+
+def _create_production_order(data: SRMProductionOrderCreate, db: Session, current_user: User, *, commit: bool = True):
     from app.apps.srm.services.commercial import lock_tenant
     lock_tenant(db, current_user)
     org_id = _org(current_user)
@@ -2098,8 +2147,9 @@ def create_production_order(data: SRMProductionOrderCreate, db: Session = Depend
     db.add(order)
     db.flush()
     _audit(db, current_user, "production_order", order.id, "created", None, _production_order_payload(order))
-    db.commit()
-    db.refresh(order)
+    if commit:
+        db.commit()
+        db.refresh(order)
     return _production_order_payload(order)
 
 

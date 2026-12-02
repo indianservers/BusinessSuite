@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -43,6 +44,7 @@ class _InventoryProductionOrderFormState
   int? _warehouse;
   bool _saving = false;
   bool _uncertain = false;
+  String? _operation;
   String? _error;
 
   num? get _remaining {
@@ -73,7 +75,11 @@ class _InventoryProductionOrderFormState
   }
 
   Future<void> _create() async {
-    if (_saving || _uncertain || !_form.currentState!.validate()) return;
+    if (_saving ||
+        (widget.posting && _uncertain) ||
+        !_form.currentState!.validate()) {
+      return;
+    }
     if (widget.api.sessionRevision != _revision) {
       setState(() => _error = 'Your session changed. Reopen the form.');
       return;
@@ -89,7 +95,11 @@ class _InventoryProductionOrderFormState
                 widget.posting
                     ? "${InventoryProductionOrderForm.endpoint}/${widget.record['id']}/post"
                     : InventoryProductionOrderForm.endpoint,
-                scopeHeaders: widget.scopeHeaders,
+                scopeHeaders: {
+                  ...widget.scopeHeaders,
+                  if (!widget.posting)
+                    'X-Offline-Operation': _operation ??= const Uuid().v4(),
+                },
                 data: {
                   if (widget.posting)
                     'completed_quantity': _quantity
@@ -110,8 +120,11 @@ class _InventoryProductionOrderFormState
       if (mounted && widget.api.sessionRevision == _revision) {
         setState(() {
           _uncertain = error.status == null || error.status! >= 500;
+          if (!_uncertain) _operation = null;
           _error = _uncertain
-              ? 'The server could not confirm this action. Check Production Orders before trying again.'
+              ? (widget.posting
+                    ? 'The server could not confirm posting. Check Production Orders before trying again.'
+                    : 'Creation could not be confirmed. Retry to check this same request.')
               : error.message;
         });
       }
@@ -240,11 +253,20 @@ class _InventoryProductionOrderFormState
                         if (_error case final error?) Text(error),
                         const SizedBox(height: 12),
                         FilledButton(
-                          onPressed: disabled ? null : _create,
+                          onPressed:
+                              _saving ||
+                                  (widget.posting && _uncertain) ||
+                                  widget.api.sessionRevision != revision
+                              ? null
+                              : _create,
                           child: Text(
                             widget.posting
                                 ? (_saving ? 'Posting…' : 'Post stock')
-                                : (_saving ? 'Creating…' : 'Create order'),
+                                : (_saving
+                                      ? 'Creating…'
+                                      : _uncertain
+                                      ? 'Retry create'
+                                      : 'Create order'),
                           ),
                         ),
                       ],

@@ -1,8 +1,9 @@
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 
-from app.apps.srm.models import SRMProductionOrder, SRMInventoryMovement, SRMInventoryBalance, SRMBOMComponent
+from app.apps.srm.models import SRMProductionOrder, SRMInventoryMovement, SRMInventoryBalance, SRMBOMComponent, SRMBillOfMaterial
 from tests.test_erp_audit_procurement import procurement
 
 
@@ -19,6 +20,34 @@ def production(client, db, procurement):
     order = client.post(base + "/manufacturing/orders", headers=headers, json={"bom_id": bom.json()["id"], "warehouse_id": component["warehouse_id"], "planned_quantity": 2})
     assert order.status_code == 201, order.text
     return headers, component, finished.json(), bom.json(), order.json()
+
+
+@pytest.mark.parametrize("kind", ["bom", "orders"])
+def test_manufacturing_create_replays_the_same_offline_operation(client, db, production, kind):
+    headers, component, finished, bom, _ = production
+    headers = {**headers, "X-Offline-Operation": str(uuid4())}
+    endpoint = f"/api/v1/srm/inventory/manufacturing/{kind}"
+    if kind == "bom":
+        model = SRMBillOfMaterial
+        payload = {
+            "bom_name": "Queued assembly",
+            "finished_product_id": finished["id"],
+            "components": [{"component_product_id": component["product_id"]}],
+        }
+        change = {"bom_name": "Different assembly"}
+    else:
+        model = SRMProductionOrder
+        payload = {"bom_id": bom["id"], "planned_quantity": 3}
+        change = {"planned_quantity": 5}
+    count = db.query(model).count()
+    created = client.post(endpoint, headers=headers, json=payload)
+    assert created.status_code == 201, created.text
+    replay = client.post(endpoint, headers=headers, json=payload)
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == created.json()
+    mismatch = client.post(endpoint, headers=headers, json={**payload, **change})
+    assert mismatch.status_code == 409, mismatch.text
+    assert db.query(model).count() == count + 1
 
 
 @pytest.mark.parametrize("quantity", [0, -1])
