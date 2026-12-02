@@ -32,6 +32,12 @@ class SalesOrderDrafts {
       _scope = scope,
       _endpoint = priceListsEndpoint;
 
+  SalesOrderDrafts.productionOrders(String scope, {this.invalidate})
+    : _key = 'production_order_drafts_${Uri.encodeComponent(scope)}',
+      _company = '${(jsonDecode(scope) as List)[2]}',
+      _scope = scope,
+      _endpoint = productionOrdersEndpoint;
+
   static const endpoint = '/srm/sales-orders';
   static const customersEndpoint = '/srm/business/customers';
   static const productsEndpoint = '/srm/inventory/items';
@@ -46,6 +52,7 @@ class SalesOrderDrafts {
   static const purchaseOrdersEndpoint = '/srm/procurement/purchase-orders';
   static const gstInvoicesEndpoint = '/srm/invoices';
   static const priceListsEndpoint = '/srm/pricing/price-lists';
+  static const productionOrdersEndpoint = '/srm/inventory/manufacturing/orders';
   static const priceListFields = [
     'price_list_code',
     'price_list_name',
@@ -334,9 +341,10 @@ class SalesOrderDrafts {
             result['status'] != 'draft')) {
       throw ApiFailure('Draft confirmation is unavailable.', 503);
     }
-    if (_endpoint == priceListsEndpoint &&
+    if ((_endpoint == priceListsEndpoint ||
+            _endpoint == productionOrdersEndpoint) &&
         (result is! Json || result['id'] is! int)) {
-      throw ApiFailure('Price list confirmation is unavailable.', 503);
+      throw ApiFailure('Save confirmation is unavailable.', 503);
     }
     return result;
   }
@@ -365,11 +373,9 @@ class SalesOrderDrafts {
               confirmed is Json &&
               api.sessionRevision == revision) {
             try {
-              await SuiteReadCache.write(
-                '$_scope:$_endpoint',
-                [priceListSnapshot(confirmed)],
-                retainRecent: 100,
-              );
+              await SuiteReadCache.write('$_scope:$_endpoint', [
+                priceListSnapshot(confirmed),
+              ], retainRecent: 100);
             } catch (_) {
               // A failed snapshot write cannot undo a confirmed sync.
             }

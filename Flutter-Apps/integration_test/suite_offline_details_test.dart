@@ -2054,8 +2054,24 @@ void main() {
         }
         if (screen == 'Bills of Materials') {
           expect(find.text('Carton kit'), findsOneWidget);
+          if (offline) {
+            await tap(find.byTooltip('Plan production for Carton assembly'));
+            await tester.enterText(
+              find.widgetWithText(TextFormField, 'Planned quantity'),
+              '5',
+            );
+            FocusManager.instance.primaryFocus?.unfocus();
+            await tester.pumpAndSettle();
+            await tap(find.text('Save for sync'));
+          }
         }
         if (screen == 'Production Orders') {
+          if (offline) {
+            await tap(find.byTooltip('Saved production drafts'));
+            expect(find.text('BOM #51 · Quantity 5'), findsOneWidget);
+            await tester.tap(find.text('Close'));
+            await tester.pumpAndSettle();
+          }
           await tap(find.text('MFG-53'));
           expect(find.text('Finished goods store'), findsOneWidget);
           expect(find.text('Assembled carton'), findsOneWidget);
@@ -2181,12 +2197,18 @@ void main() {
     await checkReports(true);
     expect(
       requests.skip(beforeOffline),
-      everyElement(SalesOrderDrafts.priceListsEndpoint),
+      everyElement(isIn([
+        SalesOrderDrafts.priceListsEndpoint,
+        SalesOrderDrafts.productionOrdersEndpoint,
+      ])),
     );
     expect(priceWrites, hasLength(1));
     final scope = '["https://example.test/api/v1",${user.id},7]';
     final drafts = SalesOrderDrafts.priceLists(scope);
     final queued = (await drafts.entries()).single;
+    final production = SalesOrderDrafts.productionOrders(scope);
+    final planned = (await production.entries()).single;
+    expect(productionWrites, hasLength(2));
     connected = true;
     // Full-suite runs can reset the binding's lifecycle between cases.
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -2196,8 +2218,9 @@ void main() {
     await tester.pumpWidget(BusinessSuiteApp(controller: reconnected));
     // The initial attempt may wait for resume. Allow one full sync interval.
     final syncDeadline = DateTime.now().add(const Duration(seconds: 35));
-    while ((await drafts.entries()).isNotEmpty &&
-        DateTime.now().isBefore(syncDeadline)) {
+    while (DateTime.now().isBefore(syncDeadline) &&
+        ((await drafts.entries()).isNotEmpty ||
+            (await production.entries()).isNotEmpty)) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(
@@ -2209,6 +2232,13 @@ void main() {
     expect(priceWrites, hasLength(2));
     expect(priceWrites.last.headers['X-Offline-Operation'], queued['operation']);
     expect(priceWrites.last.data, queued['payload']);
+    expect(await production.entries(), isEmpty);
+    expect(productionWrites, hasLength(3));
+    expect(
+      productionWrites.last.headers['X-Offline-Operation'],
+      planned['operation'],
+    );
+    expect(productionWrites.last.data, planned['payload']);
     final cached = await SuiteReadCache.read(
       '$scope:${SalesOrderDrafts.priceListsEndpoint}',
     );

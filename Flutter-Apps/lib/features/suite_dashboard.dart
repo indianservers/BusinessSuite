@@ -386,6 +386,14 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           if (mounted &&
               identical(_access, accessFuture) &&
               revision == controller.api.sessionRevision) {
+            await SalesOrderDrafts.productionOrders(
+              scope,
+              invalidate: SuiteReadCache.invalidate,
+            ).sync(controller.api);
+          }
+          if (mounted &&
+              identical(_access, accessFuture) &&
+              revision == controller.api.sessionRevision) {
             await SalesOrderDrafts.purchaseOrders(
               scope,
               invalidate: SuiteReadCache.invalidate,
@@ -1932,16 +1940,25 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
   Future<void> _planProduction(Json bom) async {
     final api = widget.controller.api;
     final revision = api.sessionRevision;
+    final offline = _offlineOnly || _usedSavedFallback;
     final created = await Navigator.of(context).push<Json>(
       MaterialPageRoute(
         builder: (_) => InventoryProductionOrderForm(
           api: api,
           scopeHeaders: widget.scopeHeaders,
           bom: bom,
+          offline: offline,
+          drafts: _productionDrafts,
         ),
       ),
     );
     if (!mounted || created == null || api.sessionRevision != revision) return;
+    if (created['queued'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Production order saved for sync.')),
+      );
+      return;
+    }
     if (widget.cachePrefix case final scope?) {
       try {
         await SuiteReadCache.invalidate('$scope:$_productionPath');
@@ -1993,8 +2010,15 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     }
   }
 
-  Future<void> _showPriceListDrafts() async {
-    final drafts = _priceListDrafts!;
+  SalesOrderDrafts? get _productionDrafts => widget.cachePrefix == null
+      ? null
+      : SalesOrderDrafts.productionOrders(
+          widget.cachePrefix!,
+          invalidate: SuiteReadCache.invalidate,
+        );
+
+  Future<void> _showInventoryDrafts({bool production = false}) async {
+    final drafts = production ? _productionDrafts! : _priceListDrafts!;
     final api = widget.controller.api;
     final revision = api.sessionRevision;
     try {
@@ -2003,7 +2027,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
       final sync = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Saved price list drafts'),
+          title: Text(production ? 'Saved production drafts' : 'Saved price list drafts'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -2013,7 +2037,9 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                 for (final entry in entries)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text('${(entry['payload'] as Json)['price_list_name']}'),
+                    title: Text(production
+                        ? "BOM #${entry['payload']['bom_id']} · Quantity ${entry['payload']['planned_quantity']}"
+                        : "${entry['payload']['price_list_name']}"),
                     subtitle: Text('${entry['error'] ?? 'Awaiting sync'}'),
                   ),
               ],
@@ -2039,7 +2065,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     } catch (_) {
       if (mounted && api.sessionRevision == revision) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open saved price list drafts.')),
+          const SnackBar(content: Text('Could not open the saved drafts.')),
         );
       }
     }
@@ -3603,7 +3629,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           IconButton(
             tooltip: 'Saved price list drafts',
             icon: const Icon(Icons.schedule),
-            onPressed: _showPriceListDrafts,
+            onPressed: _showInventoryDrafts,
           ),
         if (_priceLists &&
             ((!_offlineOnly && !_usedSavedFallback) ||
@@ -3648,10 +3674,15 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                 PopupMenuItem(value: report.key, child: Text(report.value)),
             ],
           ),
+        if (widget.path == _productionPath && _productionDrafts != null)
+          IconButton(
+            tooltip: 'Saved production drafts',
+            icon: const Icon(Icons.schedule),
+            onPressed: () => _showInventoryDrafts(production: true),
+          ),
         if (widget.path == _productionPath &&
             widget.canCreateOrder &&
-            !_offlineOnly &&
-            !_usedSavedFallback)
+            ((!_offlineOnly && !_usedSavedFallback) || _productionDrafts != null))
           IconButton(
             tooltip: 'Choose BOM for production',
             icon: const Icon(Icons.add),
@@ -4668,8 +4699,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                             subtitle: Text(subtitle),
                             onTap: () => _openBomDetails(item),
                             trailing: widget.canCreateOrder &&
-                                    !_offlineOnly &&
-                                    !_usedSavedFallback &&
+                                    ((!_offlineOnly && !_usedSavedFallback) ||
+                                        _productionDrafts != null) &&
                                     item['id'] is int
                                 ? IconButton(
                                     tooltip: 'Plan production for $label',

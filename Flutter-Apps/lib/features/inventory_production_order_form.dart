@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sales_order_drafts.dart';
 import 'inventory_warehouse_form.dart';
 
 class InventoryProductionOrderForm extends StatefulWidget {
@@ -11,6 +12,8 @@ class InventoryProductionOrderForm extends StatefulWidget {
     required this.api,
     required this.scopeHeaders,
     required Json bom,
+    this.offline = false,
+    this.drafts,
   }) : record = bom,
        posting = false;
 
@@ -20,13 +23,17 @@ class InventoryProductionOrderForm extends StatefulWidget {
     required this.scopeHeaders,
     required Json order,
   }) : record = order,
-       posting = true;
+       posting = true,
+       offline = false,
+       drafts = null;
 
-  static const endpoint = '/srm/inventory/manufacturing/orders';
+  static const endpoint = SalesOrderDrafts.productionOrdersEndpoint;
   final ApiClient api;
   final Map<String, String> scopeHeaders;
   final Json record;
   final bool posting;
+  final bool offline;
+  final SalesOrderDrafts? drafts;
 
   @override
   State<InventoryProductionOrderForm> createState() =>
@@ -56,6 +63,7 @@ class _InventoryProductionOrderFormState
   }
 
   Future<List<Json>> _loadWarehouses() {
+    if (widget.offline) return Future.value(const []);
     final result = loadActiveInventoryWarehouses(
       widget.api,
       widget.scopeHeaders,
@@ -89,6 +97,29 @@ class _InventoryProductionOrderFormState
       _error = null;
     });
     try {
+      final payload = <String, dynamic>{
+        if (widget.posting)
+          'completed_quantity': _quantity
+        else ...{
+          'bom_id': widget.record['id'],
+          'planned_quantity': _quantity,
+          'order_date': _date.toIso8601String().split('T').first,
+          if (_notes.isNotEmpty) 'notes': _notes,
+        },
+        if (_warehouse != null) 'warehouse_id': _warehouse,
+      };
+      if (widget.offline) {
+        final drafts = widget.drafts!;
+        await drafts.save(
+          _operation ??= const Uuid().v4(),
+          payload,
+          scopeHeaders: widget.scopeHeaders,
+        );
+        if (mounted && widget.api.sessionRevision == _revision) {
+          Navigator.pop(context, {'queued': true});
+        }
+        return;
+      }
       final saved =
           await widget.api.request(
                 'POST',
@@ -100,17 +131,7 @@ class _InventoryProductionOrderFormState
                   if (!widget.posting)
                     'X-Offline-Operation': _operation ??= const Uuid().v4(),
                 },
-                data: {
-                  if (widget.posting)
-                    'completed_quantity': _quantity
-                  else ...{
-                    'bom_id': widget.record['id'],
-                    'planned_quantity': _quantity,
-                    'order_date': _date.toIso8601String().split('T').first,
-                    if (_notes.isNotEmpty) 'notes': _notes,
-                  },
-                  if (_warehouse != null) 'warehouse_id': _warehouse,
-                },
+                data: payload,
               )
               as Json;
       if (mounted && widget.api.sessionRevision == _revision) {
@@ -127,6 +148,10 @@ class _InventoryProductionOrderFormState
                     : 'Creation could not be confirmed. Retry to check this same request.')
               : error.message;
         });
+      }
+    } catch (_) {
+      if (mounted && widget.api.sessionRevision == _revision) {
+        setState(() => _error = 'Could not save the production order.');
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -228,28 +253,34 @@ class _InventoryProductionOrderFormState
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        DropdownButtonFormField<int>(
-                          decoration: const InputDecoration(
-                            labelText: 'Output warehouse',
-                          ),
-                          isExpanded: true,
-                          initialValue: _warehouse,
-                          hint: Text(warehouseDefault),
-                          items: [
-                            DropdownMenuItem(
-                              value: null,
-                              child: Text(warehouseDefault),
+                        if (widget.offline)
+                          const ListTile(
+                            title: Text('Output warehouse'),
+                            subtitle: Text('Use finished product default'),
+                          )
+                        else
+                          DropdownButtonFormField<int>(
+                            decoration: const InputDecoration(
+                              labelText: 'Output warehouse',
                             ),
-                            for (final row in snapshot.data ?? const <Json>[])
+                            isExpanded: true,
+                            initialValue: _warehouse,
+                            hint: Text(warehouseDefault),
+                            items: [
                               DropdownMenuItem(
-                                value: row['id'] as int,
-                                child: Text("${row['warehouse_name']}"),
+                                value: null,
+                                child: Text(warehouseDefault),
                               ),
-                          ],
-                          onChanged: disabled
-                              ? null
-                              : (id) => setState(() => _warehouse = id),
-                        ),
+                              for (final row in snapshot.data ?? const <Json>[])
+                                DropdownMenuItem(
+                                  value: row['id'] as int,
+                                  child: Text("${row['warehouse_name']}"),
+                                ),
+                            ],
+                            onChanged: disabled
+                                ? null
+                                : (id) => setState(() => _warehouse = id),
+                          ),
                         if (_error case final error?) Text(error),
                         const SizedBox(height: 12),
                         FilledButton(
@@ -266,6 +297,8 @@ class _InventoryProductionOrderFormState
                                       ? 'Creating…'
                                       : _uncertain
                                       ? 'Retry create'
+                                      : widget.offline
+                                      ? 'Save for sync'
                                       : 'Create order'),
                           ),
                         ),
