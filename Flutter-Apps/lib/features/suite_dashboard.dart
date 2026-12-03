@@ -386,6 +386,14 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           if (mounted &&
               identical(_access, accessFuture) &&
               revision == controller.api.sessionRevision) {
+            await SalesOrderDrafts.boms(
+              scope,
+              invalidate: SuiteReadCache.invalidate,
+            ).sync(controller.api);
+          }
+          if (mounted &&
+              identical(_access, accessFuture) &&
+              revision == controller.api.sessionRevision) {
             await SalesOrderDrafts.productionOrders(
               scope,
               invalidate: SuiteReadCache.invalidate,
@@ -2017,8 +2025,19 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           invalidate: SuiteReadCache.invalidate,
         );
 
-  Future<void> _showInventoryDrafts({bool production = false}) async {
-    final drafts = production ? _productionDrafts! : _priceListDrafts!;
+  SalesOrderDrafts? get _bomDrafts => widget.cachePrefix == null
+      ? null
+      : SalesOrderDrafts.boms(
+          widget.cachePrefix!,
+          invalidate: SuiteReadCache.invalidate,
+        );
+
+  Future<void> _showInventoryDrafts() async {
+    final (drafts, title) = switch (widget.path) {
+      _productionPath => (_productionDrafts!, 'Saved production drafts'),
+      _bomsPath => (_bomDrafts!, 'Saved BOM drafts'),
+      _ => (_priceListDrafts!, 'Saved price list drafts'),
+    };
     final api = widget.controller.api;
     final revision = api.sessionRevision;
     try {
@@ -2027,7 +2046,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
       final sync = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(production ? 'Saved production drafts' : 'Saved price list drafts'),
+          title: Text(title),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -2037,9 +2056,12 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                 for (final entry in entries)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(production
-                        ? "BOM #${entry['payload']['bom_id']} · Quantity ${entry['payload']['planned_quantity']}"
-                        : "${entry['payload']['price_list_name']}"),
+                    title: Text(switch (widget.path) {
+                      _productionPath =>
+                        "BOM #${entry['payload']['bom_id']} · Quantity ${entry['payload']['planned_quantity']}",
+                      _bomsPath => "${entry['payload']['bom_name']}",
+                      _ => "${entry['payload']['price_list_name']}",
+                    }),
                     subtitle: Text('${entry['error'] ?? 'Awaiting sync'}'),
                   ),
               ],
@@ -3678,7 +3700,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           IconButton(
             tooltip: 'Saved production drafts',
             icon: const Icon(Icons.schedule),
-            onPressed: () => _showInventoryDrafts(production: true),
+            onPressed: _showInventoryDrafts,
           ),
         if (widget.path == _productionPath &&
             widget.canCreateOrder &&
@@ -3688,25 +3710,37 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             icon: const Icon(Icons.add),
             onPressed: () => _openManufacturing(_bomsPath),
           ),
+        if (widget.path == _bomsPath && _bomDrafts != null)
+          IconButton(
+            tooltip: 'Saved BOM drafts',
+            icon: const Icon(Icons.schedule),
+            onPressed: _showInventoryDrafts,
+          ),
         if (widget.path == _bomsPath &&
             widget.canCreateOrder &&
-            !_offlineOnly &&
-            !_usedSavedFallback)
+            ((!_offlineOnly && !_usedSavedFallback) || _bomDrafts != null))
           IconButton(
             tooltip: 'Create BOM',
             icon: const Icon(Icons.add),
             onPressed: () async {
               final api = widget.controller.api;
               final revision = api.sessionRevision;
-              final saved = await Navigator.of(context).push<bool>(
+              final saved = await Navigator.of(context).push<String>(
                 MaterialPageRoute(
                   builder: (_) => InventoryBomForm(
                     api: api,
                     headers: widget.scopeHeaders,
+                    offline: _offlineOnly || _usedSavedFallback,
+                    drafts: _bomDrafts,
                   ),
                 ),
               );
-              if (mounted && saved == true && api.sessionRevision == revision) {
+              if (!mounted || api.sessionRevision != revision) return;
+              if (saved == 'queued') {
+                ScaffoldMessenger.of(this.context).showSnackBar(
+                  const SnackBar(content: Text('BOM saved for sync.')),
+                );
+              } else if (saved == 'saved') {
                 _refresh();
               }
             },

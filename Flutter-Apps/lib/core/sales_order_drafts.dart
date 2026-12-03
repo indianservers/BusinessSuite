@@ -38,6 +38,12 @@ class SalesOrderDrafts {
       _scope = scope,
       _endpoint = productionOrdersEndpoint;
 
+  SalesOrderDrafts.boms(String scope, {this.invalidate})
+    : _key = 'bom_drafts_${Uri.encodeComponent(scope)}',
+      _company = '${(jsonDecode(scope) as List)[2]}',
+      _scope = scope,
+      _endpoint = bomsEndpoint;
+
   static const endpoint = '/srm/sales-orders';
   static const customersEndpoint = '/srm/business/customers';
   static const productsEndpoint = '/srm/inventory/items';
@@ -53,6 +59,7 @@ class SalesOrderDrafts {
   static const gstInvoicesEndpoint = '/srm/invoices';
   static const priceListsEndpoint = '/srm/pricing/price-lists';
   static const productionOrdersEndpoint = '/srm/inventory/manufacturing/orders';
+  static const bomsEndpoint = '/srm/inventory/manufacturing/bom';
   static const priceListFields = [
     'price_list_code',
     'price_list_name',
@@ -342,7 +349,8 @@ class SalesOrderDrafts {
       throw ApiFailure('Draft confirmation is unavailable.', 503);
     }
     if ((_endpoint == priceListsEndpoint ||
-            _endpoint == productionOrdersEndpoint) &&
+            _endpoint == productionOrdersEndpoint ||
+            _endpoint == bomsEndpoint) &&
         (result is! Json || result['id'] is! int)) {
       throw ApiFailure('Save confirmation is unavailable.', 503);
     }

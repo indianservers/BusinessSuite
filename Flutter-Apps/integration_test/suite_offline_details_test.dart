@@ -1745,6 +1745,9 @@ void main() {
             request.path == '/srm/inventory/manufacturing/bom') {
           bomWrites.add(request);
           if (bomWrites.length == 1) return response({'detail': 'Confirmation unavailable'}, 503);
+          if (request.data['bom_name'] == 'Queued carton kit') {
+            return response({'id': 55, 'bom_number': 'BOM-55'}, 201);
+          }
           return response({'id': 54, 'bom_number': 'BOM-54'}, 201);
         }
         if (request.method == 'POST' &&
@@ -2055,6 +2058,22 @@ void main() {
         if (screen == 'Bills of Materials') {
           expect(find.text('Carton kit'), findsOneWidget);
           if (offline) {
+            await tap(find.byTooltip('Create BOM'));
+            await tester.enterText(
+              find.widgetWithText(TextFormField, 'BOM name'),
+              'Queued carton kit',
+            );
+            FocusManager.instance.primaryFocus?.unfocus();
+            await tester.pumpAndSettle();
+            await tap(find.text('Finished product'));
+            await tap(find.text('Sample inventory item'));
+            await tap(find.text('Component product'));
+            await tap(find.text('Carton component'));
+            await tap(find.text('Save BOM for sync'));
+            await tap(find.byTooltip('Saved BOM drafts'));
+            expect(find.text('Queued carton kit'), findsOneWidget);
+            await tester.tap(find.text('Close'));
+            await tester.pumpAndSettle();
             await tap(find.byTooltip('Plan production for Carton assembly'));
             await tester.enterText(
               find.widgetWithText(TextFormField, 'Planned quantity'),
@@ -2114,7 +2133,13 @@ void main() {
         await tester.tap(find.text('Close'));
         await tester.pumpAndSettle();
       }
-      expect(find.text('Just saved on Android'), findsOneWidget);
+      final savedPriceList = find.text('Just saved on Android');
+      final cacheDeadline = DateTime.now().add(const Duration(seconds: 15));
+      while (savedPriceList.evaluate().isEmpty &&
+          DateTime.now().isBefore(cacheDeadline)) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(savedPriceList, findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tap(find.byTooltip('Warehouses'));
@@ -2200,6 +2225,7 @@ void main() {
       everyElement(isIn([
         SalesOrderDrafts.priceListsEndpoint,
         SalesOrderDrafts.productionOrdersEndpoint,
+        SalesOrderDrafts.bomsEndpoint,
       ])),
     );
     expect(priceWrites, hasLength(1));
@@ -2208,6 +2234,9 @@ void main() {
     final queued = (await drafts.entries()).single;
     final production = SalesOrderDrafts.productionOrders(scope);
     final planned = (await production.entries()).single;
+    final boms = SalesOrderDrafts.boms(scope);
+    final queuedBom = (await boms.entries()).single;
+    expect(bomWrites, hasLength(2));
     expect(productionWrites, hasLength(2));
     connected = true;
     // Full-suite runs can reset the binding's lifecycle between cases.
@@ -2220,6 +2249,7 @@ void main() {
     final syncDeadline = DateTime.now().add(const Duration(seconds: 35));
     while (DateTime.now().isBefore(syncDeadline) &&
         ((await drafts.entries()).isNotEmpty ||
+            (await boms.entries()).isNotEmpty ||
             (await production.entries()).isNotEmpty)) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -2239,6 +2269,10 @@ void main() {
       planned['operation'],
     );
     expect(productionWrites.last.data, planned['payload']);
+    expect(await boms.entries(), isEmpty);
+    expect(bomWrites, hasLength(3));
+    expect(bomWrites.last.headers['X-Offline-Operation'], queuedBom['operation']);
+    expect(bomWrites.last.data, queuedBom['payload']);
     final cached = await SuiteReadCache.read(
       '$scope:${SalesOrderDrafts.priceListsEndpoint}',
     );

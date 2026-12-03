@@ -3,15 +3,24 @@ import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sales_order_drafts.dart';
 import 'inventory_warehouse_form.dart';
 import 'sales_order_drafts_page.dart';
 
 class InventoryBomForm extends StatefulWidget {
-  const InventoryBomForm({super.key, required this.api, required this.headers});
+  const InventoryBomForm({
+    super.key,
+    required this.api,
+    required this.headers,
+    this.offline = false,
+    this.drafts,
+  });
 
-  static const endpoint = '/srm/inventory/manufacturing/bom';
+  static const endpoint = SalesOrderDrafts.bomsEndpoint;
   final ApiClient api;
   final Map<String, String> headers;
+  final bool offline;
+  final SalesOrderDrafts? drafts;
 
   @override
   State<InventoryBomForm> createState() => _InventoryBomFormState();
@@ -31,6 +40,7 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
   String _value(String key) => _values[key] ?? '';
 
   Future<List<Json>> _loadWarehouses() {
+    if (widget.offline) return Future.value(const []);
     final result = loadActiveInventoryWarehouses(widget.api, widget.headers);
     result.ignore();
     return result;
@@ -42,7 +52,8 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
       builder: (_) => SalesRecordPicker(
         api: widget.api,
         scopeHeaders: widget.headers,
-        offline: false,
+        offline: widget.offline,
+        drafts: widget.offline ? widget.drafts : null,
         product: true,
         activeOnly: true,
       ),
@@ -79,32 +90,42 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
       _error = null;
     });
     try {
+      final operation = _operation ??= const Uuid().v4();
+      final payload = <String, dynamic>{
+        if (_value('number').isNotEmpty) 'bom_number': _value('number'),
+        'bom_name': _value('name'),
+        'finished_product_id': finished,
+        'output_quantity': _value('output'),
+        'status': 'active',
+        if (_value('notes').isNotEmpty) 'notes': _value('notes'),
+        'components': [
+          {
+            'component_product_id': component,
+            if (_warehouse != null) 'warehouse_id': _warehouse,
+            'quantity': _value('quantity'),
+            'unit_cost': _value('cost'),
+          },
+        ],
+      };
+      if (widget.offline) {
+        await widget.drafts!.save(
+          operation,
+          payload,
+          scopeHeaders: widget.headers,
+        );
+        if (mounted && widget.api.sessionRevision == _revision) {
+          Navigator.pop(context, 'queued');
+        }
+        return;
+      }
       await widget.api.request(
         'POST',
         InventoryBomForm.endpoint,
-        scopeHeaders: {
-          ...widget.headers,
-          'X-Offline-Operation': _operation ??= const Uuid().v4(),
-        },
-        data: {
-          if (_value('number').isNotEmpty) 'bom_number': _value('number'),
-          'bom_name': _value('name'),
-          'finished_product_id': finished,
-          'output_quantity': _value('output'),
-          'status': 'active',
-          if (_value('notes').isNotEmpty) 'notes': _value('notes'),
-          'components': [
-            {
-              'component_product_id': component,
-              if (_warehouse != null) 'warehouse_id': _warehouse,
-              'quantity': _value('quantity'),
-              'unit_cost': _value('cost'),
-            },
-          ],
-        },
+        scopeHeaders: {...widget.headers, 'X-Offline-Operation': operation},
+        data: payload,
       );
       if (mounted && widget.api.sessionRevision == _revision) {
-        Navigator.pop(context, true);
+        Navigator.pop(context, 'saved');
       }
     } on ApiFailure catch (error) {
       if (mounted && widget.api.sessionRevision == _revision) {
@@ -115,6 +136,10 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
               ? 'Save could not be confirmed. Retry to check this same request.'
               : error.message;
         });
+      }
+    } catch (_) {
+      if (mounted && widget.api.sessionRevision == _revision) {
+        setState(() => _error = 'Could not save the bill of materials.');
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -198,27 +223,33 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        DropdownButtonFormField<int>(
-                          decoration: const InputDecoration(
-                            labelText: 'Component warehouse',
-                          ),
-                          initialValue: _warehouse,
-                          isExpanded: true,
-                          items: [
-                            const DropdownMenuItem(
-                              value: null,
-                              child: Text('Use component product default'),
+                        if (widget.offline)
+                          const ListTile(
+                            title: Text('Component warehouse'),
+                            subtitle: Text('Use component product default'),
+                          )
+                        else
+                          DropdownButtonFormField<int>(
+                            decoration: const InputDecoration(
+                              labelText: 'Component warehouse',
                             ),
-                            for (final row in snapshot.data ?? const <Json>[])
-                              DropdownMenuItem(
-                                value: row['id'] as int,
-                                child: Text("${row['warehouse_name']}"),
+                            initialValue: _warehouse,
+                            isExpanded: true,
+                            items: [
+                              const DropdownMenuItem(
+                                value: null,
+                                child: Text('Use component product default'),
                               ),
-                          ],
-                          onChanged: disabled
-                              ? null
-                              : (id) => setState(() => _warehouse = id),
-                        ),
+                              for (final row in snapshot.data ?? const <Json>[])
+                                DropdownMenuItem(
+                                  value: row['id'] as int,
+                                  child: Text("${row['warehouse_name']}"),
+                                ),
+                            ],
+                            onChanged: disabled
+                                ? null
+                                : (id) => setState(() => _warehouse = id),
+                          ),
                         if (_error case final error?) Text(error),
                         FilledButton(
                           onPressed:
@@ -230,6 +261,8 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
                                 ? 'Saving…'
                                 : _uncertain
                                 ? 'Retry save'
+                                : widget.offline
+                                ? 'Save BOM for sync'
                                 : 'Save BOM',
                           ),
                         ),
