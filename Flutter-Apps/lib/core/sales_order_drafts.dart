@@ -136,6 +136,7 @@ class SalesOrderDrafts {
                     'sku',
                     'barcode',
                     'sales_rate',
+                    'active',
                   ])
                     field: row[field],
                   'picker_saved_at': savedAt,

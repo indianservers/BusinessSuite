@@ -2593,6 +2593,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             if (_valuation && record['totals_by_currency'] is List)
               'totals_by_currency': record['totals_by_currency'],
             if (_priceLists) ...SalesOrderDrafts.priceListSnapshot(record),
+            if (_inventory && record['active'] is bool) 'active': record['active'],
             if (path == _bomsPath) ..._bomDetails(record),
             if (path == _productionPath) ..._productionDetails(record),
           },

@@ -1925,6 +1925,7 @@ void main() {
             'items': [
               {'id': 4, 'item_name': 'Sample inventory item'},
               {'id': 11, 'item_name': 'Carton component'},
+              {'id': 12, 'item_name': 'Retired carton', 'active': false},
             ],
           }),
           final path
@@ -2066,6 +2067,7 @@ void main() {
             FocusManager.instance.primaryFocus?.unfocus();
             await tester.pumpAndSettle();
             await tap(find.text('Finished product'));
+            expect(find.text('Retired carton'), findsNothing);
             await tap(find.text('Sample inventory item'));
             await tap(find.text('Component product'));
             await tap(find.text('Carton component'));

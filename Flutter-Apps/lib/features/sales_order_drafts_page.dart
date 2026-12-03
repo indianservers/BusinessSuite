@@ -406,6 +406,8 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
       ? 'item_name'
       : 'name';
 
+  bool _selectable(Json row) => !widget.activeOnly || row['active'] != false;
+
   Future<({List<Json> rows, bool next})> _load(String search, int page) async {
     final scope = widget.purchaseCacheScope;
     final cache = scope == null ? null : '$scope:$_kind';
@@ -414,6 +416,7 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
       final term = search.toLowerCase();
       return (
         rows: saved
+            .where(_selectable)
             .where(
               (row) => "${row[_nameField]} ${row['sku'] ?? ''}"
                   .toLowerCase()
@@ -428,7 +431,7 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
       final rows = widget.product
           ? await drafts.products(widget.api, search, offline: widget.offline)
           : await drafts.customers(widget.api, search, offline: widget.offline);
-      return (rows: rows, next: false);
+      return (rows: rows.where(_selectable).toList(), next: false);
     }
     final revision = widget.api.sessionRevision;
     final data =
@@ -472,14 +475,19 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
     }
     final rows = (data['items'] as List)
         .whereType<Json>()
-        .where((row) => !widget.activeOnly || row['active'] != false)
+        .where(_selectable)
         .toList();
     final total = data['total'];
     if (cache != null && rows.isNotEmpty) {
       try {
         await SuiteReadCache.write(cache, [
           for (final row in rows)
-            {'id': row['id'], _nameField: row[_nameField], 'sku': row['sku']},
+            {
+              'id': row['id'],
+              _nameField: row[_nameField],
+              'sku': row['sku'],
+              'active': row['active'],
+            },
         ], retainRecent: 200);
       } catch (_) {
         // Live choices remain available if the device cache cannot be updated.
