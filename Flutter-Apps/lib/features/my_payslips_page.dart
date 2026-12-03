@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/api_client.dart';
@@ -7,15 +10,26 @@ import '../core/models.dart';
 import '../core/suite_pdf.dart';
 
 class MyPayslipsPage extends StatefulWidget {
-  const MyPayslipsPage({super.key, required this.api});
+  const MyPayslipsPage({
+    super.key,
+    required this.api,
+    this.cacheScope,
+    this.offline = false,
+  });
 
   final ApiClient api;
+  final String? cacheScope;
+  final bool offline;
 
   @override
   State<MyPayslipsPage> createState() => _MyPayslipsPageState();
 }
 
 class _MyPayslipsPageState extends State<MyPayslipsPage> {
+  static const _storage = FlutterSecureStorage();
+  static const _retention = Duration(days: 1);
+  late final _session = widget.api.sessionRevision;
+  late bool _offline = widget.offline;
   late DateTime _period = DateTime.now();
   late var _history = _loadHistory();
   late var _slip = _loadSlip();
@@ -31,23 +45,163 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
     super.dispose();
   }
 
-  Future<List<Json>> _loadHistory() async =>
-      (await widget.api.request('GET', '/payroll/my-payslips') as List)
-          .cast<Json>();
+  String? get _storagePrefix => widget.cacheScope == null
+      ? null
+      : 'payslips_${Uri.encodeComponent(widget.cacheScope!)}:';
 
-  Future<Json?> _loadSlip() async {
-    try {
-      return await widget.api.request(
-            'GET',
-            '/payroll/payslip',
-            query: {'month': _period.month, 'year': _period.year},
-          )
-          as Json;
-    } on ApiFailure catch (error) {
-      if (error.status == 404) return null;
-      rethrow;
+  void _checkSession() {
+    if (_session != widget.api.sessionRevision) {
+      throw ApiFailure('Your session ended. Sign in again.', 401);
     }
   }
+
+  Future<void> _clear(String key, {required bool all}) async {
+    try {
+      if (!all) {
+        await _storage.delete(key: key);
+        return;
+      }
+      final prefix = _storagePrefix!;
+      final keys = (await _storage.readAll()).keys
+          .where((key) => key.startsWith(prefix))
+          .toList();
+      for (final key in keys) {
+        await _storage.delete(key: key);
+      }
+    } catch (_) {}
+  }
+
+  Future<({T? data, bool saved})> _read<T extends Object>(
+    String path,
+    String section,
+    T Function(Object?) decode, {
+    Json query = const {},
+    T? Function(T)? project,
+    bool allowMissing = false,
+  }) async {
+    _checkSession();
+    final prefix = _storagePrefix;
+    final key = prefix == null ? null : '$prefix$section';
+    if (!_offline) {
+      try {
+        final result = decode(
+          await widget.api.request('GET', path, query: query),
+        );
+        _checkSession();
+        if (key != null) {
+          final saved = project == null ? result : project(result);
+          if (saved == null) {
+            await _clear(key, all: false);
+          } else {
+            try {
+              await _storage.write(
+                key: key,
+                value: jsonEncode({
+                  'saved_at': DateTime.now().millisecondsSinceEpoch,
+                  'data': saved,
+                }),
+              );
+            } catch (_) {}
+          }
+        }
+        _checkSession();
+        return (data: result, saved: false);
+      } on ApiFailure catch (error) {
+        final status = error.status;
+        if (key != null && const {400, 401, 403, 404}.contains(status)) {
+          await _clear(key, all: status != 404);
+        }
+        _checkSession();
+        if (allowMissing && status == 404) return (data: null, saved: false);
+        if (!error.connectionFailure && (status ?? 0) < 500) rethrow;
+      }
+    }
+    T? result;
+    if (key != null) {
+      try {
+        final raw = await _storage.read(key: key);
+        if (raw != null) {
+          final entry = jsonDecode(raw) as Json;
+          final savedAt = DateTime.fromMillisecondsSinceEpoch(
+            entry['saved_at'] as int,
+          );
+          final age = DateTime.now().difference(savedAt);
+          if (!age.isNegative && age <= _retention) {
+            result = decode(entry['data']);
+          } else {
+            await _clear(key, all: false);
+          }
+        }
+      } catch (_) {}
+    }
+    _checkSession();
+    if (result == null) throw ApiFailure('Connect to load this payslip.');
+    return (data: result, saved: true);
+  }
+
+  Future<({List<Json>? data, bool saved})> _loadHistory() => _read(
+    '/payroll/my-payslips',
+    'history',
+    (value) => (value as List).cast<Json>(),
+    project: (rows) => [
+      for (final row in rows)
+        {
+          for (final field in [
+            'month',
+            'year',
+            'financial_year',
+            'net_salary',
+            'currency',
+          ])
+            field: row[field],
+        },
+    ],
+  );
+
+  Future<({Json? data, bool saved})> _loadSlip() => _read(
+    '/payroll/payslip',
+    '${_period.year}-${_period.month}',
+    (value) => value as Json,
+    query: {'month': _period.month, 'year': _period.year},
+    allowMissing: true,
+    project: (slip) {
+      final status = '${slip['payroll_status'] ?? slip['status']}'
+          .toLowerCase();
+      if (!const {'locked', 'paid'}.contains(status)) return null;
+      return {
+        for (final field in [
+          'payroll_status',
+          'status',
+          'net_salary',
+          'currency',
+          'working_days',
+          'financial_year',
+          'ytd_period_label',
+          'ytd',
+        ])
+          field: slip[field],
+        if (slip['employee'] case final Json employee)
+          'employee': {
+            for (final field in ['first_name', 'last_name', 'employee_id'])
+              field: employee[field],
+          },
+        for (final field in [
+          'earnings',
+          'deductions',
+          'reimbursements',
+          'employer_contributions',
+        ])
+          if (slip[field] case final List lines)
+            field: [
+              for (final line in lines.whereType<Json>())
+                {
+                  'component_name': line['component_name'] ?? line['name'],
+                  'amount': line['amount'],
+                },
+            ],
+      };
+    },
+  );
 
   String _month(DateTime date) =>
       MaterialLocalizations.of(context).formatMonthYear(date);
@@ -62,6 +216,7 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
   }
 
   void _refresh() => setState(() {
+    _offline = false;
     _history = _loadHistory();
     _slip = _loadSlip();
   });
@@ -170,7 +325,7 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
     );
   }
 
-  Widget _details(Json slip) {
+  Widget _details(Json slip, {required bool saved}) {
     final currency = slip['currency'];
     final id = slip['payroll_record_id'] ?? slip['record_id'] ?? slip['id'];
     final employee = slip['employee'] as Json?;
@@ -180,13 +335,14 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (saved) const Text('Saved payslip · offline'),
             Text('Net pay · ${_month(_period)}'),
             Text(
               _amount(slip['net_salary'], currency),
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             Text('${slip['payroll_status'] ?? slip['status'] ?? 'Locked'}'),
-            if (id is int)
+            if (!saved && id is int)
               OutlinedButton.icon(
                 onPressed: _busy ? null : () => _download(id),
                 icon: const Icon(LucideIcons.download),
@@ -242,7 +398,7 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
                   ),
               ],
             ),
-            if (id is int) ...[
+            if (!saved && id is int) ...[
               TextField(
                 controller: _question,
                 enabled: !_sending,
@@ -312,12 +468,16 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
         FutureBuilder(
           future: _history,
           builder: (context, snapshot) {
+            if (_session != widget.api.sessionRevision ||
+                snapshot.connectionState != ConnectionState.done) {
+              return const SizedBox.shrink();
+            }
             if (snapshot.hasError) {
               return const Text(
                 'Payslip history could not load. Use Refresh to retry.',
               );
             }
-            if (snapshot.data case final List<Json> rows) {
+            if (snapshot.data?.data case final List<Json> rows) {
               return rows.isEmpty
                   ? const Text('No published payslips in history.')
                   : _historyCard(rows);
@@ -328,20 +488,21 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
         FutureBuilder(
           future: _slip,
           builder: (context, snapshot) {
+            if (_session != widget.api.sessionRevision) {
+              return const SizedBox.shrink();
+            }
             if (snapshot.connectionState != ConnectionState.done) {
               return const LinearProgressIndicator();
             }
             if (snapshot.hasError) {
-              return const Text(
-                'Could not load your payslip. Use Refresh to retry.',
-              );
+              return Text('${snapshot.error}');
             }
-            final slip = snapshot.data;
+            final slip = snapshot.data?.data;
             return slip == null
                 ? ListTile(
                     title: Text('No payslip available for ${_month(_period)}.'),
                   )
-                : _details(slip);
+                : _details(slip, saved: snapshot.data!.saved);
           },
         ),
       ],

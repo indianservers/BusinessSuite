@@ -2799,7 +2799,17 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           offline: _offlineOnly,
         ),
       ),
-      ('My Payslips', LucideIcons.fileText, MyPayslipsPage(api: api)),
+      (
+        'My Payslips',
+        LucideIcons.fileText,
+        MyPayslipsPage(
+          api: api,
+          cacheScope: employee == null || widget.employeeCacheScope == null
+              ? null
+              : '${widget.employeeCacheScope}:$employee',
+          offline: _offlineOnly || _usedSavedFallback,
+        ),
+      ),
       (
         'My Timesheets',
         LucideIcons.clipboardList,

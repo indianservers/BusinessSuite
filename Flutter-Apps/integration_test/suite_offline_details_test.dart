@@ -29,6 +29,7 @@ import 'package:business_suite_mobile/features/my_attendance_page.dart';
 import 'package:business_suite_mobile/features/my_assignments_page.dart';
 import 'package:business_suite_mobile/features/employee_categories_page.dart';
 import 'package:business_suite_mobile/features/my_leave_page.dart';
+import 'package:business_suite_mobile/features/my_payslips_page.dart';
 import 'package:business_suite_mobile/features/notes_page.dart';
 import 'package:business_suite_mobile/features/payment_requests_page.dart';
 import 'package:business_suite_mobile/features/sales_order_page.dart';
@@ -37,6 +38,7 @@ import 'package:business_suite_mobile/features/suite_dashboard.dart';
 import 'package:business_suite_mobile/main.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -3459,6 +3461,60 @@ void main() {
     await waitFor(find.text('QA Annual leave'));
     expect(find.text('8 days available'), findsOneWidget);
   });
+
+  testWidgets(
+    'Android reopens a locked payslip offline for its employee only',
+    (tester) async {
+      final scope = 'employee-payslip-${DateTime.now().microsecondsSinceEpoch}';
+      final period = DateTime.now();
+      var requests = 0;
+      final api = ApiClient(
+        baseUrl: 'https://example.test/api/v1',
+        store: MemoryStore(),
+        transport: Dio()
+          ..httpClientAdapter = FakeAdapter((request) async {
+            requests++;
+            if (request.path == '/payroll/my-payslips') {
+              return response([
+                {'month': period.month, 'year': period.year, 'net_salary': 4200},
+              ]);
+            }
+            expectSync(request.path, '/payroll/payslip');
+            return response({
+              'payroll_record_id': 7,
+              'payroll_status': 'Locked',
+              'net_salary': 4200,
+              'currency': 'INR',
+            });
+          }),
+      );
+      Future<void> open(String cacheScope, {required bool offline}) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MyPayslipsPage(api: api, cacheScope: cacheScope, offline: offline),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open(scope, offline: false);
+      expect(find.text('INR 4200.00'), findsOneWidget);
+      await open(scope, offline: true);
+      expect(find.text('Saved payslip · offline'), findsOneWidget);
+      expect(find.text('INR 4200.00'), findsOneWidget);
+      expect(find.text('Download PDF'), findsNothing);
+      await open('$scope-other', offline: true);
+      expect(find.text('INR 4200.00'), findsNothing);
+      expect(requests, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      const storage = FlutterSecureStorage();
+      final prefix = 'payslips_${Uri.encodeComponent(scope)}:';
+      await storage.delete(key: '${prefix}history');
+      await storage.delete(key: '$prefix${period.year}-${period.month}');
+    },
+  );
 
   testWidgets(
     'Android keeps assignment drafts and syncs progress after reconnect',
