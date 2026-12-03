@@ -1,0 +1,450 @@
+import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+
+import '../core/api_client.dart';
+import '../core/crm_detail_snapshot.dart';
+import '../core/models.dart';
+
+class MyAssignmentsPage extends StatefulWidget {
+  const MyAssignmentsPage({
+    super.key,
+    required this.api,
+    required this.canExecute,
+    this.cacheScope,
+    this.offline = false,
+  });
+
+  final ApiClient api;
+  final bool canExecute;
+  final String? cacheScope;
+  final bool offline;
+
+  @override
+  State<MyAssignmentsPage> createState() => _MyAssignmentsPageState();
+}
+
+class _MyAssignmentsPageState extends State<MyAssignmentsPage> {
+  static const _base = '/project-management/work';
+  int _page = 1;
+  Json? _data;
+  bool _live = false;
+  bool _loading = false;
+  String? _error;
+  late final _session = widget.api.sessionRevision;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(1, offline: widget.offline);
+  }
+
+  Future<void> _load(int page, {bool offline = false}) async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _live = false;
+      _error = null;
+      if (_page != page) _data = null;
+      _page = page;
+    });
+    try {
+      final result = await loadCrmDetail(
+        api: widget.api,
+        path: '$_base/assignments',
+        scope: widget.cacheScope,
+        cacheKey: widget.cacheScope == null
+            ? null
+            : '${widget.cacheScope}:$_base/assignments:$page',
+        headers: const {},
+        query: {'page': page},
+        offline: offline,
+        project: (data) => {'items': data['items'], 'total': data['total']},
+        onCached: (data) {
+          if (mounted && _session == widget.api.sessionRevision) {
+            setState(() => _data = data);
+          }
+        },
+      );
+      if (!mounted || _session != widget.api.sessionRevision) return;
+      setState(() {
+        _data = result.record;
+        _live = result.live;
+        if (_data == null) _error = 'Connect to load assignments.';
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _data = null;
+          _error = '$error';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _open(Json task) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => _AssignmentDetails(
+          api: widget.api,
+          task: task,
+          canExecute: widget.canExecute && _live,
+        ),
+      ),
+    );
+    if (mounted && changed == true) await _load(_page);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = (_data?['items'] as List? ?? []).cast<Json>();
+    final total = _data?['total'] as int? ?? 0;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('My PMS Assignments'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh assignments',
+            onPressed: _loading ? null : () => _load(_page),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_loading) const LinearProgressIndicator(),
+          if (_error != null) Text(_error!),
+          if (!_loading && !_live && _data != null)
+            const Text('Saved assignments · offline'),
+          if (!_loading && _data != null && rows.isEmpty)
+            const Text('No assignments on this page.'),
+          for (final row in rows)
+            Card(
+              child: ListTile(
+                title: Text('${row['title']}'),
+                subtitle: Text(
+                  [
+                    row['status'],
+                    if (row['due_date'] != null) 'Due ${row['due_date']}',
+                    '${row['progress'] ?? 0}%',
+                  ].join(' · '),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _open(row),
+              ),
+            ),
+          if (_data != null || _page > 1)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: 'Previous assignments page',
+                  onPressed: _loading || _page == 1
+                      ? null
+                      : () => _load(_page - 1, offline: !_live),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text('Page $_page · $total assignments'),
+                IconButton(
+                  tooltip: 'Next assignments page',
+                  onPressed: _loading || _page * 50 >= total
+                      ? null
+                      : () => _load(_page + 1, offline: !_live),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AssignmentDetails extends StatefulWidget {
+  const _AssignmentDetails({
+    required this.api,
+    required this.task,
+    required this.canExecute,
+  });
+
+  final ApiClient api;
+  final Json task;
+  final bool canExecute;
+
+  @override
+  State<_AssignmentDetails> createState() => _AssignmentDetailsState();
+}
+
+class _AssignmentDetailsState extends State<_AssignmentDetails> {
+  late final _notes = TextEditingController(
+    text: widget.task['notes'] as String? ?? '',
+  );
+  late final _progress = TextEditingController(
+    text: '${widget.task['progress'] ?? 0}',
+  );
+  final _links = TextEditingController();
+  final _files = <Json>[];
+  late final _session = widget.api.sessionRevision;
+  late String _status = '${widget.task['status']}';
+  bool _busy = false;
+  bool _changed = false;
+  bool _dirty = false;
+  bool _confirmingExit = false;
+  String? _message;
+
+  bool get _locked {
+    final release = DateTime.tryParse('${widget.task['start_date']}');
+    return _prerequisites.isNotEmpty ||
+        widget.task['pack_run_id'] != null &&
+            release != null &&
+            release.isAfter(DateUtils.dateOnly(DateTime.now()));
+  }
+
+  List get _prerequisites => widget.task['blocked_by'] as List? ?? [];
+  bool get _editable =>
+      widget.canExecute &&
+      !_locked &&
+      !const {'Done', 'In Review', 'Cancelled'}.contains(_status);
+
+  Future<void> _action(String action, {Object? data}) async {
+    if (_busy || !_editable || _session != widget.api.sessionRevision) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final result =
+          await widget.api.request(
+                'POST',
+                '/project-management/work/tasks/${widget.task['id']}/$action',
+                data: data,
+              )
+              as Json;
+      if (!mounted || _session != widget.api.sessionRevision) return;
+      setState(() {
+        if (action == 'files') {
+          _files.add(result);
+          _dirty = true;
+          _message = 'Evidence uploaded.';
+        } else {
+          _changed = true;
+          if (action == 'start') _status = '${result['status']}';
+          if (action == 'progress') _status = 'In Progress';
+          if (action == 'progress' && _files.isEmpty && _links.text.isEmpty) {
+            _dirty = false;
+          }
+          if (action == 'submissions') _dirty = false;
+          if (action == 'submissions' && (data as Json)['draft'] == false) {
+            _status = 'In Review';
+          }
+          _message = 'Saved in the shared PMS history.';
+        }
+      });
+    } catch (error) {
+      if (mounted) setState(() => _message = '$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _saveProgress() {
+    final progress = int.tryParse(_progress.text.trim());
+    if (progress == null || progress < 0 || progress > 99) {
+      setState(() => _message = 'Enter a progress percentage from 0 to 99.');
+      return;
+    }
+    _action(
+      'progress',
+      data: {'progress_percent': progress, 'notes': _notes.text},
+    );
+  }
+
+  void _submit({required bool draft}) {
+    final links = _links.text
+        .split('\n')
+        .map((link) => link.trim())
+        .where((link) => link.isNotEmpty)
+        .toList();
+    if (links.length > 5) {
+      setState(() => _message = 'Use at most five evidence links.');
+      return;
+    }
+    _action(
+      'submissions',
+      data: {
+        'notes': _notes.text,
+        'links': links,
+        'files': _files.map((file) => file['id']).toList(),
+        'draft': draft,
+        'confirmed': !draft,
+      },
+    );
+  }
+
+  Future<void> _attach() async {
+    try {
+      final file = await FilePicker.pickFile();
+      if (file == null || !mounted || _session != widget.api.sessionRevision) {
+        return;
+      }
+      final length = await file.length();
+      const maxBytes = 25 * 1024 * 1024;
+      if (length != null && length > maxBytes) {
+        throw StateError('Choose evidence up to 25 MB.');
+      }
+      final bytes = await file.readAsBytes();
+      if (!mounted || _session != widget.api.sessionRevision) return;
+      if (bytes.length > maxBytes) {
+        throw StateError('Choose evidence up to 25 MB.');
+      }
+      await _action(
+        'files',
+        data: FormData.fromMap({
+          'file': MultipartFile.fromBytes(bytes, filename: file.name),
+        }),
+      );
+    } catch (error) {
+      if (mounted) setState(() => _message = '$error');
+    }
+  }
+
+  void _markDirty(String _) {
+    if (!_dirty) setState(() => _dirty = true);
+  }
+
+  Future<void> _leave() async {
+    if (_busy || _confirmingExit) return;
+    if (_dirty) {
+      _confirmingExit = true;
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Discard unsaved assignment changes?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep editing'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      _confirmingExit = false;
+      if (!mounted || discard != true) return;
+    }
+    Navigator.of(context).pop(_changed);
+  }
+
+  @override
+  void dispose() {
+    _notes.dispose();
+    _progress.dispose();
+    _links.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = _editable && !_busy;
+    return PopScope<bool>(
+      canPop: !_busy && !_changed && !_dirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: Text('${widget.task['title']}')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(_status, style: Theme.of(context).textTheme.titleMedium),
+            if (widget.task['description'] case final String description
+                when description.isNotEmpty)
+              SelectableText(description),
+            if (widget.task['reviewer_user_id'] != null)
+              Text('Reviewer #${widget.task['reviewer_user_id']}'),
+            if (widget.task['maximum_score'] != null)
+              Text('Maximum score ${widget.task['maximum_score']}'),
+            if (_prerequisites.isNotEmpty)
+              Text(
+                'Waiting for prerequisites: ${_prerequisites.map((item) => item['title']).join(', ')}',
+              ),
+            if (_locked && _prerequisites.isEmpty)
+              Text('Opens on ${widget.task['start_date']}.'),
+            if (_busy) const LinearProgressIndicator(),
+            if (_editable) ...[
+              OutlinedButton(
+                onPressed: enabled ? () => _action('start') : null,
+                child: const Text('Start Task'),
+              ),
+              TextField(
+                controller: _progress,
+                onChanged: _markDirty,
+                enabled: enabled,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Progress %'),
+              ),
+              TextField(
+                controller: _notes,
+                onChanged: _markDirty,
+                enabled: enabled,
+                maxLength: 5000,
+                maxLines: 5,
+                decoration: const InputDecoration(labelText: 'Work notes'),
+              ),
+              OutlinedButton(
+                onPressed: enabled ? _saveProgress : null,
+                child: const Text('Save Progress'),
+              ),
+              TextField(
+                controller: _links,
+                onChanged: _markDirty,
+                enabled: enabled,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Evidence links (one per line)',
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: enabled && _files.length < 10 ? _attach : null,
+                icon: const Icon(Icons.attach_file),
+                label: const Text('Upload evidence'),
+              ),
+              for (final file in _files) Text('${file['name']}'),
+              ValueListenableBuilder(
+                valueListenable: _notes,
+                builder: (context, value, _) {
+                  final canSubmit = enabled && value.text.trim().isNotEmpty;
+                  return Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: canSubmit
+                            ? () => _submit(draft: true)
+                            : null,
+                        child: const Text('Save Draft'),
+                      ),
+                      FilledButton(
+                        onPressed: canSubmit
+                            ? () => _submit(draft: false)
+                            : null,
+                        child: const Text('Submit for Review'),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ] else if ((_notes.text).isNotEmpty)
+              SelectableText(_notes.text),
+            if (_message != null) Text(_message!),
+          ],
+        ),
+      ),
+    );
+  }
+}

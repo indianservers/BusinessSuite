@@ -54,6 +54,7 @@ import 'gst_collections_page.dart';
 import 'appointment_booking_page.dart';
 import 'employee_categories_page.dart';
 import 'my_attendance_page.dart';
+import 'my_assignments_page.dart';
 import 'my_leave_page.dart';
 import 'my_payslips_page.dart';
 import 'my_roster_page.dart';
@@ -602,6 +603,11 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
         app.grant == 'fam' && allowsFinanceAction(permission, action);
 
     final hr = (access['grants'] as Json?)?['hrms'] as Json?;
+    final projects = (access['grants'] as Json?)?['project_management'] as Json?;
+    final canExecuteAssignments =
+        controller.user?.isSuperuser == true ||
+        access['managed'] != true ||
+        (projects?['actions'] as List?)?.contains('create') == true;
     final canCreateTimesheets =
         controller.user?.isSuperuser == true ||
         access['managed'] != true ||
@@ -633,6 +639,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
         cachePrefix: cache,
         employeeCacheScope: app.grant == 'hrms' ? _localScope(access) : null,
         canCreateTimesheets: canCreateTimesheets,
+        canExecuteAssignments: canExecuteAssignments,
         canCreateLead: app.grant == 'crm' && _canCreateLead(access),
         canCreateFollowUps:
             app.grant == 'crm' &&
@@ -1663,6 +1670,7 @@ class _SuiteRecords extends StatefulWidget {
     this.cachePrefix,
     this.employeeCacheScope,
     this.canCreateTimesheets = false,
+    this.canExecuteAssignments = false,
     this.showInventory = false,
     this.canViewFinanceInventory = false,
     this.canCreateInventoryMaster = false,
@@ -1709,6 +1717,7 @@ class _SuiteRecords extends StatefulWidget {
   final String? cachePrefix;
   final String? employeeCacheScope;
   final bool canCreateTimesheets;
+  final bool canExecuteAssignments;
   final bool showInventory;
   final bool canViewFinanceInventory;
   final bool canCreateInventoryMaster, canEditInventoryMaster;
@@ -2736,6 +2745,16 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     final api = widget.controller.api;
     final employee = widget.controller.user?.employeeId;
     final services = <(String, IconData, Widget)>[
+      (
+        'My PMS Assignments',
+        LucideIcons.clipboardCheck,
+        MyAssignmentsPage(
+          api: api,
+          cacheScope: widget.employeeCacheScope,
+          offline: _offlineOnly,
+          canExecute: widget.canExecuteAssignments,
+        ),
+      ),
       (
         'Employee categories',
         LucideIcons.tags,
