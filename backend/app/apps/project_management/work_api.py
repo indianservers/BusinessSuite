@@ -1,7 +1,10 @@
 from app.core.rich_text import rich_text_type
 from typing import Literal
 from datetime import date
-from fastapi import APIRouter, Depends, Query, File, UploadFile
+from hashlib import sha256
+from json import dumps
+from uuid import UUID
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field, HttpUrl, ConfigDict
 from sqlalchemy.orm import Session
 from app.core.deps import get_current_user, get_db
@@ -65,7 +68,11 @@ def submissions(submission_id:int|None=None,task_id:int|None=None,status:str="",
 
 @router.post("/tasks/{task_id}/start")
 def start(task_id:int,user=Depends(get_current_user),db:Session=Depends(get_db)):
-    row=work.start(db,task_id,user);return {"task_id":task_id,"user_id":user.id,"status":row.execution_status}
+    row = work.start(db, task_id, user)
+    return {
+        "task_id": task_id, "user_id": user.id, "status": row.execution_status,
+        "progress_version": _progress_version(row),
+    }
 
 
 @router.post("/tasks/{task_id}/submissions",status_code=201)
@@ -95,6 +102,14 @@ class ReviewerInput(BaseModel):
     reviewer_user_id:int
 
 
+def _progress_version(assignment):
+    state = [
+        assignment.task_id, assignment.user_id, assignment.execution_status,
+        assignment.progress_percent, assignment.work_notes,
+    ]
+    return sha256(dumps(state, separators=(",", ":")).encode()).hexdigest()
+
+
 @router.get('/assignments')
 def my_assignments(page:int=Query(1,ge=1),per_page:int=Query(50,ge=1,le=200),user=Depends(get_current_user),db:Session=Depends(get_db)):
     from sqlalchemy import func
@@ -103,20 +118,73 @@ def my_assignments(page:int=Query(1,ge=1),per_page:int=Query(50,ge=1,le=200),use
     rows=q.order_by(PMSTask.id.desc()).offset((page-1)*per_page).limit(per_page).all()
     details=work.plan_details_many(db,[(t.id,a.user_id) for a,t in rows])
     from app.services.metrics.queries import execution_counts
-    return {'summary':execution_counts(q),'items':[{'id':t.id,'title':t.title,'description':t.description,'project_id':t.project_id,'status':'Cancelled' if a.cancelled_at else a.execution_status,'due_date':a.due_date or t.due_date,'start_date':t.start_date,'progress':a.progress_percent,'notes':a.work_notes,'reviewer_user_id':a.reviewer_user_id,'maximum_score':a.maximum_score,**details[(t.id,a.user_id)]} for a,t in rows],'total':q.count()}
+    return {
+        'summary': execution_counts(q),
+        'items': [
+            {
+                'id': task.id, 'title': task.title, 'description': task.description,
+                'project_id': task.project_id,
+                'status': 'Cancelled' if assignment.cancelled_at else assignment.execution_status,
+                'due_date': assignment.due_date or task.due_date, 'start_date': task.start_date,
+                'progress': assignment.progress_percent, 'notes': assignment.work_notes,
+                'reviewer_user_id': assignment.reviewer_user_id,
+                'maximum_score': assignment.maximum_score,
+                'progress_version': _progress_version(assignment),
+                **details[(task.id, assignment.user_id)],
+            }
+            for assignment, task in rows
+        ],
+        'total': q.count(),
+    }
 
 class ProgressInput(BaseModel):
     progress_percent:int=Field(ge=0,le=99)
     notes:rich_text_type(5000, 0) = Field('')
+    expected_progress_version: str | None = Field(None, pattern=r'^[a-f0-9]{64}$')
 
 @router.post('/tasks/{task_id}/progress')
-def progress(task_id:int,data:ProgressInput,user=Depends(get_current_user),db:Session=Depends(get_db)):
-    from fastapi import HTTPException
-    a,t=work.own_assignment(db,task_id,user,True)
-    if a.execution_status in {'Done','In Review'}:raise HTTPException(409,'Approved or submitted work cannot be edited')
-    a.progress_percent=data.progress_percent;a.work_notes=data.notes;a.execution_status='In Progress'
-    work.activity(db,t,user,'assignment.progress',metadata={'user_id':user.id,'percent':a.progress_percent});work.sync_parent(db,t);db.commit()
-    return {'progress_percent':a.progress_percent,'notes':a.work_notes}
+def progress(
+    task_id: int,
+    data: ProgressInput,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+    offline_operation: UUID | None = Header(None, alias="X-Offline-Operation"),
+):
+    def apply():
+        assignment, task = work.own_assignment(db, task_id, user, True)
+        if assignment.execution_status in {'Done', 'In Review'}:
+            raise HTTPException(409, 'Approved or submitted work cannot be edited')
+        if (
+            data.expected_progress_version is not None
+            and data.expected_progress_version != _progress_version(assignment)
+        ):
+            raise HTTPException(409, 'Assignment progress changed. Reload before saving.')
+        assignment.progress_percent = data.progress_percent
+        assignment.work_notes = data.notes
+        assignment.execution_status = 'In Progress'
+        work.activity(
+            db, task, user, 'assignment.progress',
+            metadata={'user_id': user.id, 'percent': assignment.progress_percent},
+        )
+        work.sync_parent(db, task)
+        return {
+            'progress_percent': assignment.progress_percent,
+            'notes': assignment.work_notes,
+            'progress_version': _progress_version(assignment),
+        }
+
+    if isinstance(offline_operation, UUID):
+        if data.expected_progress_version is None:
+            raise HTTPException(422, 'Reload the assignment before queuing progress.')
+        from app.shared.offline_operations import perform_offline_operation
+        return perform_offline_operation(
+            db, user, offline_operation, ('assignment_progress', task_id),
+            data.model_dump(mode='json'), apply,
+            lambda _: work.own_assignment(db, task_id, user),
+        )
+    result = apply()
+    db.commit()
+    return result
 
 class AssignmentControl(BaseModel):
     model_config=ConfigDict(extra='forbid')

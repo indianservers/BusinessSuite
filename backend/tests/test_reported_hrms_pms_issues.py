@@ -139,3 +139,41 @@ def test_workspace_overview_loads_real_projects_tasks_and_members(client,db,supe
     members=client.get(f'/api/v1/project-management/workspaces/{w.id}/members',headers=headers)
     assert members.status_code==200,members.text
     assert members.json()[0]['user_id']==admin.id
+
+
+def test_assignment_progress_retry_and_stale_edit(db, actor):
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+
+    from app.apps.project_management.models import (
+        PMSActivity, PMSProject, PMSTask, PMSTaskAssignee,
+    )
+    from app.apps.project_management.work_api import ProgressInput, my_assignments, progress
+
+    project = PMSProject(organization_id=1, name='Progress audit', project_key='PROGRESS')
+    db.add(project)
+    db.flush()
+    task = PMSTask(project_id=project.id, title='Check stock', task_key='PROGRESS-1')
+    db.add(task)
+    db.flush()
+    db.add(PMSTaskAssignee(task_id=task.id, user_id=actor.id))
+    db.flush()
+    version = my_assignments(page=1, per_page=50, user=actor, db=db)['items'][0]['progress_version']
+    pending = ProgressInput(progress_percent=40, notes='Warehouse aisle one', expected_progress_version=version)
+    operation = uuid4()
+    saved = progress(task.id, pending, actor, db, operation)
+    assert saved['progress_percent'] == 40
+    assert saved['progress_version'] != version
+
+    web = progress(task.id, ProgressInput(progress_percent=60, notes='Web edit'), actor, db)
+    assert web['progress_percent'] == 60
+    assert progress(task.id, pending, actor, db, operation) == saved
+    with pytest.raises(HTTPException) as stale:
+        progress(task.id, pending, actor, db, uuid4())
+    assert stale.value.status_code == 409
+    db.rollback()
+    current = my_assignments(page=1, per_page=50, user=actor, db=db)['items'][0]
+    assert current['progress'] == 60
+    assert current['notes'] == 'Web edit'
+    assert db.query(PMSActivity).filter_by(task_id=task.id, action='assignment.progress').count() == 2

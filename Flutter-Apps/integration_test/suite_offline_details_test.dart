@@ -3461,31 +3461,49 @@ void main() {
   });
 
   testWidgets(
-    'Android keeps assignment notes and evidence links across offline reopen',
+    'Android keeps assignment drafts and syncs progress after reconnect',
     (tester) async {
-      final scope = 'assignment-qa-${DateTime.now().microsecondsSinceEpoch}';
+      const base = 'https://example.test/api/v1';
+      final scope = jsonEncode([base, DateTime.now().microsecondsSinceEpoch, 7]);
       final key = '$scope:/project-management/work/assignments:1';
       var requests = 0;
-      await SuiteReadCache.write(key, [
-        {
-          'total': 1,
-          'items': [
-            {
-              'id': 7,
-              'title': 'Count warehouse stock',
-              'status': 'In Progress',
-              'progress': 10,
-            },
-          ],
-        },
-      ]);
+      var connected = false;
+      var synced = false;
+      final version = List.filled(64, 'a').join();
+      Json assignments() => {
+        'total': 1,
+        'items': [
+          {
+            'id': 7,
+            'title': 'Count warehouse stock',
+            'status': 'In Progress',
+            'progress': 10,
+            'progress_version': version,
+            if (synced) 'notes': 'Counted the first aisle.',
+          },
+        ],
+      };
+      await SuiteReadCache.write(key, [assignments()]);
       final api = ApiClient(
-        baseUrl: 'https://example.test/api/v1',
+        baseUrl: base,
         store: MemoryStore(),
         transport: Dio()
           ..httpClientAdapter = FakeAdapter((request) async {
             requests++;
-            throw StateError('Offline assignment requested ${request.path}');
+            expectSync(connected, true);
+            if (request.method == 'POST') {
+              expectSync(request.path, '/project-management/work/tasks/7/progress');
+              expectSync(request.headers['X-Suite-Organization'], '7');
+              expectSync(request.headers['X-Offline-Operation'], isNotEmpty);
+              expectSync(request.data, {
+                'progress_percent': 10,
+                'notes': 'Counted the first aisle.',
+                'expected_progress_version': version,
+              });
+              synced = true;
+              return response({});
+            }
+            return response(assignments());
           }),
       );
       Future<void> open() async {
@@ -3496,7 +3514,7 @@ void main() {
               api: api,
               cacheScope: scope,
               canExecute: true,
-              offline: true,
+              offline: !connected,
             ),
           ),
         );
@@ -3525,14 +3543,24 @@ void main() {
       final submit = find.widgetWithText(FilledButton, 'Submit for Review');
       await tester.scrollUntilVisible(submit, 140, scrollable: find.byType(Scrollable).first);
       expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+      final queue = find.text('Queue progress');
+      await tester.scrollUntilVisible(queue, -140, scrollable: find.byType(Scrollable).first);
+      await tester.tap(queue);
+      await tester.pumpAndSettle();
+      expect(find.text('Progress queued for sync.'), findsOneWidget);
+      expect(requests, 0);
+      connected = true;
+      await open();
+      expect(synced, isTrue);
+      expect(requests, 2);
+      expect(find.text('Progress queued for sync.'), findsNothing);
       final remove = find.text('Remove local draft');
-      await tester.scrollUntilVisible(remove, -100, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(remove, 100, scrollable: find.byType(Scrollable).first);
       await tester.tap(remove);
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       await SuiteReadCache.clear(key);
-      expect(requests, 0);
     },
   );
 

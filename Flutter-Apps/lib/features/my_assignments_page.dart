@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/api_client.dart';
+import '../core/assignment_progress_queue.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 import 'assignment_review_history_page.dart';
@@ -53,6 +54,15 @@ class _MyAssignmentsPageState extends State<MyAssignmentsPage> {
       _page = page;
     });
     try {
+      final scope = widget.cacheScope;
+      if (!offline && scope != null && widget.canExecute) {
+        try {
+          await AssignmentProgressQueue(scope).sync(widget.api);
+        } catch (_) {
+          // A queue storage failure must not hide assignments.
+        }
+      }
+      if (!mounted || _session != widget.api.sessionRevision) return;
       final result = await loadCrmDetail(
         api: widget.api,
         path: '$_base/assignments',
@@ -205,6 +215,11 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
   bool _dirty = false;
   bool _confirmingExit = false;
   bool _hasLocalDraft = false;
+  Json? _pendingProgress;
+  late String? _progressVersion = widget.task['progress_version'] as String?;
+  late final _queue = widget.cacheScope == null
+      ? null
+      : AssignmentProgressQueue(widget.cacheScope!);
   String? _message;
 
   String? get _draftKey {
@@ -225,6 +240,14 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
     _busy = true;
     try {
       final raw = await _storage.read(key: key);
+      final pending = await _queue?.pending(widget.task['id'] as int);
+      if (!mounted || _session != widget.api.sessionRevision) return;
+      _pendingProgress = pending;
+      if (raw == null && pending != null) {
+        final progress = pending['progress'] as Json;
+        _notes.text = progress['notes'] as String;
+        _progress.text = '${progress['progress_percent']}';
+      }
       if (raw == null || !mounted || _session != widget.api.sessionRevision) {
         return;
       }
@@ -341,6 +364,9 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
           _changed = true;
           if (action == 'start') _status = '${result['status']}';
           if (action == 'progress') _status = 'In Progress';
+          if (action == 'start' || action == 'progress') {
+            _progressVersion = result['progress_version'] as String?;
+          }
           if (action == 'progress' && _files.isEmpty && _links.text.isEmpty) {
             _dirty = false;
           }
@@ -372,16 +398,85 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
     }
   }
 
-  void _saveProgress() {
+  Future<void> _saveProgress() async {
     final progress = int.tryParse(_progress.text.trim());
     if (progress == null || progress < 0 || progress > 99) {
       setState(() => _message = 'Enter a progress percentage from 0 to 99.');
       return;
     }
-    _action(
-      'progress',
-      data: {'progress_percent': progress, 'notes': _notes.text},
-    );
+    final version = _progressVersion;
+    final data = <String, dynamic>{
+      'progress_percent': progress,
+      'notes': _notes.text,
+      'expected_progress_version': ?version,
+    };
+    if (!widget.offline) {
+      await _action('progress', data: data);
+      return;
+    }
+    final queue = _queue;
+    if (_busy ||
+        _session != widget.api.sessionRevision ||
+        version == null ||
+        queue == null ||
+        _pendingProgress != null) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final task = widget.task['id'] as int;
+      await queue.enqueue(task, data);
+      final pending = await queue.pending(task);
+      if (mounted && _session == widget.api.sessionRevision) {
+        setState(() {
+          _pendingProgress = pending;
+          if (_files.isEmpty && _links.text.isEmpty) _dirty = false;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _message = '$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _clearProgressConflict() async {
+    final queue = _queue;
+    final key = _draftKey;
+    if (queue == null ||
+        key == null ||
+        _busy ||
+        _session != widget.api.sessionRevision) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final task = widget.task['id'] as int;
+      final progress = _pendingProgress!['progress'] as Json;
+      await _storage.write(
+        key: key,
+        value: jsonEncode({
+          'notes': progress['notes'],
+          'progress': '${progress['progress_percent']}',
+          'links': _links.text,
+          'files': _files,
+        }),
+      );
+      await queue.discardConflict(task);
+      if (!mounted || _session != widget.api.sessionRevision) return;
+      setState(() {
+        _notes.text = progress['notes'] as String;
+        _progress.text = '${progress['progress_percent']}';
+        _pendingProgress = null;
+        _hasLocalDraft = true;
+        _dirty = false;
+        _message = 'Queued progress is open for editing.';
+      });
+    } catch (error) {
+      if (mounted) setState(() => _message = '$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   void _submit({required bool draft}) {
@@ -474,7 +569,13 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
   @override
   Widget build(BuildContext context) {
     final enabled = _editable && !_busy;
-    final connected = enabled && !widget.offline;
+    final connected = enabled && !widget.offline && _pendingProgress == null;
+    final canQueue =
+        enabled &&
+        widget.offline &&
+        _queue != null &&
+        _progressVersion != null &&
+        _pendingProgress == null;
     return PopScope<bool>(
       canPop: !_busy && !_changed && !_dirty,
       onPopInvokedWithResult: (didPop, _) {
@@ -501,10 +602,16 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
               Text('Opens on ${widget.task['start_date']}.'),
             if (_busy) const LinearProgressIndicator(),
             if (_hasLocalDraft) const Text('Local draft saved on this device.'),
-            if (widget.offline && _editable)
-              const Text(
-                'Connect and reopen the assignment to send changes to PMS.',
-              ),
+            if (_pendingProgress case final Json pending)
+              if (pending['error'] != null) ...[
+                Text('${pending['error']}'),
+                if (_editable && !widget.offline)
+                  TextButton(
+                    onPressed: enabled ? _clearProgressConflict : null,
+                    child: const Text('Open queued progress for editing'),
+                  ),
+              ] else
+                const Text('Progress queued for sync.'),
             if (_editable) ...[
               OutlinedButton(
                 onPressed: connected ? () => _action('start') : null,
@@ -526,8 +633,10 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
                 decoration: const InputDecoration(labelText: 'Work notes'),
               ),
               OutlinedButton(
-                onPressed: connected ? _saveProgress : null,
-                child: const Text('Save Progress'),
+                onPressed: connected || canQueue ? _saveProgress : null,
+                child: Text(
+                  widget.offline ? 'Queue progress' : 'Save Progress',
+                ),
               ),
               TextField(
                 controller: _links,

@@ -55,6 +55,7 @@ import 'appointment_booking_page.dart';
 import 'employee_categories_page.dart';
 import 'my_attendance_page.dart';
 import 'my_assignments_page.dart';
+import '../core/assignment_progress_queue.dart';
 import 'my_leave_page.dart';
 import 'my_payslips_page.dart';
 import 'my_roster_page.dart';
@@ -417,6 +418,12 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           identical(_access, accessFuture) &&
           revision == controller.api.sessionRevision) {
         await NotesOfflineCache(scope).sync(controller.api);
+      }
+      if (_allowed(access, 'hrms') &&
+          mounted &&
+          identical(_access, accessFuture) &&
+          revision == controller.api.sessionRevision) {
+        await AssignmentProgressQueue(scope).sync(controller.api);
       }
     } catch (_) {
       // Leave the durable queue available when local storage or the API is unavailable.
