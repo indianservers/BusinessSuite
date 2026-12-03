@@ -52,6 +52,7 @@ import 'starter_values_panel.dart';
 import 'gst_invoice_page.dart';
 import 'gst_collections_page.dart';
 import 'appointment_booking_page.dart';
+import 'employee_categories_page.dart';
 import 'my_attendance_page.dart';
 import 'my_leave_page.dart';
 import 'my_payslips_page.dart';
@@ -2735,6 +2736,15 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     final api = widget.controller.api;
     final employee = widget.controller.user?.employeeId;
     final services = <(String, IconData, Widget)>[
+      (
+        'Employee categories',
+        LucideIcons.tags,
+        EmployeeCategoriesPage(
+          api: api,
+          cacheScope: widget.employeeCacheScope,
+          offline: _offlineOnly,
+        ),
+      ),
       (
         'My Attendance',
         LucideIcons.clock,

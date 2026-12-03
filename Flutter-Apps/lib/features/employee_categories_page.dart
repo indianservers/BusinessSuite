@@ -1,0 +1,324 @@
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+
+import '../core/api_client.dart';
+import '../core/models.dart';
+import '../core/suite_read_cache.dart';
+
+class EmployeeCategoriesPage extends StatefulWidget {
+  const EmployeeCategoriesPage({
+    super.key,
+    required this.api,
+    this.cacheScope,
+    this.offline = false,
+  });
+
+  final ApiClient api;
+  final String? cacheScope;
+  final bool offline;
+
+  @override
+  State<EmployeeCategoriesPage> createState() => _EmployeeCategoriesPageState();
+}
+
+class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
+  static const _path = '/access/services/employee-categories';
+  Json? _snapshot;
+  List<Json>? _draft;
+  bool _cached = false;
+  bool _busy = true;
+  String? _message;
+
+  String? get _cacheKey =>
+      widget.cacheScope == null ? null : '${widget.cacheScope}:$_path';
+
+  List<Json> get _rows =>
+      _draft ?? (_snapshot?['categories'] as List? ?? []).cast<Json>();
+  bool get _editable => !_busy && !_cached && _snapshot?['can_manage'] == true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  bool _current(int revision) =>
+      mounted && revision == widget.api.sessionRevision;
+
+  Future<void> _cache(Json data) async {
+    final key = _cacheKey;
+    if (key == null) return;
+    try {
+      await SuiteReadCache.write(key, [data]);
+    } catch (_) {}
+  }
+
+  Future<void> _load({bool retry = false}) async {
+    final revision = widget.api.sessionRevision;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      if (!widget.offline || retry) {
+        try {
+          final data = await widget.api.request('GET', _path) as Json;
+          if (!_current(revision)) return;
+          setState(() {
+            _snapshot = data;
+            _cached = false;
+          });
+          await _cache(data);
+          return;
+        } on ApiFailure catch (error) {
+          if (!error.connectionFailure && (error.status ?? 0) < 500) {
+            final key = _cacheKey;
+            if (key != null && const {401, 403, 404}.contains(error.status)) {
+              await SuiteReadCache.clear(key);
+            }
+            rethrow;
+          }
+        }
+      }
+      final key = _cacheKey;
+      final rows = key == null ? null : await SuiteReadCache.read(key);
+      if (!_current(revision)) return;
+      if (rows == null || rows.isEmpty) {
+        throw ApiFailure('Connect to load employee categories.');
+      }
+      setState(() {
+        _snapshot = rows.first;
+        _cached = true;
+      });
+    } catch (error) {
+      if (_current(revision)) {
+        setState(() {
+          _snapshot = null;
+          _message = '$error';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Json _payload(Json node) => {
+    'id': node['id'],
+    'name': node['name'],
+    'active': node['active'] ?? true,
+  };
+
+  Future<void> _save() async {
+    final revision = widget.api.sessionRevision;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final result =
+          await widget.api.request(
+                'PUT',
+                _path,
+                data: {
+                  'version': _snapshot!['version'],
+                  'categories': [
+                    for (final row in _rows)
+                      {
+                        ..._payload(row),
+                        'children': _children(row).map(_payload).toList(),
+                      },
+                  ],
+                },
+              )
+              as Json;
+      if (!_current(revision)) return;
+      setState(() {
+        _snapshot = result;
+        _draft = null;
+        _message = 'Employee categories saved.';
+      });
+      await _cache(result);
+    } catch (error) {
+      if (_current(revision)) setState(() => _message = '$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  List<Json> _children(Json category) =>
+      (category['children'] as List? ?? []).cast<Json>();
+
+  Future<void> _edit({Json? category, Json? node, bool child = false}) async {
+    var name = node?['name'] as String? ?? '';
+    final form = GlobalKey<FormState>();
+    var active = node?['active'] != false;
+    final label = child ? 'Subcategory' : 'Category';
+    final result = await showDialog<Json>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(
+            '${node == null ? 'Add' : 'Edit'} ${label.toLowerCase()}',
+          ),
+          content: Form(
+            key: form,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    initialValue: name,
+                    onChanged: (value) => name = value,
+                    autofocus: true,
+                    maxLength: 80,
+                    decoration: InputDecoration(labelText: '$label name'),
+                    validator: (value) {
+                      final clean = value?.trim() ?? '';
+                      if (clean.isEmpty || clean.contains('>')) {
+                        return 'Enter a name without >.';
+                      }
+                      return null;
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(active ? 'Active' : 'Archived'),
+                    value: active,
+                    onChanged: (value) => setDialogState(() => active = value),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            if (node != null)
+              TextButton(
+                onPressed: () => Navigator.pop(context, <String, dynamic>{}),
+                child: const Text('Delete'),
+              ),
+            FilledButton(
+              onPressed: () {
+                if (!form.currentState!.validate()) return;
+                Navigator.pop(context, {
+                  ...?node,
+                  'id': node?['id'] ?? const Uuid().v4(),
+                  'name': name.trim().replaceAll(RegExp(r'\s+'), ' '),
+                  'active': active,
+                });
+              },
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted || !_editable) return;
+    setState(() {
+      _message = null;
+      if (child) {
+        _draft = _replace(_rows, category, {
+          ...category!,
+          'children': _replace(_children(category), node, result),
+        });
+      } else {
+        _draft = _replace(_rows, node, result);
+      }
+    });
+  }
+
+  List<Json> _replace(List<Json> rows, Json? node, Json result) => [
+    for (final row in rows)
+      if (row['id'] != node?['id']) row else if (result.isNotEmpty) result,
+    if (node == null && result.isNotEmpty) result,
+  ];
+
+  String _label(Json node) =>
+      '${node['name']}${node['active'] == false ? ' (archived)' : ''}';
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Employee categories'),
+      actions: [
+        IconButton(
+          tooltip: 'Reload categories',
+          onPressed: _busy || _draft != null ? null : () => _load(retry: true),
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (_busy) const LinearProgressIndicator(),
+        if (_message != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(_message!),
+          ),
+        if (_cached) const Text('Saved employee categories · offline'),
+        if (!_cached && _snapshot?['can_manage'] == false)
+          const Text(
+            'View only. Employee-update permission is required to manage categories.',
+          ),
+        if (_snapshot != null && _rows.isEmpty)
+          const Text('No categories yet.'),
+        for (final category in _rows)
+          ExpansionTile(
+            key: ValueKey(category['id']),
+            title: Text(_label(category)),
+            trailing: _editable
+                ? IconButton(
+                    tooltip: 'Edit ${category['name']}',
+                    onPressed: () => _edit(node: category),
+                    icon: const Icon(Icons.edit_outlined),
+                  )
+                : null,
+            children: [
+              for (final child in _children(category))
+                ListTile(
+                  title: Text(_label(child)),
+                  onTap: _editable
+                      ? () =>
+                            _edit(category: category, node: child, child: true)
+                      : null,
+                ),
+              if (_editable && _children(category).length < 100)
+                TextButton(
+                  onPressed: () => _edit(category: category, child: true),
+                  child: const Text('Add subcategory'),
+                ),
+            ],
+          ),
+        if (_editable && _rows.length < 100)
+          OutlinedButton(
+            onPressed: () => _edit(),
+            child: const Text('Add category'),
+          ),
+        if (_draft != null)
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: _editable
+                    ? () => setState(() {
+                        _draft = null;
+                        _message = null;
+                      })
+                    : null,
+                child: const Text('Discard changes'),
+              ),
+              FilledButton(
+                onPressed: _editable ? _save : null,
+                child: const Text('Save HRMS categories'),
+              ),
+            ],
+          ),
+      ],
+    ),
+  );
+}
