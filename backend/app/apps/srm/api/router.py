@@ -2154,7 +2154,39 @@ def _create_production_order(data: SRMProductionOrderCreate, db: Session, curren
 
 
 @router.post("/inventory/manufacturing/orders/{order_id}/post")
-def post_production_order(order_id: int, data: SRMProductionPostRequest, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission("srm_manage", "srm_admin"))):
+def post_production_order(
+    order_id: int,
+    data: SRMProductionPostRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RequirePermission("srm_manage", "srm_admin")),
+    offline_operation: UUID | None = Header(None, alias="X-Offline-Operation"),
+):
+    if isinstance(offline_operation, UUID):
+        from app.access.service import check_background_access
+        from app.shared.offline_operations import perform_offline_operation
+
+        check_background_access(db, current_user, "srm", "create")
+        org_id = _org(current_user)
+
+        def current_order():
+            order = db.query(SRMProductionOrder).filter_by(
+                id=order_id, organization_id=org_id,
+            ).first()
+            if not order:
+                raise HTTPException(status_code=404, detail="Production order not found")
+            return order
+
+        result = perform_offline_operation(
+            db, current_user, offline_operation, ("post_production_order", org_id, order_id),
+            data.model_dump(mode="json"),
+            lambda: _post_production_order(order_id, data, db, current_user, commit=False),
+            lambda _: current_order(),
+        )
+        return {**result, "production_order": _production_order_payload(current_order())}
+    return _post_production_order(order_id, data, db, current_user)
+
+
+def _post_production_order(order_id: int, data: SRMProductionPostRequest, db: Session, current_user: User, *, commit: bool = True):
     from app.apps.srm.services.commercial import lock_tenant
     lock_tenant(db, current_user)
     order = db.query(SRMProductionOrder).filter(SRMProductionOrder.organization_id == _org(current_user), SRMProductionOrder.id == order_id).with_for_update(of=SRMProductionOrder).first()
@@ -2170,8 +2202,9 @@ def post_production_order(order_id: int, data: SRMProductionPostRequest, db: Ses
     _audit(db, current_user, "production_order", order.id, "posted", None, _production_order_payload(order))
     for movement in movements:
         _audit(db, current_user, "inventory_movement", movement.id, movement.movement_type.upper(), None, _serialize(movement))
-    db.commit()
-    db.refresh(order)
+    if commit:
+        db.commit()
+        db.refresh(order)
     return {"production_order": _production_order_payload(order), "movements": [_serialize(row) for row in movements]}
 
 

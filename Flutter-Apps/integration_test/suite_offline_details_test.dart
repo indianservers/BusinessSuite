@@ -1759,6 +1759,9 @@ void main() {
         if (request.method == 'POST' &&
             request.path == '/srm/inventory/manufacturing/orders/53/post') {
           productionPosts.add(request);
+          if (productionPosts.length == 1) {
+            return response({'detail': 'Confirmation unavailable'}, 503);
+          }
           return response({
             'production_order': {
               'id': 53,
@@ -2060,7 +2063,15 @@ void main() {
           FocusManager.instance.primaryFocus?.unfocus();
           await tester.pumpAndSettle();
           await tap(find.text('Post stock'));
-          expect(productionPosts.single.data['completed_quantity'], '4');
+          await tap(find.text('Retry posting'));
+          expect(productionPosts, hasLength(2));
+          expect(productionPosts.last.headers['X-Offline-Operation'], isNotEmpty);
+          expect(
+            productionPosts.last.headers['X-Offline-Operation'],
+            productionPosts.first.headers['X-Offline-Operation'],
+          );
+          expect(productionPosts.last.data, productionPosts.first.data);
+          expect(productionPosts.last.data['completed_quantity'], '4');
           expect(find.byTooltip('Post production for MFG-53'), findsNothing);
           await tester.pageBack();
           await tester.pumpAndSettle();

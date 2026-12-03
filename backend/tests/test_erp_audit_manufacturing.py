@@ -94,6 +94,29 @@ def test_partial_completion_and_omitted_remaining_quantity_are_preserved(client,
     assert db.query(SRMInventoryMovement).count() == before
 
 
+def test_production_post_replay_does_not_duplicate_partial_stock_movements(client, db, production):
+    headers, _, _, _, order = production
+    endpoint = f"/api/v1/srm/inventory/manufacturing/orders/{order['id']}/post"
+    replay_headers = {**headers, "X-Offline-Operation": str(uuid4())}
+    first = client.post(endpoint, headers=replay_headers, json={"completed_quantity": 1})
+    assert first.status_code == 200, first.text
+    before = db.query(SRMInventoryMovement).count()
+    replay = client.post(endpoint, headers=replay_headers, json={"completed_quantity": 1})
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == first.json()
+    assert db.query(SRMInventoryMovement).count() == before
+    changed = client.post(endpoint, headers=replay_headers, json={"completed_quantity": 2})
+    assert changed.status_code == 409, changed.text
+    second = client.post(endpoint, headers=headers, json={"completed_quantity": 1})
+    assert second.status_code == 200, second.text
+    final_count = db.query(SRMInventoryMovement).count()
+    replay_after_completion = client.post(endpoint, headers=replay_headers, json={"completed_quantity": 1})
+    assert replay_after_completion.status_code == 200, replay_after_completion.text
+    assert replay_after_completion.json()["production_order"]["status"] == "completed"
+    assert replay_after_completion.json()["movements"] == first.json()["movements"]
+    assert db.query(SRMInventoryMovement).count() == final_count
+
+
 def test_invalid_output_warehouse_never_consumes_components(client, db, production):
     headers, component, _, _, order = production
     before = db.query(SRMInventoryMovement).count()

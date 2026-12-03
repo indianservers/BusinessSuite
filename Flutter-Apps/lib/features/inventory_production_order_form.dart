@@ -83,9 +83,7 @@ class _InventoryProductionOrderFormState
   }
 
   Future<void> _create() async {
-    if (_saving ||
-        (widget.posting && _uncertain) ||
-        !_form.currentState!.validate()) {
+    if (_saving || !_form.currentState!.validate()) {
       return;
     }
     if (widget.api.sessionRevision != _revision) {
@@ -128,8 +126,7 @@ class _InventoryProductionOrderFormState
                     : InventoryProductionOrderForm.endpoint,
                 scopeHeaders: {
                   ...widget.scopeHeaders,
-                  if (!widget.posting)
-                    'X-Offline-Operation': _operation ??= const Uuid().v4(),
+                  'X-Offline-Operation': _operation ??= const Uuid().v4(),
                 },
                 data: payload,
               )
@@ -144,7 +141,7 @@ class _InventoryProductionOrderFormState
           if (!_uncertain) _operation = null;
           _error = _uncertain
               ? (widget.posting
-                    ? 'The server could not confirm posting. Check Production Orders before trying again.'
+                    ? 'Posting could not be confirmed. Retry to check this same request.'
                     : 'Creation could not be confirmed. Retry to check this same request.')
               : error.message;
         });
@@ -285,14 +282,16 @@ class _InventoryProductionOrderFormState
                         const SizedBox(height: 12),
                         FilledButton(
                           onPressed:
-                              _saving ||
-                                  (widget.posting && _uncertain) ||
-                                  widget.api.sessionRevision != revision
+                              _saving || widget.api.sessionRevision != revision
                               ? null
                               : _create,
                           child: Text(
                             widget.posting
-                                ? (_saving ? 'Posting…' : 'Post stock')
+                                ? (_saving
+                                      ? 'Posting…'
+                                      : _uncertain
+                                      ? 'Retry posting'
+                                      : 'Post stock')
                                 : (_saving
                                       ? 'Creating…'
                                       : _uncertain
