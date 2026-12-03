@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'api_client_test.dart' show FakeAdapter, MemoryStore;
 
 void main() {
-  testWidgets('Categories save a versioned hierarchy to the shared API', (
+  testWidgets('Categories save a versioned hierarchy and service assignments', (
     tester,
   ) async {
     final requests = <RequestOptions>[];
@@ -19,6 +19,27 @@ void main() {
       transport: Dio()
         ..httpClientAdapter = FakeAdapter((request) async {
           requests.add(request);
+          if (request.path == '/access/services/employee-category-services') {
+            expect(request.queryParameters['page'], 1);
+            return ResponseBody.fromString(
+              jsonEncode({
+                'pages': 1,
+                'items': [
+                  {
+                    'id': 12,
+                    'name': 'Inventory consultation',
+                    'code': 'INV-C',
+                    'category_ids': ['operations'],
+                    'revision': 7,
+                  },
+                ],
+              }),
+              200,
+              headers: {
+                Headers.contentTypeHeader: [Headers.jsonContentType],
+              },
+            );
+          }
           expect(request.path, '/access/services/employee-categories');
           final payload = request.data as Map?;
           return ResponseBody.fromString(
@@ -55,15 +76,26 @@ void main() {
     await tester.enterText(find.byType(TextFormField), 'Warehouse');
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Services for Warehouse'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Inventory consultation'));
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save HRMS categories'));
     await tester.pumpAndSettle();
 
-    expect(requests.map((request) => request.method), ['GET', 'PUT']);
+    expect(requests.map((request) => request.method), ['GET', 'GET', 'PUT']);
     final payload = requests.last.data as Map;
     expect(payload['version'], 3);
     final category = (payload['categories'] as List).single as Map;
     expect(category.containsKey('legacy'), isFalse);
-    expect((category['children'] as List).single['name'], 'Warehouse');
+    final child = (category['children'] as List).single as Map;
+    expect(child['name'], 'Warehouse');
+    expect((payload['service_links'] as List).single, {
+      'service_id': 12,
+      'category_ids': [child['id']],
+      'expected_revision': 7,
+    });
     expect(find.text('Employee categories saved.'), findsOneWidget);
   });
 }

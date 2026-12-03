@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
 import '../core/suite_read_cache.dart';
+import 'employee_category_services.dart';
 
 class EmployeeCategoriesPage extends StatefulWidget {
   const EmployeeCategoriesPage({
@@ -25,6 +26,7 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
   static const _path = '/access/services/employee-categories';
   Json? _snapshot;
   List<Json>? _draft;
+  Map<int, Json> _serviceLinks = {};
   bool _cached = false;
   bool _busy = true;
   String? _message;
@@ -121,6 +123,8 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
                 _path,
                 data: {
                   'version': _snapshot!['version'],
+                  if (_serviceLinks.isNotEmpty)
+                    'service_links': _serviceLinks.values.toList(),
                   'categories': [
                     for (final row in _rows)
                       {
@@ -135,6 +139,7 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
       setState(() {
         _snapshot = result;
         _draft = null;
+        _serviceLinks = {};
         _message = 'Employee categories saved.';
       });
       await _cache(result);
@@ -239,6 +244,26 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
   String _label(Json node) =>
       '${node['name']}${node['active'] == false ? ' (archived)' : ''}';
 
+  Future<void> _assignServices(Json category, Json target) async {
+    final revision = widget.api.sessionRevision;
+    final links = await Navigator.of(context).push<Map<int, Json>>(
+      MaterialPageRoute(
+        builder: (_) => EmployeeCategoryServices(
+          api: widget.api,
+          category: category,
+          target: target,
+          links: _serviceLinks,
+          editable: _editable,
+        ),
+      ),
+    );
+    if (links == null || !_current(revision)) return;
+    setState(() {
+      _serviceLinks = links;
+      _message = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -246,7 +271,9 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
       actions: [
         IconButton(
           tooltip: 'Reload categories',
-          onPressed: _busy || _draft != null ? null : () => _load(retry: true),
+          onPressed: _busy || _draft != null || _serviceLinks.isNotEmpty
+              ? null
+              : () => _load(retry: true),
           icon: const Icon(Icons.refresh),
         ),
       ],
@@ -279,9 +306,21 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
                   )
                 : null,
             children: [
+              if (!_cached && !_busy)
+                ListTile(
+                  title: const Text('Services for this category'),
+                  onTap: () => _assignServices(category, category),
+                ),
               for (final child in _children(category))
                 ListTile(
                   title: Text(_label(child)),
+                  trailing: !_cached && !_busy
+                      ? IconButton(
+                          tooltip: 'Services for ${child['name']}',
+                          icon: const Icon(Icons.room_service_outlined),
+                          onPressed: () => _assignServices(category, child),
+                        )
+                      : null,
                   onTap: _editable
                       ? () =>
                             _edit(category: category, node: child, child: true)
@@ -299,7 +338,7 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
             onPressed: () => _edit(),
             child: const Text('Add category'),
           ),
-        if (_draft != null)
+        if (_draft != null || _serviceLinks.isNotEmpty)
           Wrap(
             spacing: 8,
             children: [
@@ -307,6 +346,7 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
                 onPressed: _editable
                     ? () => setState(() {
                         _draft = null;
+                        _serviceLinks = {};
                         _message = null;
                       })
                     : null,
