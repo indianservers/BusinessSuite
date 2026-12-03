@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -91,7 +94,7 @@ class _MyAssignmentsPageState extends State<MyAssignmentsPage> {
         builder: (_) => _AssignmentDetails(
           api: widget.api,
           task: task,
-          canExecute: widget.canExecute && _live,
+          canExecute: widget.canExecute,
           cacheScope: widget.cacheScope,
           offline: !_live,
         ),
@@ -186,6 +189,7 @@ class _AssignmentDetails extends StatefulWidget {
 }
 
 class _AssignmentDetailsState extends State<_AssignmentDetails> {
+  static const _storage = FlutterSecureStorage();
   late final _notes = TextEditingController(
     text: widget.task['notes'] as String? ?? '',
   );
@@ -200,7 +204,96 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
   bool _changed = false;
   bool _dirty = false;
   bool _confirmingExit = false;
+  bool _hasLocalDraft = false;
   String? _message;
+
+  String? get _draftKey {
+    final scope = widget.cacheScope;
+    return scope == null
+        ? null
+        : 'pms_assignment_draft_${Uri.encodeComponent(scope)}_${widget.task['id']}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final key = _draftKey;
+    if (key != null && _editable) _restoreLocalDraft(key);
+  }
+
+  Future<void> _restoreLocalDraft(String key) async {
+    _busy = true;
+    try {
+      final raw = await _storage.read(key: key);
+      if (raw == null || !mounted || _session != widget.api.sessionRevision) {
+        return;
+      }
+      final draft = jsonDecode(raw) as Json;
+      _notes.text = draft['notes'] as String;
+      _progress.text = draft['progress'] as String;
+      _links.text = draft['links'] as String;
+      _files.addAll((draft['files'] as List).cast<Json>());
+      _hasLocalDraft = true;
+    } catch (error) {
+      if (mounted) _message = 'Could not open the local draft: $error';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _saveLocalDraft() async {
+    final key = _draftKey;
+    if (key == null || _busy || _session != widget.api.sessionRevision) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      await _storage.write(
+        key: key,
+        value: jsonEncode({
+          'notes': _notes.text,
+          'progress': _progress.text,
+          'links': _links.text,
+          'files': [
+            for (final file in _files) {'id': file['id'], 'name': file['name']},
+          ],
+        }),
+      );
+      if (!mounted || _session != widget.api.sessionRevision) return;
+      setState(() {
+        _hasLocalDraft = true;
+        _dirty = false;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _message = 'Could not save the local draft: $error');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _removeLocalDraft() async {
+    final key = _draftKey;
+    if (key == null || _busy || _session != widget.api.sessionRevision) return;
+    setState(() => _busy = true);
+    try {
+      await _storage.delete(key: key);
+      if (!mounted || _session != widget.api.sessionRevision) return;
+      setState(() {
+        _hasLocalDraft = false;
+        _dirty = true;
+        _message = 'Local draft removed. Your edits are still open.';
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _message = 'Could not remove the local draft: $error');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   bool get _locked {
     final release = DateTime.tryParse('${widget.task['start_date']}');
@@ -217,7 +310,12 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
       !const {'Done', 'In Review', 'Cancelled'}.contains(_status);
 
   Future<void> _action(String action, {Object? data}) async {
-    if (_busy || !_editable || _session != widget.api.sessionRevision) return;
+    if (_busy ||
+        !_editable ||
+        widget.offline ||
+        _session != widget.api.sessionRevision) {
+      return;
+    }
     setState(() {
       _busy = true;
       _message = null;
@@ -231,6 +329,9 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
               )
               as Json;
       if (!mounted || _session != widget.api.sessionRevision) return;
+      final fullySaved =
+          action == 'submissions' && (data as Json)['draft'] == false ||
+          action == 'progress' && _files.isEmpty && _links.text.isEmpty;
       setState(() {
         if (action == 'files') {
           _files.add(result);
@@ -243,13 +344,27 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
           if (action == 'progress' && _files.isEmpty && _links.text.isEmpty) {
             _dirty = false;
           }
-          if (action == 'submissions') _dirty = false;
-          if (action == 'submissions' && (data as Json)['draft'] == false) {
+          if (fullySaved) _dirty = false;
+          if (action == 'submissions' && fullySaved) {
             _status = 'In Review';
           }
           _message = 'Saved in the shared PMS history.';
         }
       });
+      final key = _draftKey;
+      if (fullySaved && _hasLocalDraft && key != null) {
+        try {
+          await _storage.delete(key: key);
+          if (mounted) setState(() => _hasLocalDraft = false);
+        } catch (_) {
+          if (mounted) {
+            setState(
+              () => _message =
+                  'Saved to PMS. The local draft could not be cleared.',
+            );
+          }
+        }
+      }
     } catch (error) {
       if (mounted) setState(() => _message = '$error');
     } finally {
@@ -359,6 +474,7 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
   @override
   Widget build(BuildContext context) {
     final enabled = _editable && !_busy;
+    final connected = enabled && !widget.offline;
     return PopScope<bool>(
       canPop: !_busy && !_changed && !_dirty,
       onPopInvokedWithResult: (didPop, _) {
@@ -384,9 +500,14 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
             if (_locked && _prerequisites.isEmpty)
               Text('Opens on ${widget.task['start_date']}.'),
             if (_busy) const LinearProgressIndicator(),
+            if (_hasLocalDraft) const Text('Local draft saved on this device.'),
+            if (widget.offline && _editable)
+              const Text(
+                'Connect and reopen the assignment to send changes to PMS.',
+              ),
             if (_editable) ...[
               OutlinedButton(
-                onPressed: enabled ? () => _action('start') : null,
+                onPressed: connected ? () => _action('start') : null,
                 child: const Text('Start Task'),
               ),
               TextField(
@@ -405,7 +526,7 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
                 decoration: const InputDecoration(labelText: 'Work notes'),
               ),
               OutlinedButton(
-                onPressed: enabled ? _saveProgress : null,
+                onPressed: connected ? _saveProgress : null,
                 child: const Text('Save Progress'),
               ),
               TextField(
@@ -418,15 +539,25 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
                 ),
               ),
               OutlinedButton.icon(
-                onPressed: enabled && _files.length < 10 ? _attach : null,
+                onPressed: connected && _files.length < 10 ? _attach : null,
                 icon: const Icon(Icons.attach_file),
                 label: const Text('Upload evidence'),
               ),
               for (final file in _files) Text('${file['name']}'),
+              if (_draftKey != null)
+                OutlinedButton(
+                  onPressed: enabled && _dirty ? _saveLocalDraft : null,
+                  child: const Text('Save on device'),
+                ),
+              if (_hasLocalDraft)
+                TextButton(
+                  onPressed: enabled ? _removeLocalDraft : null,
+                  child: const Text('Remove local draft'),
+                ),
               ValueListenableBuilder(
                 valueListenable: _notes,
                 builder: (context, value, _) {
-                  final canSubmit = enabled && value.text.trim().isNotEmpty;
+                  final canSubmit = connected && value.text.trim().isNotEmpty;
                   return Wrap(
                     spacing: 8,
                     children: [

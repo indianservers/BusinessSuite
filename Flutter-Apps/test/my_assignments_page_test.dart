@@ -2,6 +2,7 @@ import 'package:business_suite_mobile/core/api_client.dart';
 import 'package:business_suite_mobile/features/my_assignments_page.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'api_client_test.dart' show FakeAdapter, MemoryStore, response;
@@ -11,6 +12,8 @@ void main() {
     tester,
   ) async {
     final writes = <RequestOptions>[];
+    FlutterSecureStorage.setMockInitialValues({});
+    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
     final api = ApiClient(
       baseUrl: 'https://example.test/api/v1',
       store: MemoryStore(),
@@ -54,7 +57,13 @@ void main() {
         }),
     );
     await tester.pumpWidget(
-      MaterialApp(home: MyAssignmentsPage(api: api, canExecute: true)),
+      MaterialApp(
+        home: MyAssignmentsPage(
+          api: api,
+          canExecute: true,
+          cacheScope: 'assignment-qa',
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Count warehouse stock'));
@@ -64,6 +73,21 @@ void main() {
       find.widgetWithText(TextField, 'Work notes'),
       'Counted the first aisle.',
     );
+    final saveLocal = find.text('Save on device');
+    await tester.scrollUntilVisible(
+      saveLocal,
+      130,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(saveLocal);
+    await tester.pumpAndSettle();
+    expect(writes, isEmpty);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Count warehouse stock'));
+    await tester.pumpAndSettle();
+    expect(find.text('Counted the first aisle.'), findsOneWidget);
+    expect(find.text('45'), findsOneWidget);
     await tester.tap(find.text('Save Progress'));
     await tester.pumpAndSettle();
     expect(writes.single.path, '/project-management/work/tasks/7/progress');
@@ -71,6 +95,7 @@ void main() {
       'progress_percent': 45,
       'notes': 'Counted the first aisle.',
     });
+    expect(find.text('Local draft saved on this device.'), findsNothing);
 
     final submit = find.text('Submit for Review');
     await tester.scrollUntilVisible(

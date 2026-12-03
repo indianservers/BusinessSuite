@@ -26,6 +26,7 @@ import 'package:business_suite_mobile/features/gst_collections_page.dart';
 import 'package:business_suite_mobile/features/inventory_drafts_page.dart';
 import 'package:business_suite_mobile/features/inventory_stock_movement_page.dart';
 import 'package:business_suite_mobile/features/my_attendance_page.dart';
+import 'package:business_suite_mobile/features/my_assignments_page.dart';
 import 'package:business_suite_mobile/features/employee_categories_page.dart';
 import 'package:business_suite_mobile/features/my_leave_page.dart';
 import 'package:business_suite_mobile/features/notes_page.dart';
@@ -3458,6 +3459,82 @@ void main() {
     await waitFor(find.text('QA Annual leave'));
     expect(find.text('8 days available'), findsOneWidget);
   });
+
+  testWidgets(
+    'Android keeps assignment notes and evidence links across offline reopen',
+    (tester) async {
+      final scope = 'assignment-qa-${DateTime.now().microsecondsSinceEpoch}';
+      final key = '$scope:/project-management/work/assignments:1';
+      var requests = 0;
+      await SuiteReadCache.write(key, [
+        {
+          'total': 1,
+          'items': [
+            {
+              'id': 7,
+              'title': 'Count warehouse stock',
+              'status': 'In Progress',
+              'progress': 10,
+            },
+          ],
+        },
+      ]);
+      final api = ApiClient(
+        baseUrl: 'https://example.test/api/v1',
+        store: MemoryStore(),
+        transport: Dio()
+          ..httpClientAdapter = FakeAdapter((request) async {
+            requests++;
+            throw StateError('Offline assignment requested ${request.path}');
+          }),
+      );
+      Future<void> open() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MyAssignmentsPage(
+              api: api,
+              cacheScope: scope,
+              canExecute: true,
+              offline: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Count warehouse stock'));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Work notes'),
+        'Counted the first aisle.',
+      );
+      final links = find.widgetWithText(TextField, 'Evidence links (one per line)');
+      await tester.scrollUntilVisible(links, 140, scrollable: find.byType(Scrollable).first);
+      await tester.enterText(links, 'https://example.test/evidence');
+      final save = find.text('Save on device');
+      await tester.scrollUntilVisible(save, 140, scrollable: find.byType(Scrollable).first);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      await open();
+      expect(find.text('Local draft saved on this device.'), findsOneWidget);
+      expect(find.text('Counted the first aisle.'), findsOneWidget);
+      await tester.scrollUntilVisible(links, 140, scrollable: find.byType(Scrollable).first);
+      expect(find.text('https://example.test/evidence'), findsOneWidget);
+      final submit = find.widgetWithText(FilledButton, 'Submit for Review');
+      await tester.scrollUntilVisible(submit, 140, scrollable: find.byType(Scrollable).first);
+      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+      final remove = find.text('Remove local draft');
+      await tester.scrollUntilVisible(remove, -100, scrollable: find.byType(Scrollable).first);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await SuiteReadCache.clear(key);
+      expect(requests, 0);
+    },
+  );
 
   testWidgets(
     'Android saves HRMS service eligibility and reopens categories offline',
