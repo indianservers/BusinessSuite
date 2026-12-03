@@ -1746,7 +1746,11 @@ void main() {
           bomWrites.add(request);
           if (bomWrites.length == 1) return response({'detail': 'Confirmation unavailable'}, 503);
           if (request.data['bom_name'] == 'Queued carton kit') {
-            return response({'id': 55, 'bom_number': 'BOM-55'}, 201);
+            return response({
+              'id': 55,
+              'bom_number': 'BOM-55',
+              'bom_name': 'Queued carton kit',
+            }, 201);
           }
           return response({'id': 54, 'bom_number': 'BOM-54'}, 201);
         }
@@ -1754,6 +1758,14 @@ void main() {
             request.path == '/srm/inventory/manufacturing/orders') {
           productionWrites.add(request);
           if (productionWrites.length == 1) return response({'detail': 'Confirmation unavailable'}, 503);
+          if (request.data['planned_quantity'] == '5') {
+            return response({
+              'id': 56,
+              'production_number': 'MFG-56',
+              'status': 'planned',
+              'planned_quantity': 5,
+            }, 201);
+          }
           return response({'id': 53, 'production_number': 'MFG-53'}, 201);
         }
         if (request.method == 'POST' &&
@@ -2295,6 +2307,17 @@ void main() {
     expect(bomWrites, hasLength(3));
     expect(bomWrites.last.headers['X-Offline-Operation'], queuedBom['operation']);
     expect(bomWrites.last.data, queuedBom['payload']);
+    final savedBoms = await SuiteReadCache.read(
+      '$scope:${SalesOrderDrafts.bomsEndpoint}',
+    );
+    expect(savedBoms!.map((row) => row['bom_number']), contains('BOM-55'));
+    final savedProduction = await SuiteReadCache.read(
+      '$scope:${SalesOrderDrafts.productionOrdersEndpoint}',
+    );
+    expect(
+      savedProduction!.map((row) => row['production_number']),
+      containsAll(['MFG-53', 'MFG-56']),
+    );
     final cached = await SuiteReadCache.read(
       '$scope:${SalesOrderDrafts.priceListsEndpoint}',
     );

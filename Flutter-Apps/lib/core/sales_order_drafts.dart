@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api_client.dart';
+import 'inventory_manufacturing_snapshot.dart';
 import 'models.dart';
 import 'suite_read_cache.dart';
 
@@ -378,12 +379,19 @@ class SalesOrderDrafts {
             scopeHeaders:
                 (draft['headers'] as Json?)?.cast<String, String>() ?? const {},
           );
-          if (_endpoint == priceListsEndpoint &&
-              confirmed is Json &&
-              api.sessionRevision == revision) {
+          final snapshot = confirmed is Json
+              ? switch (_endpoint) {
+                  priceListsEndpoint => priceListSnapshot(confirmed),
+                  bomsEndpoint => InventoryManufacturingSnapshot.bom(confirmed),
+                  productionOrdersEndpoint =>
+                    InventoryManufacturingSnapshot.production(confirmed),
+                  _ => null,
+                }
+              : null;
+          if (snapshot != null && api.sessionRevision == revision) {
             try {
               await SuiteReadCache.write('$_scope:$_endpoint', [
-                priceListSnapshot(confirmed),
+                snapshot,
               ], retainRecent: 100);
             } catch (_) {
               // A failed snapshot write cannot undo a confirmed sync.

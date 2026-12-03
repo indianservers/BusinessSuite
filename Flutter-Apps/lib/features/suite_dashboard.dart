@@ -9,6 +9,7 @@ import '../app_controller.dart';
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/crm_offline_edits.dart';
+import '../core/inventory_manufacturing_snapshot.dart';
 import '../core/inventory_offline_creates.dart';
 import '../core/inventory_stock_receipts.dart';
 import '../core/models.dart';
@@ -1803,49 +1804,14 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     _productionPath: 'Production Orders',
   };
   bool get _manufacturing => _manufacturingReports.containsKey(widget.path);
-  static const _bomComponentFields = {
-    'quantity': 'Quantity',
-    'scrap_percent': 'Scrap percent',
-    'unit_cost': 'Unit cost',
-  };
   Map<String, String> get _manufacturingFields => switch (widget.path) {
-    _bomsPath => const {
-      'bom_number': 'BOM',
-      'bom_name': 'Name',
-      'finished_product_id': 'Finished product ID',
-      'output_quantity': 'Output quantity',
-    },
-    _productionPath => const {
-      'production_number': 'Production order',
-      'bom_id': 'BOM ID',
-      'finished_product_id': 'Finished product ID',
-      'planned_quantity': 'Planned quantity',
-      'completed_quantity': 'Completed quantity',
-      'total_component_cost': 'Component cost',
-    },
+    _bomsPath => InventoryManufacturingSnapshot.bomFields,
+    _productionPath => InventoryManufacturingSnapshot.productionFields,
     _ => const {},
   };
 
-  Json _bomDetails(Json record) => {
-    'finished_product_name':
-        (record['finished_product'] as Json?)?['item_name'] ??
-        record['finished_product_name'],
-    if (record['components'] case final List components)
-      'components': [
-        for (final component in components.whereType<Json>())
-          {
-            'name': (component['component_product'] as Json?)?['item_name'] ??
-                component['name'],
-            'warehouse_name': (component['warehouse'] as Json?)?['warehouse_name'] ??
-                component['warehouse_name'],
-            for (final key in ['component_product_id', ..._bomComponentFields.keys])
-              key: component[key],
-          },
-      ],
-  };
-
   void _openBomDetails(Json bom) {
-    final details = _bomDetails(bom);
+    final details = InventoryManufacturingSnapshot.bom(bom);
     final components = details['components'] as List?;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -1872,7 +1838,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                     subtitle: Text([
                       if (component['warehouse_name'] case final String name)
                         'Warehouse $name',
-                      for (final field in _bomComponentFields.entries)
+                      for (final field in InventoryManufacturingSnapshot.componentFields.entries)
                         if (component[field.key] case final Object value)
                           '${field.value} $value',
                     ].join('\n')),
@@ -1884,19 +1850,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     );
   }
 
-  Json _productionDetails(Json record) => {
-    'bom_name': (record['bom'] as Json?)?['bom_name'] ?? record['bom_name'],
-    'finished_product_name':
-        (record['finished_product'] as Json?)?['item_name'] ??
-        record['finished_product_name'],
-    'warehouse_name': (record['warehouse'] as Json?)?['warehouse_name'] ??
-        record['warehouse_name'],
-    'order_date': record['order_date'],
-    'notes': record['notes'],
-  };
-
   void _openProductionDetails(Json order) {
-    final details = _productionDetails(order);
+    final details = InventoryManufacturingSnapshot.production(order);
     final fields = {
       'Bill of materials': details['bom_name'] ?? order['bom_id'],
       'Finished product': details['finished_product_name'] ??
@@ -1995,11 +1950,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     if (result['production_order'] case final Json confirmed
         when confirmed['id'] == order['id']) {
       final updated = {...order, ...confirmed};
-      final row = {
-        for (final field in ['id', 'status', ..._manufacturingFields.keys])
-          field: updated[field],
-        ..._productionDetails(updated),
-      };
+      final row = InventoryManufacturingSnapshot.production(updated);
       _cached = [
         row,
         ...?_cached?.where((item) => item['id'] != confirmed['id']),
@@ -2531,7 +2482,6 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               'status',
               'title',
               'name',
-              if (_manufacturing) ..._manufacturingFields.keys,
               'first_name',
               'last_name',
               'full_name',
@@ -2615,8 +2565,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               'totals_by_currency': record['totals_by_currency'],
             if (_priceLists) ...SalesOrderDrafts.priceListSnapshot(record),
             if (_inventory && record['active'] is bool) 'active': record['active'],
-            if (path == _bomsPath) ..._bomDetails(record),
-            if (path == _productionPath) ..._productionDetails(record),
+            if (path == _bomsPath) ...InventoryManufacturingSnapshot.bom(record),
+            if (path == _productionPath) ...InventoryManufacturingSnapshot.production(record),
           },
       ];
       Future<void> saveProjection() async {
