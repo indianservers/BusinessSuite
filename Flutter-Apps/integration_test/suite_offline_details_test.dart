@@ -49,7 +49,7 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  final stockConnections = ValueVariant({'offline', 'interrupted'});
+  final stockConnections = ValueVariant({'offline', 'interrupted', 'delivery'});
 
   testWidgets('Android reopens outstanding collections offline', (
     tester,
@@ -2374,7 +2374,9 @@ void main() {
       {'id': 4, 'warehouse_name': 'Offline QA warehouse'},
     ]);
     final calls = <RequestOptions>[];
-    final startsOffline = stockConnections.currentValue == 'offline';
+    final delivery = stockConnections.currentValue == 'delivery';
+    final startsOffline = stockConnections.currentValue != 'interrupted';
+    final date = DateTime.now().toIso8601String().split('T').first;
     final api = ApiClient(
       baseUrl: 'https://example.test/api/v1',
       store: MemoryStore(),
@@ -2405,6 +2407,7 @@ void main() {
         scopeHeaders: const {'X-Suite-Branch': '3'},
         cacheScope: scope,
         offline: offline,
+        deliveryNote: delivery,
       ),
     );
     Future<void> waitFor(Finder finder) async {
@@ -2426,6 +2429,19 @@ void main() {
       find.widgetWithText(TextFormField, 'Quantity'),
       '2.5',
     );
+    if (delivery) {
+      final notes = find.widgetWithText(TextFormField, 'Notes (optional)');
+      await tester.scrollUntilVisible(
+        notes, 150, scrollable: find.byType(Scrollable).first,
+      );
+      await tester.enterText(notes, 'Dispatched to customer');
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Reference (optional)'), 'DEL-101',
+      );
+      await tester.scrollUntilVisible(
+        save, 150, scrollable: find.byType(Scrollable).first,
+      );
+    }
     await tester.tap(save);
     await waitFor(find.text('Pending stock movement'));
     expect(calls, hasLength(startsOffline ? 0 : 1));
@@ -2450,8 +2466,11 @@ void main() {
     expect(sent.data, {
       'product_id': 12,
       'warehouse_id': 4,
-      'movement_type': 'stock_in',
+      'movement_type': delivery ? 'delivery_note' : 'stock_in',
       'quantity': '2.5',
+      if (delivery) 'movement_date': date,
+      if (delivery) 'reference_number': 'DEL-101',
+      if (delivery) 'notes': 'Dispatched to customer',
     });
   }, variant: stockConnections);
 

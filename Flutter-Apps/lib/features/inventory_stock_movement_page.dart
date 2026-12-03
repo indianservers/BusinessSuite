@@ -17,6 +17,7 @@ class InventoryStockMovementPage extends StatefulWidget {
     required this.scopeHeaders,
     this.cacheScope,
     this.offline = false,
+    this.deliveryNote = false,
   });
 
   final ApiClient api;
@@ -24,6 +25,7 @@ class InventoryStockMovementPage extends StatefulWidget {
   final Map<String, String> scopeHeaders;
   final String? cacheScope;
   final bool offline;
+  final bool deliveryNote;
 
   @override
   State<InventoryStockMovementPage> createState() =>
@@ -36,9 +38,11 @@ class _InventoryStockMovementPageState
   final _quantity = TextEditingController();
   final _rate = TextEditingController();
   final _reference = TextEditingController();
+  final _notes = TextEditingController();
+  DateTime _date = DateUtils.dateOnly(DateTime.now());
   late Future<dynamic> _warehouses = _loadWarehouses();
   int? _warehouse;
-  String _type = 'stock_in';
+  late String _type = widget.deliveryNote ? 'delivery_note' : 'stock_in';
   String? _error;
   bool _saving = false;
   bool _queued = false;
@@ -104,7 +108,11 @@ class _InventoryStockMovementPageState
         _cacheWarehouses(cacheKey, [
           for (final row in (result['items'] as List).whereType<Json>())
             if (row['id'] is int)
-              {'id': row['id'], 'warehouse_name': row['warehouse_name']},
+              {
+                'id': row['id'],
+                'warehouse_name': row['warehouse_name'],
+                'active': row['active'],
+              },
         ]),
       );
     }
@@ -149,6 +157,10 @@ class _InventoryStockMovementPageState
             if (_rate.text.trim().isNotEmpty) 'rate': _rate.text.trim(),
             if (_reference.text.trim().isNotEmpty)
               'reference_number': _reference.text.trim(),
+            if (_type == 'delivery_note')
+              'movement_date': _date.toIso8601String().split('T').first,
+            if (_type == 'delivery_note' && _notes.text.trim().isNotEmpty)
+              'notes': _notes.text.trim(),
           },
         );
     setState(() {
@@ -252,6 +264,7 @@ class _InventoryStockMovementPageState
     _quantity.dispose();
     _rate.dispose();
     _reference.dispose();
+    _notes.dispose();
     super.dispose();
   }
 
@@ -259,7 +272,11 @@ class _InventoryStockMovementPageState
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: Scaffold(
-      appBar: AppBar(title: const Text('Record stock movement')),
+      appBar: AppBar(
+        title: Text(
+          widget.deliveryNote ? 'Delivery note' : 'Record stock movement',
+        ),
+      ),
       body: FutureBuilder(
         future: _warehouses,
         builder: (context, snapshot) {
@@ -273,9 +290,17 @@ class _InventoryStockMovementPageState
               children: [
                 const Text('Pending stock movement'),
                 Text(
-                  "${attempt.payload['movement_type'] == 'stock_in' ? 'Stock in' : 'Stock out'}"
+                  "${switch (attempt.payload['movement_type']) {
+                    'stock_in' => 'Stock in',
+                    'delivery_note' => 'Delivery note',
+                    _ => 'Stock out',
+                  }}"
                   " · ${attempt.payload['quantity']} · Warehouse #${attempt.payload['warehouse_id']}",
                 ),
+                if (attempt.payload['movement_date'] != null)
+                  Text('Movement date: ${attempt.payload['movement_date']}'),
+                if (attempt.payload['reference_number'] != null)
+                  Text('Reference: ${attempt.payload['reference_number']}'),
                 if (_error != null) Text(_error!),
                 const SizedBox(height: 16),
                 if (widget.offline && _error == null)
@@ -307,7 +332,10 @@ class _InventoryStockMovementPageState
               ),
             );
           }
-          final items = (data['items'] as List).whereType<Json>().toList();
+          final items = (data['items'] as List)
+              .whereType<Json>()
+              .where((row) => row['active'] != false)
+              .toList();
           if (items.isEmpty) {
             return const Center(child: Text('No active warehouses'));
           }
@@ -316,23 +344,46 @@ class _InventoryStockMovementPageState
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                DropdownButtonFormField<String>(
-                  initialValue: _type,
-                  decoration: const InputDecoration(labelText: 'Movement'),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'stock_in',
-                      child: Text('Stock in'),
+                if (!widget.deliveryNote)
+                  DropdownButtonFormField<String>(
+                    initialValue: _type,
+                    decoration: const InputDecoration(labelText: 'Movement'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'stock_in',
+                        child: Text('Stock in'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'stock_out',
+                        child: Text('Stock out'),
+                      ),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (value) => setState(() => _type = value!),
+                  ),
+                if (widget.deliveryNote)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Movement date'),
+                    subtitle: Text(
+                      MaterialLocalizations.of(context).formatMediumDate(_date),
                     ),
-                    DropdownMenuItem(
-                      value: 'stock_out',
-                      child: Text('Stock out'),
-                    ),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (value) => setState(() => _type = value!),
-                ),
+                    trailing: const Icon(Icons.calendar_today_outlined),
+                    onTap: _saving
+                        ? null
+                        : () async {
+                            final date = await showDatePicker(
+                              context: context,
+                              initialDate: _date,
+                              firstDate: DateTime(2000),
+                              lastDate: DateTime(2100, 12, 31),
+                            );
+                            if (date != null && mounted) {
+                              setState(() => _date = date);
+                            }
+                          },
+                  ),
                 DropdownButtonFormField<int>(
                   initialValue: _warehouse,
                   decoration: const InputDecoration(labelText: 'Warehouse'),
@@ -385,6 +436,14 @@ class _InventoryStockMovementPageState
                     labelText: 'Reference (optional)',
                   ),
                 ),
+                if (widget.deliveryNote)
+                  TextFormField(
+                    controller: _notes,
+                    enabled: !_saving,
+                    decoration: const InputDecoration(
+                      labelText: 'Notes (optional)',
+                    ),
+                  ),
                 if (_error != null) Text(_error!),
                 const SizedBox(height: 16),
                 FilledButton(
@@ -394,6 +453,8 @@ class _InventoryStockMovementPageState
                         ? 'Saving…'
                         : widget.offline
                         ? 'Save for later'
+                        : widget.deliveryNote
+                        ? 'Post delivery note'
                         : 'Save movement',
                   ),
                 ),

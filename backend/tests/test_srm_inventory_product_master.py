@@ -209,6 +209,25 @@ def test_srm_product_master_and_opening_stock_are_database_backed(client, db):
         assert ops_after_second_confirm.status_code == 200, ops_after_second_confirm.text
         assert ops_after_second_confirm.json()["current_quantity"] == 10.0
 
+        delivery_headers = {**headers, "X-Offline-Operation": str(uuid4())}
+        delivery_payload = {
+            "product_id": ops_product.json()["id"],
+            "warehouse_id": warehouse.json()["id"],
+            "movement_type": "delivery_note",
+            "quantity": "2.5",
+            "movement_date": "2026-06-20",
+            "reference_number": "DEL-101",
+            "notes": "Dispatched to customer",
+        }
+        delivery = client.post(movement_path, headers=delivery_headers, json=delivery_payload)
+        assert delivery.status_code == 201, delivery.text
+        assert delivery.json()["movement"]["quantity_out"] == 2.5
+        assert delivery.json()["movement"]["reference_number"] == "DEL-101"
+        assert delivery.json()["product"]["current_quantity"] == 7.5
+        delivery_replay = client.post(movement_path, headers=delivery_headers, json=delivery_payload)
+        assert delivery_replay.status_code == 201, delivery_replay.text
+        assert delivery_replay.json() == delivery.json()
+
         price_list = client.post(
             "/api/v1/srm/pricing/price-lists",
             headers=headers,
