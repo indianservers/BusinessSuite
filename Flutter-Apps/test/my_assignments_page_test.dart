@@ -16,6 +16,24 @@ void main() {
       store: MemoryStore(),
       transport: Dio()
         ..httpClientAdapter = FakeAdapter((request) async {
+          if (request.path == '/project-management/work/submissions') {
+            expect(request.queryParameters, {'task_id': 7, 'page': 1});
+            return response({
+              'total': 1,
+              'items': [
+                {
+                  'id': 8,
+                  'version': 1,
+                  'status': 'Needs Revision',
+                  'raw_score': 6,
+                  'maximum_score': 10,
+                  'feedback':
+                      '<!--suite-richtext:v1--><p>Count aisle two &amp; attach totals.</p>',
+                  'files': [19],
+                },
+              ],
+            });
+          }
           if (request.method == 'GET') {
             expect(request.path, '/project-management/work/assignments');
             expect(request.queryParameters['page'], 1);
@@ -71,5 +89,12 @@ void main() {
       'confirmed': true,
     });
     expect(find.text('In Review'), findsOneWidget);
+    await tester.tap(find.text('Submission and Review History'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Version 1 · Needs Revision'));
+    await tester.pumpAndSettle();
+    expect(find.text('Score 6 / 10'), findsOneWidget);
+    expect(find.text('Count aisle two & attach totals.'), findsOneWidget);
+    expect(find.text('Save evidence #19'), findsOneWidget);
   });
 }

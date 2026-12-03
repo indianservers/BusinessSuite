@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
+import 'assignment_review_history_page.dart';
 
 class MyAssignmentsPage extends StatefulWidget {
   const MyAssignmentsPage({
@@ -91,6 +92,8 @@ class _MyAssignmentsPageState extends State<MyAssignmentsPage> {
           api: widget.api,
           task: task,
           canExecute: widget.canExecute && _live,
+          cacheScope: widget.cacheScope,
+          offline: !_live,
         ),
       ),
     );
@@ -168,11 +171,15 @@ class _AssignmentDetails extends StatefulWidget {
     required this.api,
     required this.task,
     required this.canExecute,
+    required this.cacheScope,
+    required this.offline,
   });
 
   final ApiClient api;
   final Json task;
   final bool canExecute;
+  final String? cacheScope;
+  final bool offline;
 
   @override
   State<_AssignmentDetails> createState() => _AssignmentDetailsState();
@@ -442,6 +449,22 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
             ] else if ((_notes.text).isNotEmpty)
               SelectableText(_notes.text),
             if (_message != null) Text(_message!),
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => AssignmentReviewHistoryPage(
+                          api: widget.api,
+                          taskId: widget.task['id'] as int,
+                          title: '${widget.task['title']}',
+                          cacheScope: widget.cacheScope,
+                          offline: widget.offline,
+                        ),
+                      ),
+                    ),
+              child: const Text('Submission and Review History'),
+            ),
           ],
         ),
       ),
