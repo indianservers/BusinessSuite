@@ -2658,6 +2658,7 @@ void main() {
     await tester.pumpAndSettle();
     await waitFor(find.text('Android offline order'));
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 
   testWidgets(
