@@ -10,6 +10,8 @@ class EmployeeCategoryServices extends StatefulWidget {
     required this.target,
     required this.category,
     required this.links,
+    required this.scopeHeaders,
+    required this.branchName,
     required this.editable,
   });
 
@@ -17,6 +19,8 @@ class EmployeeCategoryServices extends StatefulWidget {
   final Json target;
   final Json category;
   final Map<int, Json> links;
+  final Map<String, String> scopeHeaders;
+  final String branchName;
   final bool editable;
 
   @override
@@ -47,6 +51,7 @@ class _EmployeeCategoryServicesState extends State<EmployeeCategoryServices> {
               'GET',
               '/access/services/employee-category-services',
               query: {'search': _query, 'page': _page},
+              scopeHeaders: widget.scopeHeaders,
             )
             as Json;
     if (_revision != widget.api.sessionRevision) {
@@ -109,6 +114,10 @@ class _EmployeeCategoryServicesState extends State<EmployeeCategoryServices> {
     appBar: AppBar(title: Text('Services for ${widget.target['name']}')),
     body: Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(widget.branchName),
+        ),
         Padding(
           padding: const EdgeInsets.all(16),
           child: TextField(

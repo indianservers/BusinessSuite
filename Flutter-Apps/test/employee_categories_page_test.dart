@@ -19,7 +19,26 @@ void main() {
       transport: Dio()
         ..httpClientAdapter = FakeAdapter((request) async {
           requests.add(request);
+          if (request.path == '/branches/context') {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'branches': [
+                  {
+                    'id': 4,
+                    'name': 'Main branch',
+                    'is_active': true,
+                    'can_write': true,
+                  },
+                ],
+              }),
+              200,
+              headers: {
+                Headers.contentTypeHeader: [Headers.jsonContentType],
+              },
+            );
+          }
           if (request.path == '/access/services/employee-category-services') {
+            expect(request.headers['X-Suite-Branch'], '4');
             expect(request.queryParameters['page'], 1);
             return ResponseBody.fromString(
               jsonEncode({
@@ -78,13 +97,21 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Services for Warehouse'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Main branch'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Inventory consultation'));
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save HRMS categories'));
     await tester.pumpAndSettle();
 
-    expect(requests.map((request) => request.method), ['GET', 'GET', 'PUT']);
+    expect(requests.map((request) => request.method), [
+      'GET',
+      'GET',
+      'GET',
+      'PUT',
+    ]);
+    expect(requests.last.headers['X-Suite-Branch'], '4');
     final payload = requests.last.data as Map;
     expect(payload['version'], 3);
     final category = (payload['categories'] as List).single as Map;

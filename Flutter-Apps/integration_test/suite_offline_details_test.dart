@@ -26,6 +26,7 @@ import 'package:business_suite_mobile/features/gst_collections_page.dart';
 import 'package:business_suite_mobile/features/inventory_drafts_page.dart';
 import 'package:business_suite_mobile/features/inventory_stock_movement_page.dart';
 import 'package:business_suite_mobile/features/my_attendance_page.dart';
+import 'package:business_suite_mobile/features/employee_categories_page.dart';
 import 'package:business_suite_mobile/features/my_leave_page.dart';
 import 'package:business_suite_mobile/features/notes_page.dart';
 import 'package:business_suite_mobile/features/payment_requests_page.dart';
@@ -3457,6 +3458,115 @@ void main() {
     await waitFor(find.text('QA Annual leave'));
     expect(find.text('8 days available'), findsOneWidget);
   });
+
+  testWidgets(
+    'Android saves HRMS service eligibility and reopens categories offline',
+    (tester) async {
+      final scope = 'hrms-categories-${DateTime.now().microsecondsSinceEpoch}';
+      const path = '/access/services/employee-categories';
+      var requests = 0;
+      var saved = false;
+      final api = ApiClient(
+        baseUrl: 'https://example.test/api/v1',
+        store: MemoryStore(),
+        transport: Dio()
+          ..httpClientAdapter = FakeAdapter((request) async {
+            requests++;
+            if (request.path == '/branches/context') {
+              return response({
+                'branches': [
+                  {
+                    'id': 4,
+                    'name': 'Main branch',
+                    'is_active': true,
+                    'can_write': true,
+                  },
+                ],
+              });
+            }
+            if (request.path == '/access/services/employee-category-services') {
+              expectSync(request.headers['X-Suite-Branch'], '4');
+              return response({
+                'pages': 1,
+                'items': [
+                  {
+                    'id': 16,
+                    'name': 'Stock audit',
+                    'code': 'AUDIT',
+                    'category_ids': [],
+                    'revision': 9,
+                  },
+                ],
+              });
+            }
+            expectSync(request.path, path);
+            if (request.method == 'PUT') {
+              expectSync(request.headers['X-Suite-Branch'], '4');
+              expectSync(request.data['version'], 4);
+              expectSync(request.data['service_links'], [
+                {
+                  'service_id': 16,
+                  'category_ids': ['warehouse'],
+                  'expected_revision': 9,
+                },
+              ]);
+              saved = true;
+            }
+            return response({
+              'version': saved ? 5 : 4,
+              'can_manage': true,
+              'categories': [
+                {
+                  'id': 'warehouse',
+                  'name': 'Warehouse',
+                  'active': true,
+                  'children': [],
+                },
+              ],
+            });
+          }),
+      );
+      Future<void> open({required bool offline}) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: EmployeeCategoriesPage(
+              api: api,
+              cacheScope: scope,
+              offline: offline,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open(offline: false);
+      await tester.tap(find.text('Warehouse'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Services for this category'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Main branch'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Stock audit'));
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save HRMS categories'));
+      await tester.pumpAndSettle();
+      expect(find.text('Employee categories saved.'), findsOneWidget);
+      expect(saved, isTrue);
+      expect((await SuiteReadCache.read('$scope:$path'))?.single['version'], 5);
+      expect(requests, 4);
+
+      await open(offline: true);
+      expect(find.text('Warehouse'), findsOneWidget);
+      expect(find.text('Saved employee categories · offline'), findsOneWidget);
+      expect(find.text('Add category'), findsNothing);
+      expect(requests, 4);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await SuiteReadCache.clear('$scope:$path');
+    },
+  );
 
   testWidgets(
     'Android queues and retries an offline product in its selected branch',

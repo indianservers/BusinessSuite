@@ -27,6 +27,7 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
   Json? _snapshot;
   List<Json>? _draft;
   Map<int, Json> _serviceLinks = {};
+  Json? _serviceBranch;
   bool _cached = false;
   bool _busy = true;
   String? _message;
@@ -133,6 +134,9 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
                       },
                   ],
                 },
+                scopeHeaders: _serviceLinks.isEmpty
+                    ? const {}
+                    : _serviceHeaders,
               )
               as Json;
       if (!_current(revision)) return;
@@ -244,8 +248,62 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
   String _label(Json node) =>
       '${node['name']}${node['active'] == false ? ' (archived)' : ''}';
 
+  Map<String, String> get _serviceHeaders => {
+    'X-Suite-Branch': '${_serviceBranch!['id']}',
+  };
+
+  Future<Json?> _chooseServiceBranch() {
+    final branches = widget.api
+        .request('GET', '/branches/context')
+        .then((value) => ((value as Json)['branches'] as List).cast<Json>());
+    return showDialog<Json>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Choose service branch'),
+        children: [
+          FutureBuilder<List<Json>>(
+            future: branches,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return ListTile(title: Text('${snapshot.error}'));
+              }
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final active = snapshot.data!.where(
+                (row) => row['id'] is int && row['is_active'] == true,
+              );
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (active.isEmpty)
+                    const ListTile(title: Text('No active branches found.')),
+                  for (final branch in active)
+                    ListTile(
+                      title: Text('${branch['name']}'),
+                      subtitle: branch['can_write'] == true
+                          ? null
+                          : const Text('View only'),
+                      onTap: () => Navigator.pop(context, branch),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _assignServices(Json category, Json target) async {
     final revision = widget.api.sessionRevision;
+    final branch = _serviceLinks.isEmpty
+        ? await _chooseServiceBranch()
+        : _serviceBranch;
+    if (!mounted || branch == null || revision != widget.api.sessionRevision) {
+      return;
+    }
+    _serviceBranch = branch;
     final links = await Navigator.of(context).push<Map<int, Json>>(
       MaterialPageRoute(
         builder: (_) => EmployeeCategoryServices(
@@ -253,7 +311,9 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
           category: category,
           target: target,
           links: _serviceLinks,
-          editable: _editable,
+          scopeHeaders: _serviceHeaders,
+          branchName: '${branch['name']}',
+          editable: _editable && branch['can_write'] == true,
         ),
       ),
     );
