@@ -1732,6 +1732,8 @@ void main() {
   testWidgets('Android reopens stock activity reports offline', (tester) async {
     var connected = true;
     var priceListSaved = false;
+    var bomRefreshFailed = false;
+    var productionRefreshFailed = false;
     final priceWrites = <RequestOptions>[];
     final productionWrites = <RequestOptions>[];
     final productionPosts = <RequestOptions>[];
@@ -1752,7 +1754,11 @@ void main() {
               'bom_name': 'Queued carton kit',
             }, 201);
           }
-          return response({'id': 54, 'bom_number': 'BOM-54'}, 201);
+          return response({
+            'id': 54,
+            'bom_number': 'BOM-54',
+            'bom_name': 'Carton kit',
+          }, 201);
         }
         if (request.method == 'POST' &&
             request.path == '/srm/inventory/manufacturing/orders') {
@@ -1766,7 +1772,12 @@ void main() {
               'planned_quantity': 5,
             }, 201);
           }
-          return response({'id': 53, 'production_number': 'MFG-53'}, 201);
+          return response({
+            'id': 53,
+            'production_number': 'MFG-53',
+            'status': 'planned',
+            'planned_quantity': 4,
+          }, 201);
         }
         if (request.method == 'POST' &&
             request.path == '/srm/inventory/manufacturing/orders/53/post') {
@@ -1782,6 +1793,20 @@ void main() {
             },
             'movements': [{'product_id': 11}],
           });
+        }
+        if (request.method == 'GET' &&
+            request.path == '/srm/inventory/manufacturing/bom' &&
+            bomWrites.length == 2 &&
+            !bomRefreshFailed) {
+          bomRefreshFailed = true;
+          return response({'detail': 'Refresh unavailable after BOM save'}, 503);
+        }
+        if (request.method == 'GET' &&
+            request.path == '/srm/inventory/manufacturing/orders' &&
+            productionWrites.length == 2 &&
+            !productionRefreshFailed) {
+          productionRefreshFailed = true;
+          return response({'detail': 'Refresh unavailable after order save'}, 503);
         }
         if (request.method == 'GET' &&
             request.path == '/srm/inventory/manufacturing/orders' &&
@@ -2049,6 +2074,8 @@ void main() {
           expect(bomWrites.last.data['finished_product_id'], 4);
           expect(bomWrites.last.data['components'].single['component_product_id'], 11);
           expect(find.text('Carton kit'), findsOneWidget);
+          expect(bomRefreshFailed, isTrue);
+          await tap(find.byTooltip('Refresh'));
           await tap(find.byTooltip('Plan production for Carton assembly'));
           await tester.enterText(
             find.widgetWithText(TextFormField, 'Planned quantity'),
@@ -2059,6 +2086,8 @@ void main() {
           await tap(find.text('Create order'));
           await tap(find.text('Retry create'));
           expect(find.text('MFG-53'), findsOneWidget);
+          expect(productionRefreshFailed, isTrue);
+          await tap(find.byTooltip('Refresh'));
           expect(productionWrites, hasLength(2));
           expect(productionWrites.last.headers['X-Offline-Operation'], isNotEmpty);
           expect(productionWrites.last.headers['X-Offline-Operation'],

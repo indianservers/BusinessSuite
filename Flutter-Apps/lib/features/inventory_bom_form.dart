@@ -114,18 +114,23 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
           scopeHeaders: widget.headers,
         );
         if (mounted && widget.api.sessionRevision == _revision) {
-          Navigator.pop(context, 'queued');
+          Navigator.pop(context, {'queued': true});
         }
         return;
       }
-      await widget.api.request(
-        'POST',
-        InventoryBomForm.endpoint,
-        scopeHeaders: {...widget.headers, 'X-Offline-Operation': operation},
-        data: payload,
-      );
+      final saved =
+          await widget.api.request(
+                'POST',
+                InventoryBomForm.endpoint,
+                scopeHeaders: {
+                  ...widget.headers,
+                  'X-Offline-Operation': operation,
+                },
+                data: payload,
+              )
+              as Json;
       if (mounted && widget.api.sessionRevision == _revision) {
-        Navigator.pop(context, 'saved');
+        Navigator.pop(context, saved);
       }
     } on ApiFailure catch (error) {
       if (mounted && widget.api.sessionRevision == _revision) {

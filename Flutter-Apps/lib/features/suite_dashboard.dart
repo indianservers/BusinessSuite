@@ -1922,15 +1922,29 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
       );
       return;
     }
-    if (widget.cachePrefix case final scope?) {
-      try {
-        await SuiteReadCache.invalidate('$scope:$_productionPath');
-      } catch (_) {
-        // A cache failure cannot undo the server save.
-      }
-    }
+    await _cacheManufacturingRecord(_productionPath, created);
     if (mounted && api.sessionRevision == revision) {
       _openManufacturing(_productionPath);
+    }
+  }
+
+  Future<void> _cacheManufacturingRecord(String path, Json record) async {
+    final id = record['id'];
+    if (id is! int) return;
+    final row = path == _bomsPath
+        ? InventoryManufacturingSnapshot.bom(record)
+        : InventoryManufacturingSnapshot.production(record);
+    if (widget.path == path) {
+      _cached = [row, ...?_cached?.where((item) => item['id'] != id)];
+    }
+    if (widget.cachePrefix case final scope?) {
+      final key = '$scope:$path';
+      try {
+        await SuiteReadCache.write(key, [row], retainRecent: 100);
+        await SuiteReadCache.invalidate(key);
+      } catch (_) {
+        // The server has already confirmed the save.
+      }
     }
   }
 
@@ -1949,19 +1963,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     if (!mounted || result == null || api.sessionRevision != revision) return;
     if (result['production_order'] case final Json confirmed
         when confirmed['id'] == order['id']) {
-      final updated = {...order, ...confirmed};
-      final row = InventoryManufacturingSnapshot.production(updated);
-      _cached = [
-        row,
-        ...?_cached?.where((item) => item['id'] != confirmed['id']),
-      ];
-      if (_cacheKey case final key?) {
-        try {
-          await SuiteReadCache.write(key, [row], retainRecent: 100);
-        } catch (_) {
-          // The server already committed the stock movements.
-        }
-      }
+      await _cacheManufacturingRecord(_productionPath, {...order, ...confirmed});
     }
     if (!mounted || api.sessionRevision != revision) return;
     await _refreshStockLists({
@@ -3697,7 +3699,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             onPressed: () async {
               final api = widget.controller.api;
               final revision = api.sessionRevision;
-              final saved = await Navigator.of(context).push<String>(
+              final saved = await Navigator.of(context).push<Json>(
                 MaterialPageRoute(
                   builder: (_) => InventoryBomForm(
                     api: api,
@@ -3707,13 +3709,16 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   ),
                 ),
               );
-              if (!mounted || api.sessionRevision != revision) return;
-              if (saved == 'queued') {
+              if (!mounted || saved == null || api.sessionRevision != revision) {
+                return;
+              }
+              if (saved['queued'] == true) {
                 ScaffoldMessenger.of(this.context).showSnackBar(
                   const SnackBar(content: Text('BOM saved for sync.')),
                 );
-              } else if (saved == 'saved') {
-                _refresh();
+              } else {
+                await _cacheManufacturingRecord(_bomsPath, saved);
+                if (mounted && api.sessionRevision == revision) _refresh();
               }
             },
           ),
