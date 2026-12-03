@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
 import '../core/suite_read_cache.dart';
+import 'people_membership_page.dart';
 
 class PeopleDirectoryPage extends StatefulWidget {
   const PeopleDirectoryPage({
@@ -24,6 +28,7 @@ class PeopleDirectoryPage extends StatefulWidget {
 class _PeopleDirectoryPageState extends State<PeopleDirectoryPage> {
   static const _path = '/users/directory';
   static const _pageSize = 200;
+  static const _storage = FlutterSecureStorage();
   final _search = TextEditingController();
   late final _session = widget.api.sessionRevision;
   final _categories = <String>{};
@@ -34,6 +39,12 @@ class _PeopleDirectoryPageState extends State<PeopleDirectoryPage> {
   bool _loading = false;
   bool _saved = false;
   String? _error;
+  List<Json> _views = [];
+  bool _savingViews = false;
+
+  String? get _viewsKey => widget.cacheScope == null
+      ? null
+      : 'people_directory_views_${Uri.encodeComponent(widget.cacheScope!)}';
 
   List<Json> _rows(String key) =>
       (_directory?[key] as List? ?? []).cast<Json>();
@@ -48,7 +59,151 @@ class _PeopleDirectoryPageState extends State<PeopleDirectoryPage> {
   void initState() {
     super.initState();
     _load(offline: widget.offline);
+    _loadViews();
   }
+
+  Future<void> _loadViews() async {
+    final key = _viewsKey;
+    if (key == null) return;
+    _savingViews = true;
+    try {
+      final raw = await _storage.read(key: key);
+      if (raw != null && mounted && _session == widget.api.sessionRevision) {
+        _views = (jsonDecode(raw) as List).whereType<Json>().toList();
+      }
+    } catch (_) {
+      // A local storage read failure does not affect directory results.
+    } finally {
+      if (mounted) setState(() => _savingViews = false);
+    }
+  }
+
+  Future<void> _writeViews(List<Json> views) async {
+    final key = _viewsKey;
+    if (key == null || _savingViews || _session != widget.api.sessionRevision) {
+      return;
+    }
+    setState(() => _savingViews = true);
+    try {
+      await _storage.write(key: key, value: jsonEncode(views));
+      if (mounted && _session == widget.api.sessionRevision) {
+        setState(() => _views = views);
+      }
+    } catch (_) {
+      if (mounted && _session == widget.api.sessionRevision) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not update saved directory views.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingViews = false);
+    }
+  }
+
+  Future<void> _saveView() async {
+    var name = '';
+    final savedName = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Save directory view'),
+        content: TextField(
+          autofocus: true,
+          maxLength: 60,
+          onChanged: (value) => name = value.trim(),
+          decoration: const InputDecoration(labelText: 'View name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (name.isNotEmpty) Navigator.pop(context, name);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (savedName == null ||
+        !mounted ||
+        _session != widget.api.sessionRevision) {
+      return;
+    }
+    final next = [
+      ..._views.where((view) => view['name'] != savedName),
+      {
+        'name': savedName,
+        'query': _search.text,
+        'workspace': _workspace,
+        'team': _team,
+        'role': _role,
+        'categories': _categories.toList(),
+      },
+    ];
+    await _writeViews(
+      next.skip(next.length > 20 ? next.length - 20 : 0).toList(),
+    );
+  }
+
+  void _restoreView(Json view) => setState(() {
+    _search.text = view['query'] as String? ?? '';
+    _workspace = _workspaces.any((row) => row['id'] == view['workspace'])
+        ? view['workspace'] as int?
+        : null;
+    _team =
+        _teams.any(
+          (row) =>
+              row['id'] == view['team'] &&
+              (_workspace == null || row['workspace_id'] == _workspace),
+        )
+        ? view['team'] as int?
+        : null;
+    _role = _people.any((row) => row['role'] == view['role'])
+        ? view['role'] as String?
+        : null;
+    final available = _people
+        .expand(
+          (row) => (row['work_categories'] as List? ?? []).whereType<String>(),
+        )
+        .toSet();
+    _categories
+      ..clear()
+      ..addAll(
+        (view['categories'] as List? ?? []).whereType<String>().where(
+          available.contains,
+        ),
+      );
+  });
+
+  Widget _savedViews() => ExpansionTile(
+    title: const Text('Saved directory views'),
+    children: [
+      for (final view in _views)
+        ListTile(
+          title: Text('${view['name']}'),
+          onTap: _savingViews ? null : () => _restoreView(view),
+          trailing: IconButton(
+            tooltip: 'Remove ${view['name']}',
+            onPressed: _savingViews
+                ? null
+                : () => _writeViews(
+                    _views
+                        .where((item) => item['name'] != view['name'])
+                        .toList(),
+                  ),
+            icon: const Icon(LucideIcons.trash2),
+          ),
+        ),
+      TextButton(
+        onPressed: _savingViews ? null : _saveView,
+        child: const Text('Save current filters'),
+      ),
+    ],
+  );
 
   @override
   void dispose() {
@@ -198,7 +353,20 @@ class _PeopleDirectoryPageState extends State<PeopleDirectoryPage> {
             ));
   }
 
-  Future<void> _open(Json person) => showModalBottomSheet<void>(
+  Future<void> _open(Json person) async {
+    final manage = await _preview(person);
+    if (!mounted || manage != true || _session != widget.api.sessionRevision) {
+      return;
+    }
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PeopleMembershipPage(api: widget.api, person: person),
+      ),
+    );
+    if (changed == true && mounted) await _load();
+  }
+
+  Future<bool?> _preview(Json person) => showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -244,6 +412,11 @@ class _PeopleDirectoryPageState extends State<PeopleDirectoryPage> {
                 title: Text('${team['name']}'),
               ),
             if (_memberTeams(person).isEmpty) const Text('No team membership'),
+            if (!_saved && person['is_active'] == true)
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Add to workspace / project'),
+              ),
           ],
         ),
       ),
@@ -404,6 +577,7 @@ class _PeopleDirectoryPageState extends State<PeopleDirectoryPage> {
                       ),
                     ),
                     _filters(),
+                    if (_viewsKey != null) _savedViews(),
                     Text('${people.length} of ${_directory!['total']} users'),
                     if (people.isEmpty)
                       const Text('No users match these filters.'),
