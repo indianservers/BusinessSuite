@@ -2802,7 +2802,24 @@ def list_pos_return_sales(search: str = Query("", max_length=220), page: int = Q
 
 
 @router.post("/pos/returns", status_code=201)
-def create_pos_return(data: SRMPOSReturnCreate, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission("srm_manage", "srm_admin"))):
+def create_pos_return(
+    data: SRMPOSReturnCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RequirePermission("srm_manage", "srm_admin")),
+    offline_operation: UUID | None = Header(None, alias="X-Offline-Operation"),
+):
+    if isinstance(offline_operation, UUID):
+        from app.shared.offline_operations import perform_offline_operation
+        return perform_offline_operation(
+            db, current_user, offline_operation, ("pos_return", _org(current_user)),
+            data.model_dump(mode="json"),
+            lambda: _create_pos_return(data, db, current_user, commit=False),
+            lambda result: get_pos_return(result["id"], db, current_user),
+        )
+    return _create_pos_return(data, db, current_user)
+
+
+def _create_pos_return(data: SRMPOSReturnCreate, db: Session, current_user: User, *, commit=True):
     org_id = _org(current_user)
     from app.apps.srm.services.commercial import lock_tenant
     from decimal import ROUND_HALF_UP
@@ -2909,8 +2926,9 @@ def create_pos_return(data: SRMPOSReturnCreate, db: Session = Depends(get_db), c
     _audit(db, current_user, "pos_return", return_doc.id, "created", None, _return_payload(return_doc))
     for movement in movements:
         _audit(db, current_user, "inventory_movement", movement.id, "POS_RETURN", None, _serialize(movement))
-    db.commit()
-    db.refresh(return_doc)
+    if commit:
+        db.commit()
+        db.refresh(return_doc)
     return _return_payload(return_doc)
 
 

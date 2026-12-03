@@ -54,6 +54,7 @@ import 'gst_collections_page.dart';
 import 'appointment_booking_page.dart';
 import 'employee_categories_page.dart';
 import 'people_directory_page.dart';
+import 'pos_returns_page.dart';
 import 'my_attendance_page.dart';
 import 'my_assignments_page.dart';
 import '../core/assignment_progress_queue.dart';
@@ -3146,6 +3147,20 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           PopupMenuButton<String>(
             tooltip: 'Sales order actions',
             onSelected: (action) async {
+              if (action == 'returns') {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PosReturnsPage(
+                      api: widget.controller.api,
+                      canCreate: widget.canCreateOrder,
+                      scope: widget.cachePrefix,
+                      headers: widget.scopeHeaders,
+                      offline: _offlineOnly || _usedSavedFallback,
+                    ),
+                  ),
+                );
+                return;
+              }
               if (action == 'payments') {
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -3190,6 +3205,11 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               }
             },
             itemBuilder: (_) => [
+              if (widget.showInventory)
+                const PopupMenuItem(
+                  value: 'returns',
+                  child: Text('POS returns'),
+                ),
               if (widget.canCreateOrder)
                 const PopupMenuItem(
                   value: 'new',

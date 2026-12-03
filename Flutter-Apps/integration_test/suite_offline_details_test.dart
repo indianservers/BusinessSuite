@@ -33,6 +33,7 @@ import 'package:business_suite_mobile/features/my_payslips_page.dart';
 import 'package:business_suite_mobile/features/notes_page.dart';
 import 'package:business_suite_mobile/features/payment_requests_page.dart';
 import 'package:business_suite_mobile/features/people_directory_page.dart';
+import 'package:business_suite_mobile/features/pos_returns_page.dart';
 import 'package:business_suite_mobile/features/sales_order_page.dart';
 import 'package:business_suite_mobile/features/sales_order_drafts_page.dart';
 import 'package:business_suite_mobile/features/suite_dashboard.dart';
@@ -3462,6 +3463,59 @@ void main() {
     await waitFor(find.text('QA Annual leave'));
     expect(find.text('8 days available'), findsOneWidget);
   });
+
+  testWidgets(
+    'Android reopens saved POS return details offline',
+    (tester) async {
+      final scope = 'pos-returns-${DateTime.now().microsecondsSinceEpoch}';
+      const path = '/srm/pos/returns';
+      var requests = 0;
+      final api = ApiClient(
+        baseUrl: 'https://example.test/api/v1',
+        store: MemoryStore(),
+        transport: Dio()
+          ..httpClientAdapter = FakeAdapter((request) async {
+            requests++;
+            expectSync(request.path, path);
+            return response({
+              'items': [
+                {
+                  'id': 18,
+                  'return_number': 'RET-18',
+                  'refund_amount': 25,
+                  'status': 'completed',
+                  'lines': [
+                    {'description': 'Paper', 'quantity': 1, 'condition': 'sellable'},
+                  ],
+                },
+              ],
+            });
+          }),
+      );
+      Future<void> open({required bool offline}) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PosReturnsPage(api: api, canCreate: true, scope: scope, offline: offline),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open(offline: false);
+      await flushCrmDetailWrite('$scope:$path:');
+      await open(offline: true);
+      expect(find.text('Saved POS returns · offline'), findsOneWidget);
+      expect(find.text('Create return'), findsNothing);
+      await tester.tap(find.text('RET-18'));
+      await tester.pumpAndSettle();
+      expect(find.text('Paper'), findsOneWidget);
+      expect(requests, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await SuiteReadCache.clear('$scope:$path:');
+    },
+  );
 
   testWidgets(
     'Android searches saved people and clears them when directory access ends',

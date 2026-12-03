@@ -195,3 +195,28 @@ def test_tc093_fractional_quantity_stock_and_money_remain_consistent(client, db,
     assert Decimal(str(response.json()['total_amount'])) == Decimal('59')
     db.expire_all()
     assert db.get(SRMProduct,catalog[2][0]).current_quantity == Decimal('4.50')
+
+
+def test_interrupted_pos_return_replays_without_restocking_twice(client, db, catalog):
+    from app.apps.srm.models import SRMPOSReturn
+
+    sold = sell(client, catalog)
+    assert sold.status_code == 201, sold.text
+    sale = sold.json()
+    headers = {**catalog[0], 'X-Offline-Operation': str(uuid4())}
+    path = '/api/v1/srm/pos/returns'
+    payload = {
+        'sales_order_id': sale['id'],
+        'lines': [{'sales_order_line_id': sale['lines'][0]['id'], 'quantity': '1'}],
+    }
+    before = db.query(SRMInventoryMovement).count()
+    created = client.post(path, headers=headers, json=payload)
+    assert created.status_code == 201, created.text
+    replay = client.post(path, headers=headers, json=payload)
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == created.json()
+    assert db.query(SRMPOSReturn).count() == 1
+    assert db.query(SRMInventoryMovement).count() == before + 1
+    changed = client.post(path, headers=headers, json={**payload, 'reason': 'different return'})
+    assert changed.status_code == 409
+    assert db.query(SRMPOSReturn).count() == 1

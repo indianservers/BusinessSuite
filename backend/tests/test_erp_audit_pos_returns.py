@@ -2,7 +2,7 @@ from datetime import datetime
 
 import pytest
 
-from app.apps.srm.models import SRMInventoryMovement, SRMInventoryBalance, SRMPOSReturn
+from app.apps.srm.models import SRMInventoryMovement, SRMInventoryBalance, SRMPOSReturn, SRMProduct, SRMSalesOrder
 from tests.test_erp_audit_procurement import procurement
 from tests.srm_test_utils import seed_invoice_parties
 
@@ -11,6 +11,8 @@ from tests.srm_test_utils import seed_invoice_parties
 def pos_sale(client, db, procurement):
     headers, product, _ = procurement
     seed_invoice_parties(db)
+    db.get(SRMProduct, product["product_id"]).sales_rate = 10
+    db.commit()
     opening = client.post("/api/v1/srm/inventory/opening-stock", headers=headers, json={"product_id": product["product_id"], "warehouse_id": product["warehouse_id"], "quantity": 20, "rate": 5})
     assert opening.status_code == 201
     sale = client.post("/api/v1/srm/sales-orders", headers=headers, json={"title": "Audit POS sale", "customer_id": 101, "metadata_json": {"source": "pos"}, "lines": [{"product_id": product["product_id"], "description": "Paper", "service_type": "product", "quantity": 2, "unit_price": 10}]})
@@ -63,9 +65,15 @@ def test_unambiguous_product_only_return_still_uses_original_value(client, db, p
 
 def test_repeated_product_requires_explicit_line_and_keeps_correct_price(client, db, pos_sale):
     headers, product, _ = pos_sale
-    sale = client.post("/api/v1/srm/sales-orders", headers=headers, json={"title": "Two-price POS sale", "customer_id": 101, "metadata_json": {"source": "pos"}, "lines": [{"product_id": product["product_id"], "description": "Paper", "service_type": "product", "quantity": 1, "unit_price": price} for price in [10, 20]]})
+    sale = client.post("/api/v1/srm/sales-orders", headers=headers, json={"title": "Two-price POS sale", "customer_id": 101, "metadata_json": {"source": "pos"}, "lines": [{"product_id": product["product_id"], "description": "Paper", "service_type": "product", "quantity": 1, "unit_price": 10} for _ in range(2)]})
     assert sale.status_code == 201, sale.text
     sale = sale.json()
+    # Historic receipts can contain different prices for the same product.
+    stored = db.get(SRMSalesOrder, sale["id"])
+    line = next(line for line in stored.lines if line.id == sale["lines"][1]["id"])
+    line.unit_price = 20
+    line.line_total = 20
+    db.commit()
     movements = db.query(SRMInventoryMovement).count()
     payload = {"sales_order_id": sale["id"], "lines": [{"product_id": product["product_id"], "quantity": 1}]}
     response = client.post("/api/v1/srm/pos/returns", headers=headers, json=payload)
@@ -81,7 +89,6 @@ def test_repeated_product_requires_explicit_line_and_keeps_correct_price(client,
 
 def test_return_sales_lookup_pages_literal_search_and_returnable_quantity(client, db, pos_sale):
     headers, product, sale = pos_sale
-    from app.apps.srm.models import SRMSalesOrder
     from test_identity_utils import own_workflow_records
     seed = db.get(SRMSalesOrder, sale["id"])
     seed.order_number = "OLD_%\\SALE"
