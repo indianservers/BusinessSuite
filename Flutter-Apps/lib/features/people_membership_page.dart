@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
+import 'people_membership_removal_page.dart';
 
 class PeopleMembershipPage extends StatefulWidget {
   const PeopleMembershipPage({
@@ -98,6 +99,47 @@ class _PeopleMembershipPageState extends State<PeopleMembershipPage> {
     );
   }
 
+  Widget _membership(
+    Json row, {
+    required bool isWorkspace,
+    required bool canManage,
+  }) {
+    final removable =
+        canManage &&
+        row['can_remove'] == true &&
+        (isWorkspace ? row['workspace_id'] : row['project_id']) is int;
+    return ListTile(
+      title: Text('${row['name']}'),
+      subtitle: Text(
+        '${row['role'] ?? 'Member'}${!removable && row['unavailable_reason'] != null ? ' · ${row['unavailable_reason']}' : ''}',
+      ),
+      trailing: removable
+          ? TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => _openRemoval(row, isWorkspace: isWorkspace),
+              child: const Text('Remove'),
+            )
+          : null,
+    );
+  }
+
+  Future<void> _openRemoval(Json row, {required bool isWorkspace}) async {
+    final removed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PeopleMembershipRemovalPage(
+          api: widget.api,
+          person: widget.person,
+          membership: row,
+          isWorkspace: isWorkspace,
+        ),
+      ),
+    );
+    if (removed == true && mounted && _revision == widget.api.sessionRevision) {
+      Navigator.of(context).pop(true);
+    }
+  }
+
   @override
   void dispose() {
     _reason.dispose();
@@ -133,14 +175,14 @@ class _PeopleMembershipPageState extends State<PeopleMembershipPage> {
           final allowed =
               permissions?['memberships'] == true &&
               data.person['status'] == 'active';
-          final workspaceMemberships = _rows(
-            data.person,
-            'workspaces',
-          ).map((row) => row['workspace_id']).toSet();
-          final projectMemberships = _rows(
-            data.person,
-            'projects',
-          ).map((row) => row['project_id']).toSet();
+          final memberWorkspaces = _rows(data.person, 'workspaces');
+          final memberProjects = _rows(data.person, 'projects');
+          final workspaceMemberships = memberWorkspaces
+              .map((row) => row['workspace_id'])
+              .toSet();
+          final projectMemberships = memberProjects
+              .map((row) => row['project_id'])
+              .toSet();
           final workspaces = _rows(
             data.options,
             'workspaces',
@@ -159,6 +201,25 @@ class _PeopleMembershipPageState extends State<PeopleMembershipPage> {
               ),
               if (_busy) const LinearProgressIndicator(),
               if (_error != null) Text(_error!),
+              if (saved == null &&
+                  (memberWorkspaces.isNotEmpty || memberProjects.isNotEmpty))
+                ExpansionTile(
+                  title: const Text('Current memberships'),
+                  children: [
+                    for (final row in memberWorkspaces)
+                      _membership(
+                        row,
+                        isWorkspace: true,
+                        canManage: permissions?['memberships'] == true,
+                      ),
+                    for (final row in memberProjects)
+                      _membership(
+                        row,
+                        isWorkspace: false,
+                        canManage: permissions?['memberships'] == true,
+                      ),
+                  ],
+                ),
               if (saved != null) ...[
                 const Text('Memberships saved'),
                 for (final warning in saved['warnings'] as List? ?? [])
