@@ -34,6 +34,7 @@ import 'package:business_suite_mobile/features/notes_page.dart';
 import 'package:business_suite_mobile/features/payment_requests_page.dart';
 import 'package:business_suite_mobile/features/people_directory_page.dart';
 import 'package:business_suite_mobile/features/pos_returns_page.dart';
+import 'package:business_suite_mobile/features/pos_sessions_page.dart';
 import 'package:business_suite_mobile/features/sales_order_page.dart';
 import 'package:business_suite_mobile/features/sales_order_drafts_page.dart';
 import 'package:business_suite_mobile/features/suite_dashboard.dart';
@@ -3463,6 +3464,68 @@ void main() {
     await waitFor(find.text('QA Annual leave'));
     expect(find.text('8 days available'), findsOneWidget);
   });
+
+  testWidgets(
+    'Android reopens cashier closing evidence offline',
+    (tester) async {
+      final scope = 'cashier-sessions-${DateTime.now().microsecondsSinceEpoch}';
+      var requests = 0;
+      final api = ApiClient(
+        baseUrl: 'https://example.test/api/v1',
+        store: MemoryStore(),
+        transport: Dio()
+          ..httpClientAdapter = FakeAdapter((request) async {
+            requests++;
+            expectSync(request.headers['X-Suite-Branch'], '4');
+            if (request.path == '/srm/pos/sessions/active') {
+              return response({'session': null});
+            }
+            expectSync(request.path, '/srm/pos/sessions');
+            return response([
+              {
+                'session': {
+                  'id': 17,
+                  'session_number': 'POS-17',
+                  'register_name': 'Warehouse register',
+                  'status': 'closed',
+                  'opening_cash': 100,
+                },
+                'cash_currency': 'INR',
+                'closing': {'expected_cash': 110, 'counted_cash': 108, 'variance': -2},
+              },
+            ]);
+          }),
+      );
+      Future<void> open({required bool offline}) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PosSessionsPage(
+              api: api,
+              canManage: true,
+              cacheScope: scope,
+              headers: const {'X-Suite-Branch': '4'},
+              offline: offline,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open(offline: false);
+      expect(find.text('POS-17'), findsOneWidget);
+      await open(offline: true);
+      expect(find.text('Saved register sessions · offline'), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Open Session')).onPressed, isNull);
+      await tester.tap(find.text('POS-17'));
+      await tester.pumpAndSettle();
+      expect(find.text('INR -2.00'), findsOneWidget);
+      expect(requests, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await SuiteReadCache.clear('$scope:pos-sessions:4');
+    },
+  );
 
   testWidgets(
     'Android reopens saved POS return details offline',
