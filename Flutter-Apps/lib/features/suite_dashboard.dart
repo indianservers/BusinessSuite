@@ -1992,6 +1992,27 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
       ),
     );
     if (!mounted || result == null || api.sessionRevision != revision) return;
+    if (result['production_order'] case final Json confirmed
+        when confirmed['id'] == order['id']) {
+      final updated = {...order, ...confirmed};
+      final row = {
+        for (final field in ['id', 'status', ..._manufacturingFields.keys])
+          field: updated[field],
+        ..._productionDetails(updated),
+      };
+      _cached = [
+        row,
+        ...?_cached?.where((item) => item['id'] != confirmed['id']),
+      ];
+      if (_cacheKey case final key?) {
+        try {
+          await SuiteReadCache.write(key, [row], retainRecent: 100);
+        } catch (_) {
+          // The server already committed the stock movements.
+        }
+      }
+    }
+    if (!mounted || api.sessionRevision != revision) return;
     await _refreshStockLists({
       for (final movement
           in (result['movements'] as List? ?? const []).whereType<Json>())

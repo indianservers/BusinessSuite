@@ -1760,9 +1760,18 @@ void main() {
             request.path == '/srm/inventory/manufacturing/orders/53/post') {
           productionPosts.add(request);
           return response({
-            'production_order': {'id': 53, 'status': 'completed'},
+            'production_order': {
+              'id': 53,
+              'status': 'completed',
+              'completed_quantity': 4,
+            },
             'movements': [{'product_id': 11}],
           });
+        }
+        if (request.method == 'GET' &&
+            request.path == '/srm/inventory/manufacturing/orders' &&
+            productionPosts.isNotEmpty) {
+          return response({'detail': 'Refresh unavailable after posting'}, 503);
         }
         if (request.path == '/srm/pricing/price-lists') {
           if (request.method == 'POST') {
@@ -1874,8 +1883,8 @@ void main() {
                   'warehouse': {'warehouse_name': 'Finished goods store'},
                   'order_date': '2026-12-02',
                   'planned_quantity': 4,
-                  'status': productionPosts.isEmpty ? 'planned' : 'completed',
-                  'completed_quantity': productionPosts.isEmpty ? 0 : 4,
+                  'status': 'planned',
+                  'completed_quantity': 0,
                 },
               {
                 'id': 52,
