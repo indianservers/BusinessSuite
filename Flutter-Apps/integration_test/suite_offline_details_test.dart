@@ -32,6 +32,7 @@ import 'package:business_suite_mobile/features/my_leave_page.dart';
 import 'package:business_suite_mobile/features/my_payslips_page.dart';
 import 'package:business_suite_mobile/features/notes_page.dart';
 import 'package:business_suite_mobile/features/payment_requests_page.dart';
+import 'package:business_suite_mobile/features/people_directory_page.dart';
 import 'package:business_suite_mobile/features/sales_order_page.dart';
 import 'package:business_suite_mobile/features/sales_order_drafts_page.dart';
 import 'package:business_suite_mobile/features/suite_dashboard.dart';
@@ -3461,6 +3462,63 @@ void main() {
     await waitFor(find.text('QA Annual leave'));
     expect(find.text('8 days available'), findsOneWidget);
   });
+
+  testWidgets(
+    'Android searches saved people and clears them when directory access ends',
+    (tester) async {
+      final scope = 'people-directory-${DateTime.now().microsecondsSinceEpoch}';
+      var requests = 0;
+      var denied = false;
+      final api = ApiClient(
+        baseUrl: 'https://example.test/api/v1',
+        store: MemoryStore(),
+        transport: Dio()
+          ..httpClientAdapter = FakeAdapter((request) async {
+            requests++;
+            expectSync(request.path, '/users/directory');
+            if (denied) return response({'detail': 'Directory access ended'}, 403);
+            return response({
+              'total': 2,
+              'items': [
+                {'id': 8, 'name': 'Asha Rao', 'email': 'asha@example.test', 'role': 'Manager'},
+                {'id': 9, 'name': 'Rahul Rao', 'email': 'rahul@example.test', 'role': 'Employee'},
+              ],
+              'workspaces': [],
+              'teams': [],
+            });
+          }),
+      );
+      Future<void> open({required bool offline}) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PeopleDirectoryPage(api: api, cacheScope: scope, offline: offline),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open(offline: false);
+      expect(find.text('2 of 2 users'), findsOneWidget);
+      await open(offline: true);
+      expect(find.text('Saved people directory · offline'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'asha');
+      await tester.pumpAndSettle();
+      expect(find.text('Asha Rao'), findsOneWidget);
+      expect(find.text('Rahul Rao'), findsNothing);
+      expect(requests, 1);
+
+      denied = true;
+      await tester.tap(find.byTooltip('Refresh people'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Directory access ended'), findsOneWidget);
+      expect(find.text('Asha Rao'), findsNothing);
+      expect(await SuiteReadCache.read('$scope:/users/directory'), isNull);
+      expect(requests, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets(
     'Android reopens a locked payslip offline for its employee only',

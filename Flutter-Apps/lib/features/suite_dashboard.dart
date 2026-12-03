@@ -53,6 +53,7 @@ import 'gst_invoice_page.dart';
 import 'gst_collections_page.dart';
 import 'appointment_booking_page.dart';
 import 'employee_categories_page.dart';
+import 'people_directory_page.dart';
 import 'my_attendance_page.dart';
 import 'my_assignments_page.dart';
 import '../core/assignment_progress_queue.dart';
@@ -2752,6 +2753,15 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     final api = widget.controller.api;
     final employee = widget.controller.user?.employeeId;
     final services = <(String, IconData, Widget)>[
+      (
+        'People directory',
+        LucideIcons.contact,
+        PeopleDirectoryPage(
+          api: api,
+          cacheScope: widget.employeeCacheScope,
+          offline: _offlineOnly || _usedSavedFallback,
+        ),
+      ),
       (
         'My PMS Assignments',
         LucideIcons.clipboardCheck,
