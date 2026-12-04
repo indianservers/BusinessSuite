@@ -1,12 +1,91 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:business_suite_mobile/core/api_client.dart';
 import 'package:business_suite_mobile/features/crm_engagements_page.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite/sqflite.dart';
 
 import 'api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
+  testWidgets('Saved calls render during refresh and clear on denial', (
+    tester,
+  ) async {
+    const sqlite = MethodChannel('com.tekartik.sqflite');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    databaseFactory = databaseFactorySqflitePlugin;
+    var cleared = false;
+    messenger.setMockMethodCallHandler(sqlite, (call) async {
+      switch (call.method) {
+        case 'getDatabasesPath':
+          return '/test';
+        case 'openDatabase':
+          return {'id': 1};
+        case 'execute':
+          return null;
+        case 'update':
+          cleared = true;
+          return 1;
+        case 'query':
+          final arguments = call.arguments as Map;
+          if ((arguments['sql'] as String).toUpperCase().contains(
+            'USER_VERSION',
+          )) {
+            return [
+              {'user_version': 3},
+            ];
+          }
+          return [
+            {
+              'saved_at': DateTime.now().millisecondsSinceEpoch,
+              'rows': jsonEncode([
+                {
+                  'items': [
+                    {'id': 9, 'title': 'Warehouse call'},
+                  ],
+                },
+              ]),
+            },
+          ];
+        default:
+          fail('Unexpected SQLite method ${call.method}');
+      }
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(sqlite, null);
+      databaseFactory = null;
+    });
+
+    final pending = Completer<ResponseBody>();
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((_) => pending.future),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CrmEngagementsPage(
+          api: api,
+          kind: CrmEngagementKind.calls,
+          cacheScope: 'activity-refresh-test',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Warehouse call'), findsOneWidget);
+    expect(find.text('Saved activities · refreshing'), findsOneWidget);
+    expect(find.text('Log call'), findsNothing);
+
+    pending.complete(response({'detail': 'Access denied'}, 403));
+    await tester.pumpAndSettle();
+    expect(find.text('Warehouse call'), findsNothing);
+    expect(cleared, isTrue);
+  });
+
   final kinds = ValueVariant(CrmEngagementKind.values.toSet());
 
   testWidgets('CRM activity uses the shared permissions and API', (

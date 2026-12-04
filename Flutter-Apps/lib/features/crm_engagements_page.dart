@@ -95,9 +95,12 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
   bool _mine = false;
   bool _canManage = false;
   String? _notice;
+  int _loadGeneration = 0;
+  Json? _savedWhileRefreshing;
 
   Future<({Json? record, bool live})> _load() async {
     final revision = _session;
+    final generation = ++_loadGeneration;
     final kind = widget.kind;
     final page = _page;
     final search = _query;
@@ -137,6 +140,13 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
       offline: _offline,
       query: query,
       project: (record) => record,
+      onCached: (record) {
+        if (mounted &&
+            generation == _loadGeneration &&
+            revision == widget.api.sessionRevision) {
+          setState(() => _savedWhileRefreshing = record);
+        }
+      },
     );
     if (result.live) {
       try {
@@ -147,12 +157,12 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
                   scopeHeaders: widget.headers,
                 )
                 as Json;
-        if (mounted && revision == widget.api.sessionRevision) {
+        if (mounted &&
+            generation == _loadGeneration &&
+            revision == widget.api.sessionRevision) {
           _canManage = (permissions[kind.name] as Json?)?['manage'] == true;
         }
-      } catch (_) {
-        _canManage = false;
-      }
+      } catch (_) {}
     }
     return result;
   }
@@ -162,6 +172,7 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
       _page = page;
       _query = search ?? _query;
       _canManage = false;
+      _savedWhileRefreshing = null;
       if (reconnect) _offline = false;
       _records = _load();
     });
@@ -355,13 +366,17 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
               if (_session != widget.api.sessionRevision) {
                 return const SizedBox.shrink();
               }
-              if (snapshot.connectionState != ConnectionState.done) {
+              final refreshing =
+                  snapshot.connectionState != ConnectionState.done;
+              if (refreshing && _savedWhileRefreshing == null) {
                 return const Center(child: CircularProgressIndicator());
               }
-              if (snapshot.hasError) {
+              if (!refreshing && snapshot.hasError) {
                 return Center(child: Text('${snapshot.error}'));
               }
-              final result = snapshot.requireData;
+              final result = refreshing
+                  ? (record: _savedWhileRefreshing, live: false)
+                  : snapshot.requireData;
               final record = result.record;
               final rows = (record?['items'] as List? ?? []).cast<Json>();
               final pages = record?['pages'] as int? ?? 0;
@@ -369,7 +384,9 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
               return Column(
                 children: [
                   if (_notice != null) Text(_notice!),
-                  if (record != null && !result.live)
+                  if (refreshing)
+                    const Text('Saved activities · refreshing')
+                  else if (record != null && !result.live)
                     const Text('Saved activities · offline'),
                   if (canEdit)
                     FilledButton(
