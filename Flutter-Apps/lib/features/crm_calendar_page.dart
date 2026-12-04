@@ -6,6 +6,7 @@ import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/crm_offline_edits.dart';
 import '../core/models.dart';
+import 'crm_calendar_integrations_page.dart';
 import 'crm_calendar_task_form.dart';
 import 'crm_contact_page.dart';
 import 'crm_deal_page.dart';
@@ -961,6 +962,18 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     appBar: AppBar(
       title: const Text('CRM Calendar'),
       actions: [
+        IconButton(
+          tooltip: 'Calendar integrations',
+          icon: const Icon(Icons.sync),
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => CrmCalendarIntegrationsPage(
+                api: widget.api,
+                headers: widget.headers,
+              ),
+            ),
+          ),
+        ),
         TextButton(
           onPressed: () => _openDay(DateTime.now()),
           child: const Text('Today'),

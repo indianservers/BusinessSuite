@@ -360,6 +360,9 @@ void main() {
     const scopeHeaders = {'X-Suite-Branch': '6'};
     const contactPath = '/crm/contacts/34';
     const syncPath = '/crm/meetings/17/sync';
+    const integrationsPath = '/crm/calendar-integrations';
+    const providerSyncPath = '$integrationsPath/12/sync';
+    var automaticSync = true;
     String? syncStatus;
     final scope = jsonEncode([
       'https://example.test/agenda-${DateTime.now().microsecondsSinceEpoch}',
@@ -389,6 +392,20 @@ void main() {
           if (request.path == syncPath && request.method == 'POST') {
             syncStatus = syncStatus == null ? 'not_configured' : 'synced';
             return response({'sync_status': syncStatus});
+          }
+          if (request.path == integrationsPath) {
+            return response({'items': [
+              {'id': 12, 'provider': 'google', 'connected': true, 'sync': {
+                'enabled': automaticSync, 'importTarget': 'crm',
+              }},
+            ]});
+          }
+          if (request.path == providerSyncPath && request.method == 'PUT') {
+            automaticSync = request.data['enabled'] as bool;
+            return response({'enabled': automaticSync});
+          }
+          if (request.path == providerSyncPath && request.method == 'POST') {
+            return response({'imported': 2, 'exported': 1});
           }
           return response({
             'items': [
@@ -554,6 +571,19 @@ void main() {
     final syncs = requests.where((request) => request.path == syncPath);
     expect(syncs, hasLength(2));
     expect(syncs.map((request) => request.headers['X-Suite-Branch']), everyElement('6'));
+    await tester.tap(find.byTooltip('Calendar integrations'));
+    await tester.pumpAndSettle();
+    expect(find.text('Calendar Integrations'), findsOneWidget);
+    expect(find.text('Google Calendar'), findsOneWidget);
+    await tester.tap(find.text('Automatic sync'));
+    await tester.pumpAndSettle();
+    expect(automaticSync, isFalse);
+    expect(find.text('Sync settings saved.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Sync now'));
+    await tester.tap(find.text('Sync now'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 imported, 1 exported.'), findsOneWidget);
+    expect(requests.where((request) => request.path == providerSyncPath).map((request) => request.method), ['PUT', 'POST']);
   });
 
   testWidgets('Android reopens a synced ticket offline with the confirmed data', (
