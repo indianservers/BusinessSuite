@@ -1701,6 +1701,35 @@ def _update_inventory_product(db, current_user, product_id, data):
 
 @router.post("/inventory/opening-stock", status_code=201)
 def create_srm_opening_stock(data: SRMOpeningStockCreate, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission("srm_manage", "srm_admin"))):
+    return _create_opening_stock(data, db, current_user)
+
+
+@router.post("/inventory/opening-stock/offline-create", status_code=201)
+def create_srm_opening_stock_with_receipt(
+    data: SRMOpeningStockCreate,
+    offline_operation: UUID = Header(alias="X-Offline-Operation"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RequirePermission("srm_manage", "srm_admin")),
+):
+    from app.access.service import check_background_access
+    from app.shared.offline_operations import perform_offline_operation
+
+    check_background_access(db, current_user, "srm", "create")
+
+    def check_replay(receipt):
+        movement = db.get(SRMInventoryMovement, receipt["movement"]["id"])
+        if movement is None or movement.organization_id != _org(current_user):
+            raise HTTPException(status_code=404, detail="Opening stock movement not found")
+
+    return perform_offline_operation(
+        db, current_user, offline_operation, ("create_opening_stock", _org(current_user)),
+        data.model_dump(mode="json"),
+        lambda: _create_opening_stock(data, db, current_user, commit=False),
+        check_replay,
+    )
+
+
+def _create_opening_stock(data: SRMOpeningStockCreate, db: Session, current_user: User, *, commit=True):
     from app.apps.srm.services.commercial import lock_tenant
     lock_tenant(db, current_user)
     org_id = _org(current_user)
@@ -1735,7 +1764,10 @@ def create_srm_opening_stock(data: SRMOpeningStockCreate, db: Session = Depends(
     if data.rate:
         product.average_cost = data.rate
     _audit(db, current_user, "inventory_movement", movement.id, "OPENING_STOCK", None, _serialize(movement))
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(movement)
     db.refresh(product)
     return {"movement": _serialize(movement), "product": _product_payload(product), "balance": _serialize(balance)}

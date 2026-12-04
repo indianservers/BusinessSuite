@@ -120,12 +120,14 @@ def test_srm_product_master_and_opening_stock_are_database_backed(client, db):
         stale_edit = client.put(item_path, headers={**headers, "X-Offline-Operation": str(uuid4())}, json=edit)
         assert stale_edit.status_code == 409, stale_edit.text
 
-        ops_opening = client.post(
-            "/api/v1/srm/inventory/opening-stock",
-            headers=headers,
-            json={"product_id": ops_product.json()["id"], "warehouse_id": warehouse.json()["id"], "quantity": 10, "rate": 20},
-        )
+        opening_path = "/api/v1/srm/inventory/opening-stock/offline-create"
+        opening_headers = {**headers, "X-Offline-Operation": str(uuid4())}
+        opening_data = {"product_id": ops_product.json()["id"], "warehouse_id": warehouse.json()["id"], "quantity": 10, "rate": 20}
+        ops_opening = client.post(opening_path, headers=opening_headers, json=opening_data)
         assert ops_opening.status_code == 201, ops_opening.text
+        replayed_opening = client.post(opening_path, headers=opening_headers, json=opening_data)
+        assert replayed_opening.status_code == 201, replayed_opening.text
+        assert replayed_opening.json() == ops_opening.json()
 
         movement_path = "/api/v1/srm/inventory/stock-movements/offline-create"
         receipt_headers = {**headers, "X-Offline-Operation": str(uuid4())}

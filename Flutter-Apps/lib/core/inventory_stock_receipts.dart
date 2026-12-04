@@ -20,6 +20,9 @@ class InventoryStockReceipts {
     if (payload.containsKey('quantity_in')) {
       return '/srm/inventory/stock-adjustments/offline-create';
     }
+    if (!payload.containsKey('movement_type')) {
+      return '/srm/inventory/opening-stock/offline-create';
+    }
     return endpoint;
   }
 

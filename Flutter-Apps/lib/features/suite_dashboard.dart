@@ -3633,6 +3633,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             (InventoryMovementMode.delivery, 'Delivery Notes', LucideIcons.fileText),
             (InventoryMovementMode.transfer, 'Stock Transfers', LucideIcons.arrowLeftRight),
             (InventoryMovementMode.adjustment, 'Stock Adjustments', LucideIcons.slidersHorizontal),
+            (InventoryMovementMode.opening, 'Opening Stock', LucideIcons.packagePlus),
           ])
           IconButton(
             tooltip: title,

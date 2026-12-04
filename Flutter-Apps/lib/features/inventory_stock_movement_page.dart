@@ -13,7 +13,8 @@ enum InventoryMovementMode {
   standard('Record stock movement'),
   delivery('Delivery note'),
   transfer('Stock transfer'),
-  adjustment('Stock adjustment');
+  adjustment('Stock adjustment'),
+  opening('Opening stock');
 
   const InventoryMovementMode(this.title);
   final String title;
@@ -180,7 +181,8 @@ class _InventoryStockMovementPageState
               'reason': _reason.text.trim(),
             } else ...{
               'warehouse_id': _warehouse,
-              'movement_type': _type,
+              if (widget.mode != InventoryMovementMode.opening)
+                'movement_type': _type,
             },
             if (!_adjustment) 'quantity': _quantity.text.trim(),
             if (_rate.text.trim().isNotEmpty) 'rate': _rate.text.trim(),
@@ -320,7 +322,11 @@ class _InventoryStockMovementPageState
                     'stock_in' => 'Stock in',
                     'delivery_note' => 'Delivery note',
                     'stock_out' => 'Stock out',
-                    _ => attempt.payload.containsKey('quantity_in') ? 'Stock adjustment' : 'Stock transfer',
+                    _ => attempt.payload.containsKey('quantity_in')
+                        ? 'Stock adjustment'
+                        : attempt.payload.containsKey('from_warehouse_id')
+                        ? 'Stock transfer'
+                        : 'Opening stock',
                   }}"
                   " · ${attempt.payload['quantity'] ?? (attempt.payload['quantity_in'] == '0' ? '-${attempt.payload['quantity_out']}' : '+${attempt.payload['quantity_in']}')} · "
                   "${attempt.payload.containsKey('from_warehouse_id') ? 'Warehouse #${attempt.payload['from_warehouse_id']} → #${attempt.payload['to_warehouse_id']}' : 'Warehouse #${attempt.payload['warehouse_id']}'}",
@@ -526,6 +532,7 @@ class _InventoryStockMovementPageState
                             InventoryMovementMode.transfer => 'Post transfer',
                             InventoryMovementMode.adjustment =>
                               'Post adjustment',
+                          InventoryMovementMode.opening => 'Save opening stock',
                             InventoryMovementMode.standard => 'Save movement',
                           },
                   ),

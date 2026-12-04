@@ -88,6 +88,7 @@ class _InventoryMovementProductsPageState
       title: Text(switch (widget.mode) {
         InventoryMovementMode.transfer => 'Stock Transfers',
         InventoryMovementMode.adjustment => 'Stock Adjustments',
+        InventoryMovementMode.opening => 'Opening Stock',
         _ => 'Delivery Notes',
       }),
       actions: [

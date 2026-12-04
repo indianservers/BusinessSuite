@@ -49,7 +49,7 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  final stockConnections = ValueVariant({'offline', 'interrupted', 'delivery', 'transfer', 'adjustment'});
+  final stockConnections = ValueVariant({'offline', 'interrupted', 'delivery', 'transfer', 'adjustment', 'opening'});
 
   testWidgets('Android reopens outstanding collections offline', (
     tester,
@@ -2378,6 +2378,7 @@ void main() {
     final delivery = stockConnections.currentValue == 'delivery';
     final transfer = stockConnections.currentValue == 'transfer';
     final adjustment = stockConnections.currentValue == 'adjustment';
+    final opening = stockConnections.currentValue == 'opening';
     final startsOffline = stockConnections.currentValue != 'interrupted';
     final date = DateTime.now().toIso8601String().split('T').first;
     final api = ApiClient(
@@ -2414,6 +2415,7 @@ void main() {
           'delivery' => InventoryMovementMode.delivery,
           'transfer' => InventoryMovementMode.transfer,
           'adjustment' => InventoryMovementMode.adjustment,
+          'opening' => InventoryMovementMode.opening,
           _ => InventoryMovementMode.standard,
         },
       ),
@@ -2448,7 +2450,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Quantity'),
       '2.5',
     );
-    if (delivery || transfer || adjustment) {
+    if (delivery || transfer || adjustment || opening) {
       final notes = find.widgetWithText(TextFormField, 'Notes (optional)');
       await tester.scrollUntilVisible(
         notes, 150, scrollable: find.byType(Scrollable).first,
@@ -2477,6 +2479,7 @@ void main() {
     expect(sent.path, switch (stockConnections.currentValue) {
       'transfer' => '/srm/inventory/stock-transfers/offline-create',
       'adjustment' => '/srm/inventory/stock-adjustments/offline-create',
+      'opening' => '/srm/inventory/opening-stock/offline-create',
       _ => '/srm/inventory/stock-movements/offline-create',
     });
     expect(sent.headers['X-Suite-Branch'], '3');
@@ -2498,10 +2501,10 @@ void main() {
         'reason': 'Cycle count',
       } else ...{
         'warehouse_id': 4,
-        'movement_type': delivery ? 'delivery_note' : 'stock_in',
+        if (!opening) 'movement_type': delivery ? 'delivery_note' : 'stock_in',
       },
       if (!adjustment) 'quantity': '2.5',
-      if (delivery || transfer || adjustment) ...{
+      if (delivery || transfer || adjustment || opening) ...{
         'movement_date': date,
         'reference_number': 'DEL-101',
         'notes': 'Dispatched to customer',
