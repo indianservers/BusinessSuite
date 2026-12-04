@@ -3629,16 +3629,29 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           ),
         if (widget.path == '/employees/') _employeeServices(),
         if (_inventory && widget.canCreateOrder && widget.cachePrefix != null)
-          for (final (mode, title, icon) in const [
-            (InventoryMovementMode.delivery, 'Delivery Notes', LucideIcons.fileText),
-            (InventoryMovementMode.transfer, 'Stock Transfers', LucideIcons.arrowLeftRight),
-            (InventoryMovementMode.adjustment, 'Stock Adjustments', LucideIcons.slidersHorizontal),
-            (InventoryMovementMode.opening, 'Opening Stock', LucideIcons.packagePlus),
-          ])
-          IconButton(
-            tooltip: title,
-            icon: Icon(icon),
-            onPressed: () async {
+          PopupMenuButton<InventoryMovementMode>(
+            tooltip: 'Stock movements',
+            icon: const Icon(LucideIcons.arrowLeftRight),
+            itemBuilder: (_) => [
+              for (final (mode, label, icon) in const [
+                (InventoryMovementMode.stockIn, 'Stock In', LucideIcons.arrowDown),
+                (InventoryMovementMode.stockOut, 'Stock Out', LucideIcons.arrowUp),
+                (InventoryMovementMode.purchaseReceipt, 'Purchase Receipts', LucideIcons.receipt),
+                (InventoryMovementMode.delivery, 'Delivery Notes', LucideIcons.fileText),
+                (InventoryMovementMode.transfer, 'Stock Transfers', LucideIcons.arrowLeftRight),
+                (InventoryMovementMode.adjustment, 'Stock Adjustments', LucideIcons.slidersHorizontal),
+                (InventoryMovementMode.opening, 'Opening Stock', LucideIcons.packagePlus),
+              ])
+                PopupMenuItem(
+                  value: mode,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(icon),
+                    title: Text(label),
+                  ),
+                ),
+            ],
+            onSelected: (mode) async {
               final product = await Navigator.of(context).push<int>(
                 MaterialPageRoute(
                   builder: (_) => InventoryMovementProductsPage(

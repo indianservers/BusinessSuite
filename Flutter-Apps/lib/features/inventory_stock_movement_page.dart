@@ -14,7 +14,10 @@ enum InventoryMovementMode {
   delivery('Delivery note'),
   transfer('Stock transfer'),
   adjustment('Stock adjustment'),
-  opening('Opening stock');
+  opening('Opening stock'),
+  stockIn('Stock in'),
+  stockOut('Stock out'),
+  purchaseReceipt('Purchase receipt');
 
   const InventoryMovementMode(this.title);
   final String title;
@@ -58,9 +61,12 @@ class _InventoryStockMovementPageState
   bool get _transfer => widget.mode == InventoryMovementMode.transfer;
   bool get _adjustment => widget.mode == InventoryMovementMode.adjustment;
   bool get _document => widget.mode != InventoryMovementMode.standard;
-  late String _type = widget.mode == InventoryMovementMode.delivery
-      ? 'delivery_note'
-      : 'stock_in';
+  late String _type = switch (widget.mode) {
+    InventoryMovementMode.delivery => 'delivery_note',
+    InventoryMovementMode.stockOut => 'stock_out',
+    InventoryMovementMode.purchaseReceipt => 'purchase_receipt',
+    _ => 'stock_in',
+  };
   String? _error;
   bool _saving = false;
   bool _queued = false;
@@ -321,6 +327,7 @@ class _InventoryStockMovementPageState
                   "${switch (attempt.payload['movement_type']) {
                     'stock_in' => 'Stock in',
                     'delivery_note' => 'Delivery note',
+                    'purchase_receipt' => 'Purchase receipt',
                     'stock_out' => 'Stock out',
                     _ => attempt.payload.containsKey('quantity_in')
                         ? 'Stock adjustment'
@@ -533,7 +540,7 @@ class _InventoryStockMovementPageState
                             InventoryMovementMode.adjustment =>
                               'Post adjustment',
                           InventoryMovementMode.opening => 'Save opening stock',
-                            InventoryMovementMode.standard => 'Save movement',
+                            _ => 'Save movement',
                           },
                   ),
                 ),

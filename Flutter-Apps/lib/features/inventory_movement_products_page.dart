@@ -89,7 +89,9 @@ class _InventoryMovementProductsPageState
         InventoryMovementMode.transfer => 'Stock Transfers',
         InventoryMovementMode.adjustment => 'Stock Adjustments',
         InventoryMovementMode.opening => 'Opening Stock',
-        _ => 'Delivery Notes',
+        InventoryMovementMode.delivery => 'Delivery Notes',
+        InventoryMovementMode.purchaseReceipt => 'Purchase Receipts',
+        _ => widget.mode.title,
       }),
       actions: [
         IconButton(

@@ -49,7 +49,10 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  final stockConnections = ValueVariant({'offline', 'interrupted', 'delivery', 'transfer', 'adjustment', 'opening'});
+  final stockConnections = ValueVariant({
+    'offline', 'interrupted', 'delivery', 'transfer', 'adjustment', 'opening',
+    'stock-out', 'purchase-receipt', 'stock-in',
+  });
 
   testWidgets('Android reopens outstanding collections offline', (
     tester,
@@ -2375,10 +2378,20 @@ void main() {
       {'id': 8, 'warehouse_name': 'Reserve QA warehouse'},
     ]);
     final calls = <RequestOptions>[];
-    final delivery = stockConnections.currentValue == 'delivery';
     final transfer = stockConnections.currentValue == 'transfer';
     final adjustment = stockConnections.currentValue == 'adjustment';
     final opening = stockConnections.currentValue == 'opening';
+    final mode = switch (stockConnections.currentValue) {
+      'delivery' => InventoryMovementMode.delivery,
+      'transfer' => InventoryMovementMode.transfer,
+      'adjustment' => InventoryMovementMode.adjustment,
+      'opening' => InventoryMovementMode.opening,
+      'stock-out' => InventoryMovementMode.stockOut,
+      'purchase-receipt' => InventoryMovementMode.purchaseReceipt,
+      'stock-in' => InventoryMovementMode.stockIn,
+      _ => InventoryMovementMode.standard,
+    };
+    final document = mode != InventoryMovementMode.standard;
     final startsOffline = stockConnections.currentValue != 'interrupted';
     final date = DateTime.now().toIso8601String().split('T').first;
     final api = ApiClient(
@@ -2411,13 +2424,7 @@ void main() {
         scopeHeaders: const {'X-Suite-Branch': '3'},
         cacheScope: scope,
         offline: offline,
-        mode: switch (stockConnections.currentValue) {
-          'delivery' => InventoryMovementMode.delivery,
-          'transfer' => InventoryMovementMode.transfer,
-          'adjustment' => InventoryMovementMode.adjustment,
-          'opening' => InventoryMovementMode.opening,
-          _ => InventoryMovementMode.standard,
-        },
+        mode: mode,
       ),
     );
     Future<void> waitFor(Finder finder) async {
@@ -2450,7 +2457,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Quantity'),
       '2.5',
     );
-    if (delivery || transfer || adjustment || opening) {
+    if (document) {
       final notes = find.widgetWithText(TextFormField, 'Notes (optional)');
       await tester.scrollUntilVisible(
         notes, 150, scrollable: find.byType(Scrollable).first,
@@ -2501,10 +2508,15 @@ void main() {
         'reason': 'Cycle count',
       } else ...{
         'warehouse_id': 4,
-        if (!opening) 'movement_type': delivery ? 'delivery_note' : 'stock_in',
+        if (!opening) 'movement_type': switch (mode) {
+          InventoryMovementMode.delivery => 'delivery_note',
+          InventoryMovementMode.stockOut => 'stock_out',
+          InventoryMovementMode.purchaseReceipt => 'purchase_receipt',
+          _ => 'stock_in',
+        },
       },
       if (!adjustment) 'quantity': '2.5',
-      if (delivery || transfer || adjustment || opening) ...{
+      if (document) ...{
         'movement_date': date,
         'reference_number': 'DEL-101',
         'notes': 'Dispatched to customer',

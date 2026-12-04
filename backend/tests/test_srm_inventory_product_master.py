@@ -238,6 +238,20 @@ def test_srm_product_master_and_opening_stock_are_database_backed(client, db):
         assert delivery_replay.status_code == 201, delivery_replay.text
         assert delivery_replay.json() == delivery.json()
 
+        receipt_payload = {
+            **delivery_payload,
+            "movement_type": "purchase_receipt",
+            "reference_number": "REC-101",
+        }
+        receipt_headers = {**headers, "X-Offline-Operation": str(uuid4())}
+        receipt = client.post(movement_path, headers=receipt_headers, json=receipt_payload)
+        assert receipt.status_code == 201, receipt.text
+        assert receipt.json()["movement"]["quantity_in"] == 2.5
+        assert receipt.json()["product"]["current_quantity"] == 10.0
+        replay = client.post(movement_path, headers=receipt_headers, json=receipt_payload)
+        assert replay.status_code == 201, replay.text
+        assert replay.json() == receipt.json()
+
         price_list = client.post(
             "/api/v1/srm/pricing/price-lists",
             headers=headers,
