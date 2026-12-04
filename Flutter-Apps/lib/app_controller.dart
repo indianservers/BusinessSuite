@@ -66,7 +66,7 @@ class AppController extends ChangeNotifier {
     await _rememberWorkspaces();
     if (revision != _revision) return;
     if (selected case final Workspace workspace) {
-      await selectWorkspace(workspace);
+      await selectWorkspace(workspace, showSaved: true);
     }
   }
 
@@ -187,7 +187,10 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> selectWorkspace(Workspace workspace) async {
+  Future<void> selectWorkspace(
+    Workspace workspace, {
+    bool showSaved = false,
+  }) async {
     final revision = ++_revision;
     selected = workspace;
     overview = null;
@@ -197,8 +200,27 @@ class AppController extends ChangeNotifier {
     try {
       final scope = _workspaceCacheScope;
       final key = scope == null ? null : '$scope:pms:overview:${workspace.id}';
+      Future<Overview?> readSaved() async {
+        if (key == null) return null;
+        try {
+          final row = (await SuiteReadCache.read(key))?.firstOrNull;
+          return row == null ? null : Overview.fromJson(row);
+        } catch (_) {
+          return null;
+        }
+      }
+
       Json? data;
       workspaceFromCache = offline;
+      if (offline || showSaved) {
+        final saved = await readSaved();
+        if (revision != _revision) return;
+        if (saved != null) {
+          overview = saved;
+          workspaceFromCache = true;
+          notifyListeners();
+        }
+      }
       if (!offline) {
         try {
           data = await repository.overviewData(workspace.id);
@@ -223,15 +245,18 @@ class AppController extends ChangeNotifier {
             rethrow;
           }
           workspaceFromCache = true;
+          if (overview == null) {
+            final saved = await readSaved();
+            if (revision != _revision) return;
+            overview = saved;
+          }
         }
-      }
-      if (data == null && key != null) {
-        data = (await SuiteReadCache.read(key))?.firstOrNull;
       }
       if (revision != _revision) return;
       if (data == null) return;
       final result = Overview.fromJson(data);
       overview = result;
+      workspaceFromCache = false;
       selected = Workspace(workspace.id, workspace.name, result.role);
     } catch (e) {
       if (revision == _revision) {

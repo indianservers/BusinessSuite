@@ -79,10 +79,16 @@ void main() {
     };
     var connected = true;
     var changed = false;
+    var accessRevoked = false;
+    Completer<void>? overviewGate;
     final requests = <String>[];
     final dio = Dio()..httpClientAdapter = FakeAdapter((request) async {
       requests.add(request.path);
       if (!connected) throw StateError('Offline request ${request.path}');
+      if (request.path.endsWith('/overview')) await overviewGate?.future;
+      if (accessRevoked && request.path.endsWith('/overview')) {
+        return response({'detail': 'Workspace access was removed'}, 403);
+      }
       return switch (request.path) {
         '/access/me' => response({
           'companyId': 35,
@@ -129,6 +135,26 @@ void main() {
     await open(online);
     expect(find.byType(FloatingActionButton), findsOneWidget);
     expect(requests.where((path) => path.endsWith('/overview')), hasLength(1));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    overviewGate = Completer<void>();
+    final tile = find.text('KaryaFlow PMS');
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    for (var attempt = 0; attempt < 40; attempt++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      if (find.text('Studio launch').evaluate().isNotEmpty &&
+          requests.where((path) => path.endsWith('/overview')).length == 2) {
+        break;
+      }
+    }
+    expect(find.text('Studio launch'), findsOneWidget);
+    expect(find.text('Saved workspace · Read-only'), findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(requests.where((path) => path.endsWith('/overview')), hasLength(2));
+    overviewGate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Saved workspace · Read-only'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
 
@@ -155,6 +181,18 @@ void main() {
     await tap(find.byTooltip('Refresh workspaces'));
     expect(find.text('Saved workspace · Read-only'), findsNothing);
     expect(find.text('STUDIO-1 · Done · High'), findsOneWidget);
+    accessRevoked = true;
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(find.text('KaryaFlow PMS'));
+    expect(find.text('Workspace access was removed'), findsOneWidget);
+    expect(find.text('Studio launch'), findsNothing);
+    expect(
+      await SuiteReadCache.read(
+        '${jsonEncode([api.dio.options.baseUrl, identity['id'], 35])}:pms:overview:71',
+      ),
+      isNull,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     online.dispose();
     offline.dispose();

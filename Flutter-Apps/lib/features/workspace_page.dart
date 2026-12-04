@@ -576,6 +576,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           ? null
                           : (id) => c.selectWorkspace(
                               c.workspaces.firstWhere((w) => w.id == id),
+                              showSaved: true,
                             ),
                     ),
                   if (c.selected != null)
@@ -605,7 +606,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                 title: Text('Saved workspace · Read-only'),
               ),
             Expanded(
-              child: c.loading
+              child: c.loading && overview == null
                   ? const Center(child: Text('Loading your workspace…'))
                   : c.selected == null
                   ? _empty(
