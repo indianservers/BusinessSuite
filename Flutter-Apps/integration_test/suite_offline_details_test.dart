@@ -26,6 +26,7 @@ import 'package:business_suite_mobile/features/crm_quotation_page.dart';
 import 'package:business_suite_mobile/features/crm_pipeline_page.dart';
 import 'package:business_suite_mobile/features/inventory_purchase_order_form.dart';
 import 'package:business_suite_mobile/features/gst_invoice_page.dart';
+import 'package:business_suite_mobile/features/finance_vouchers_page.dart';
 import 'package:business_suite_mobile/features/gst_collections_page.dart';
 import 'package:business_suite_mobile/features/inventory_drafts_page.dart';
 import 'package:business_suite_mobile/features/inventory_stock_movement_page.dart';
@@ -4216,6 +4217,87 @@ void main() {
     'task',
     'quotation',
   });
+  testWidgets('Android reopens voucher accounting details from SQLite', (
+    tester,
+  ) async {
+    final requests = <String>[];
+    Future<void> waitFor(Finder finder) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      while (finder.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(finder, findsOneWidget, reason: 'Requests: $requests. Visible text: '
+          '${tester.widgetList<Text>(find.byType(Text)).map((text) => text.data)}');
+    }
+
+    const path = '/fam/vouchers';
+    const detailPath = '$path/7';
+    const branch = '6';
+    final scope = 'voucher-qa-${DateTime.now().microsecondsSinceEpoch}';
+    const summary = {'id': 7, 'voucher_number': 'V-007', 'status': 'posted'};
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        requests.add(request.path);
+        expectSync(request.headers['X-Suite-Branch'], branch);
+        return switch (request.path) {
+          path => response({'items': [summary]}),
+          detailPath => response({
+            ...summary,
+            'voucher_type_name': 'Journal',
+            'narration_text': 'Month-end accrual',
+            'lines': [
+              {
+                'ledger_id': 8,
+                'ledger_name': 'Rent expense',
+                'debit_amount': '250.00',
+                'credit_amount': '0.00',
+                'cost_center_id': 2,
+                'narration': 'Office rent',
+              },
+            ],
+          }),
+          _ => throw StateError(request.path),
+        };
+      }),
+    );
+    for (final offline in [false, true]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FinanceVouchersPage(
+            api: api,
+            cacheScope: scope,
+            offline: offline,
+            scopeHeaders: const {'X-Suite-Branch': branch},
+          ),
+        ),
+      );
+      final voucher = find.text('V-007');
+      await waitFor(voucher);
+      await tester.tap(voucher);
+      await waitFor(find.text('Journal'));
+      await tester.pumpAndSettle();
+      expect(find.text('Month-end accrual'), findsOneWidget);
+      final ledger = find.text('Rent expense');
+      await tester.scrollUntilVisible(
+        ledger,
+        150,
+        scrollable: find.descendant(
+          of: find.byType(ListView).last,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(find.text('Cost center #2\nOffice rent'), findsOneWidget);
+      expect(find.text('Debit 250.00\nCredit 0.00'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await flushCrmDetailWrite('$scope:$path:$branch');
+      await flushCrmDetailWrite('$scope:$detailPath:$branch');
+    }
+    expect(requests, [path, detailPath]);
+  });
+
   testWidgets('Android keeps business record search results offline', (
     tester,
   ) async {

@@ -236,6 +236,7 @@ from app.apps.fam.schemas import (
     VoucherUpdatePayload,
 )
 from app.core.deps import RequirePermission, get_db
+from app.core.rich_text import rich_text_plain
 from app.models.user import User
 from app.apps.crm.models import CRMProduct, CRMQuotationItem
 from app.apps.srm.models import SRMInvoice, SRMInvoiceLine, SRMReceipt, SRMReceiptAllocation, SRMSalesOrder, SRMSalesOrderLine
@@ -1580,7 +1581,20 @@ def get_voucher(id: int, db: Session = Depends(get_db), current_user: User = Dep
     voucher = db.query(FAMVoucher).filter(FAMVoucher.company_id == company_id, FAMVoucher.id == id).first()
     if not voucher:
         raise HTTPException(status_code=404, detail="Voucher not found")
-    return serialize_voucher(db, voucher)
+    data = serialize_voucher(db, voucher)
+    data["narration_text"] = rich_text_plain(voucher.narration)
+    voucher_type = db.query(FAMVoucherType.voucher_type_name).filter_by(
+        company_id=company_id, id=voucher.voucher_type_id
+    ).scalar()
+    data["voucher_type_name"] = voucher_type
+    ledger_ids = {line["ledger_id"] for line in data["lines"]}
+    if ledger_ids:
+        names = dict(db.query(FAMLedger.id, FAMLedger.ledger_name).filter(
+            FAMLedger.company_id == company_id, FAMLedger.id.in_(ledger_ids)
+        ).all())
+        for line in data["lines"]:
+            line["ledger_name"] = names.get(line["ledger_id"])
+    return data
 
 
 @router.put("/vouchers/{id}")

@@ -95,13 +95,22 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
       offline: offline,
       project: (data) => {
         ..._summary(data),
+        'voucher_type_name': data['voucher_type_name'],
         'reference_number': data['reference_number'],
+        'narration_text': _narration(data),
         'reversed_voucher_id': data['reversed_voucher_id'],
         'cancellation_reason': data['cancellation_reason'],
         'lines': [
           for (final line in (data['lines'] as List? ?? const []).cast<Json>())
             {
-              for (final key in ['ledger_id', 'debit_amount', 'credit_amount'])
+              for (final key in [
+                'ledger_id',
+                'ledger_name',
+                'debit_amount',
+                'credit_amount',
+                'cost_center_id',
+                'narration',
+              ])
                 key: line[key],
             },
         ],
@@ -284,10 +293,21 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
                       ),
                       subtitle: Text('${data['source_module'] ?? ''}'),
                     ),
+                    if (data['voucher_type_name'] case final String type)
+                      ListTile(
+                        title: const Text('Voucher type'),
+                        subtitle: Text(type),
+                      ),
                     if (data['reference_number'] case final String reference)
                       ListTile(
                         title: const Text('Reference'),
                         trailing: Text(reference),
+                      ),
+                    if (_narration(data) case final String narration
+                        when narration.isNotEmpty)
+                      ListTile(
+                        title: const Text('Narration'),
+                        subtitle: Text(narration),
                       ),
                     ListTile(
                       title: const Text('Total debit'),
@@ -377,10 +397,10 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
                     ),
                     for (final line in lines)
                       ListTile(
-                        title: Text('Ledger #${line['ledger_id']}'),
-                        subtitle: line['narration'] is String
-                            ? Text(line['narration'] as String)
-                            : null,
+                        title: Text(
+                          line['ledger_name'] as String? ?? 'Ledger #${line['ledger_id']}',
+                        ),
+                        subtitle: _lineDescription(line),
                         trailing: Text(
                           'Debit ${line['debit_amount'] ?? '—'}\nCredit ${line['credit_amount'] ?? '—'}',
                           textAlign: TextAlign.end,
@@ -394,6 +414,22 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
         ),
       ),
     );
+  }
+
+  Widget? _lineDescription(Json line) {
+    final description = [
+      if (line['cost_center_id'] case final int id) 'Cost center #$id',
+      if (line['narration'] case final String narration when narration.isNotEmpty)
+        narration,
+    ];
+    return description.isEmpty ? null : Text(description.join('\n'));
+  }
+
+  String? _narration(Json data) {
+    if (data['narration_text'] case final String text) return text;
+    if (data['narration'] case final String text
+        when !text.startsWith('<!--suite-richtext:v1-->')) return text;
+    return null;
   }
 
   @override
