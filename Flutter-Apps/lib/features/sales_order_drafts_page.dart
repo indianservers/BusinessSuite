@@ -49,6 +49,7 @@ class _NewSalesOrderPageState extends State<NewSalesOrderPage> {
   ]..removeWhere((line) => line.isEmpty);
   bool _saving = false;
   String? _error;
+  late String? _branch = widget.rejectedDraft?['branch'] as String?;
   late Json? _customer = _previous['customer_id'] is int
       ? {
           'id': _previous['customer_id'],
@@ -84,9 +85,14 @@ class _NewSalesOrderPageState extends State<NewSalesOrderPage> {
         drafts: widget.drafts,
         offline: widget.offline,
         product: true,
+        orderPicker: true,
+        orderBranch: _branch,
       ),
     );
     if (!mounted || product == null) return;
+    if (product['order_branch_id'] case final int branch) {
+      _branch ??= '$branch';
+    }
     final rate = num.tryParse('${product['sales_rate']}');
     setState(
       () => _lines[index] = {
@@ -136,6 +142,7 @@ class _NewSalesOrderPageState extends State<NewSalesOrderPage> {
           _operation,
           payload,
           customerName: _customer?['name'] as String?,
+          branch: _branch,
           replaceRejected: widget.rejectedDraft?['operation'] as String?,
         );
       } else {
@@ -145,10 +152,18 @@ class _NewSalesOrderPageState extends State<NewSalesOrderPage> {
               'POST',
               SalesOrderDrafts.endpoint,
               data: payload,
-              scopeHeaders: {'X-Offline-Operation': _operation},
+              scopeHeaders: {
+                'X-Offline-Operation': _operation,
+                'X-Suite-Branch': ?_branch,
+              },
             );
           } else {
-            await drafts.submit(widget.api, _operation, payload);
+            await drafts.submit(
+              widget.api,
+              _operation,
+              payload,
+              branch: _branch,
+            );
           }
         } on ApiFailure catch (error) {
           if (!error.connectionFailure ||
@@ -160,6 +175,7 @@ class _NewSalesOrderPageState extends State<NewSalesOrderPage> {
             _operation,
             payload,
             customerName: _customer?['name'] as String?,
+            branch: _branch,
           );
         }
       }
@@ -371,6 +387,8 @@ class SalesRecordPicker extends StatefulWidget {
     this.batchProductId,
     this.vendor = false,
     this.purchaseCacheScope,
+    this.orderPicker = false,
+    this.orderBranch,
   });
   final ApiClient api;
   final SalesOrderDrafts? drafts;
@@ -381,6 +399,8 @@ class SalesRecordPicker extends StatefulWidget {
   final int? batchProductId;
   final bool vendor;
   final String? purchaseCacheScope;
+  final bool orderPicker;
+  final String? orderBranch;
 
   @override
   State<SalesRecordPicker> createState() => _SalesRecordPickerState();
@@ -429,7 +449,12 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
     final drafts = widget.drafts;
     if (drafts != null) {
       final rows = widget.product
-          ? await drafts.products(widget.api, search, offline: widget.offline)
+          ? await drafts.products(
+              widget.api,
+              search,
+              offline: widget.offline,
+              branch: widget.orderBranch,
+            )
           : await drafts.customers(widget.api, search, offline: widget.offline);
       return (rows: rows.where(_selectable).toList(), next: false);
     }
@@ -444,7 +469,11 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
                   : widget.product
                   ? SalesOrderDrafts.productsEndpoint
                   : SalesOrderDrafts.customersEndpoint,
-              scopeHeaders: widget.scopeHeaders,
+              scopeHeaders: {
+                ...widget.scopeHeaders,
+                if (widget.orderBranch case final String branch)
+                  'X-Suite-Branch': branch,
+              },
               query: _batch
                   ? {
                       'product_id': widget.batchProductId,
@@ -463,6 +492,7 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
                   : widget.product
                   ? {
                       'summary_only': !widget.activeOnly,
+                      if (widget.orderPicker) 'for_sales_order': true,
                       'page': page,
                       'per_page': 50,
                       if (search.isNotEmpty) 'search': search,

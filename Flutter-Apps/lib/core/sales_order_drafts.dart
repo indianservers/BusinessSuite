@@ -98,12 +98,13 @@ class SalesOrderDrafts {
   final Future<void> Function(String)? invalidate;
   Stream<String> get changes => _changes.stream.where((scope) => scope == _key);
   static String productPickerCacheKey(String scope) =>
-      '$scope:$productsEndpoint:order-picker';
+      '$scope:$productsEndpoint:order-branch-picker';
 
   Future<List<Json>> products(
     ApiClient api,
     String search, {
     required bool offline,
+    String? branch,
   }) async {
     final revision = api.sessionRevision;
     if (!offline) {
@@ -114,21 +115,31 @@ class SalesOrderDrafts {
                   productsEndpoint,
                   query: {
                     'summary_only': true,
+                    'for_sales_order': true,
                     'page': 1,
                     'per_page': 50,
                     if (search.isNotEmpty) 'search': search,
                   },
-                  scopeHeaders: {'X-Suite-Organization': _company},
+                  scopeHeaders: {
+                    'X-Suite-Organization': _company,
+                    'X-Suite-Branch': ?branch,
+                  },
                 )
                 as Json;
         if (revision != api.sessionRevision) {
           throw ApiFailure('Your session ended. Sign in again.', 401);
         }
         final rows = (data['items'] as List).whereType<Json>().toList();
-        if (rows.isNotEmpty) {
+        if (data['order_branch_id'] case final int destination) {
           final savedAt = DateTime.now().millisecondsSinceEpoch;
+          final key = productPickerCacheKey(_scope);
           try {
-            await SuiteReadCache.write(productPickerCacheKey(_scope), [
+            final previous = await SuiteReadCache.read(key);
+            if (previous?.any((row) => row['order_branch_id'] != destination) ??
+                false) {
+              await SuiteReadCache.clear(key);
+            }
+            await SuiteReadCache.write(key, [
               for (final row in rows)
                 {
                   for (final field in [
@@ -141,6 +152,7 @@ class SalesOrderDrafts {
                   ])
                     field: row[field],
                   'picker_saved_at': savedAt,
+                  'order_branch_id': destination,
                 },
             ], retainRecent: 200);
           } catch (_) {
@@ -161,10 +173,9 @@ class SalesOrderDrafts {
         }
       }
     }
-    final snapshots = await Future.wait([
-      SuiteReadCache.snapshot('$_scope:$productsEndpoint'),
-      SuiteReadCache.snapshot(productPickerCacheKey(_scope)),
-    ]);
+    final snapshot = await SuiteReadCache.snapshot(
+      productPickerCacheKey(_scope),
+    );
     if (revision != api.sessionRevision) {
       throw ApiFailure('Your session ended. Sign in again.', 401);
     }
@@ -173,8 +184,12 @@ class SalesOrderDrafts {
         .subtract(const Duration(days: 1))
         .millisecondsSinceEpoch;
     final saved = <int, (int, Json)>{};
-    for (final snapshot in snapshots.nonNulls) {
+    if (snapshot != null) {
       for (final row in snapshot.rows) {
+        if (row['order_branch_id'] is! int ||
+            (branch != null && '${row['order_branch_id']}' != branch)) {
+          continue;
+        }
         final timestamp =
             row['picker_saved_at'] as int? ??
             snapshot.savedAt.millisecondsSinceEpoch;

@@ -3640,7 +3640,9 @@ void main() {
       ..httpClientAdapter = FakeAdapter((request) async {
         requests++;
         expectSync(request.path, SalesOrderDrafts.productsEndpoint);
+        expectSync(request.queryParameters['for_sales_order'], true);
         return response({
+          'order_branch_id': 6,
           'items': [
             {
               'id': 9,
@@ -3664,7 +3666,7 @@ void main() {
         'cable',
         offline: true,
       )).map((row) => row['id']),
-      unorderedEquals([4, 9]),
+      [9],
     );
     expect(
       (await reopened.products(
@@ -3675,6 +3677,7 @@ void main() {
       19,
     );
     expect(requests, 1);
+    expect(await reopened.products(api, 'cable', offline: true, branch: '7'), isEmpty);
   });
 
   testWidgets('Android creates an offline sales order from saved inventory', (
@@ -3684,12 +3687,13 @@ void main() {
     final id = DateTime.now().microsecondsSinceEpoch;
     final scope = '["$base",$id,7]';
     final drafts = SalesOrderDrafts(scope);
-    await SuiteReadCache.write('$scope:${SalesOrderDrafts.productsEndpoint}', [
+    await SuiteReadCache.write(SalesOrderDrafts.productPickerCacheKey(scope), [
       {
         'id': 8,
         'item_name': 'Saved inventory cable',
         'sku': 'SKU-8',
         'sales_rate': 75,
+        'order_branch_id': 6,
       },
     ]);
     final submitted = <RequestOptions>[];
@@ -3790,6 +3794,7 @@ void main() {
     await waitFor(find.text('No saved order drafts'));
     expect(submitted, hasLength(1));
     expect(submitted.single.headers['X-Offline-Operation'], saved['operation']);
+    expect(submitted.single.headers['X-Suite-Branch'], '6');
     expect(submitted.single.data, saved['payload']);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

@@ -1391,6 +1391,7 @@ def list_srm_products(
     current_user: User = Depends(RequirePermission("srm_view", "srm_manage", "srm_admin")),
     pos_stock: bool = False,
     summary_only: bool = False,
+    for_sales_order: bool = False,
 ):
     org_id = _org(current_user)
     query = db.query(SRMProduct).filter(SRMProduct.organization_id == org_id, SRMProduct.deleted_at.is_(None))
@@ -1398,6 +1399,13 @@ def list_srm_products(
     query = restrict_workspaces(query, SRMProduct, db, current_user)
     from app.shared.catalog_branches import availability_clause, selected_branch
     branch = selected_branch(current_user)
+    if for_sales_order:
+        from app.branches.service import context as branch_context
+
+        destination = branch_context(db, current_user, org_id, branch)
+        if destination.branch_id not in destination.writable:
+            raise HTTPException(403, "A writable sales order branch is required")
+        branch = destination.branch_id
     query = query.filter(availability_clause(SRMProduct, branch))
     if search:
         normalized = search.lower()
@@ -1423,8 +1431,12 @@ def list_srm_products(
         if page is not None:
             rows = rows.offset((page - 1) * per_page).limit(per_page)
         items = [dict(row._mapping) for row in rows.all()]
+        if for_sales_order:
+            for item in items:
+                item['order_branch_id'] = branch
         return {"items": items, "total": len(items) if total is None else total,
-                "page": page, "per_page": per_page}
+                "page": page, "per_page": per_page,
+                **({"order_branch_id": branch} if for_sales_order else {})}
     total = query.count()
     query = query.order_by(SRMProduct.item_name, SRMProduct.id)
     if page is not None:

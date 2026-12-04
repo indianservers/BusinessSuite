@@ -2263,6 +2263,18 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
         )
       : null;
   bool _branchesPrepared = false;
+  bool _orderProductsPrepared = false;
+
+  Future<void> _prepareOrderProducts() async {
+    final drafts = _saleDrafts;
+    if (drafts == null || _orderProductsPrepared) return;
+    _orderProductsPrepared = true;
+    try {
+      await drafts.products(widget.controller.api, '', offline: false);
+    } catch (_) {
+      _orderProductsPrepared = false;
+    }
+  }
 
   Future<void> _prepareInventoryDrafts() async {
     final drafts = _inventoryDrafts;
@@ -2560,6 +2572,11 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
       }
     }
     if (_inventory && searchTerm.isEmpty) unawaited(_prepareInventoryDrafts());
+    if (widget.path == SalesOrderDrafts.endpoint &&
+        widget.canCreateOrder &&
+        searchTerm.isEmpty) {
+      unawaited(_prepareOrderProducts());
+    }
     if (_hasPages) {
       final total = data is Json ? data['total'] : null;
       final pageSize = data is Json

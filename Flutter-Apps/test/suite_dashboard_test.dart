@@ -2294,6 +2294,7 @@ void main() {
       ..httpClientAdapter = FakeAdapter((request) async {
         if (request.path == SalesOrderDrafts.productsEndpoint) {
           expect(request.queryParameters['summary_only'], isTrue);
+          expect(request.queryParameters['for_sales_order'], isTrue);
           return response({
             'items': [
               {
@@ -2301,6 +2302,7 @@ void main() {
                 'item_name': 'Stock cable',
                 'sku': 'SKU-8',
                 'sales_rate': 75,
+                'order_branch_id': 6,
               },
             ],
           });
@@ -2322,6 +2324,7 @@ void main() {
     expect(find.text('75.00'), findsOneWidget);
     await tester.tap(find.text('Create order'));
     await tester.pumpAndSettle();
+    expect(order?.headers['X-Suite-Branch'], '6');
     expect(order?.data['lines'], [
       {
         'quantity': '1',

@@ -23,6 +23,25 @@ def headers(scope, index=0):
     return {**scope[2], "X-Suite-Branch": str(scope[1][index].id)}
 
 
+def test_sales_order_picker_uses_the_writable_destination(client, scope):
+    default = client.get('/api/v1/branches/context', headers=scope[2]).json()['default_branch_id']
+    other = next(branch.id for branch in scope[1] if branch.id != default)
+    created = client.post('/api/v1/catalog/items?source=srm',
+                          headers={**scope[2], 'X-Suite-Branch': str(other)},
+                          json={**item('product', code='ORDER-BRANCH-ONLY'),
+                                'branch_availability': {'scope': 'current'}})
+    assert created.status_code == 201, created.text
+    params = {'summary_only': True, 'for_sales_order': True, 'search': 'ORDER-BRANCH-ONLY'}
+    path = '/api/v1/srm/inventory/items'
+    implicit = client.get(path, headers=scope[2], params=params)
+    assert implicit.status_code == 200, implicit.text
+    assert implicit.json()['order_branch_id'] == default
+    assert implicit.json()['items'] == []
+    explicit = client.get(path, headers={**scope[2], 'X-Suite-Branch': str(other)}, params=params)
+    assert explicit.status_code == 200, explicit.text
+    assert [(row['id'], row['order_branch_id']) for row in explicit.json()['items']] == [(created.json()['id'], other)]
+
+
 @pytest.mark.parametrize("kind", ["product", "service"])
 def test_catalog_create_all_selected_edit_and_current_default(client, scope, kind):
     root = "/api/v1/catalog"
