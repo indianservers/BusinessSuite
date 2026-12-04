@@ -118,6 +118,10 @@ void main() {
               ],
             });
           }
+          if (request.path == '/crm/leads/42') {
+            expect(request.headers['X-Suite-Branch'], '6');
+            return response({'id': 42, 'full_name': 'Warehouse lead'});
+          }
           if (request.path == '/crm/engagements/${kind.name}/7/follow-up') {
             followUps.add(request);
             return response({'id': 8}, 201);
@@ -127,7 +131,8 @@ void main() {
             reads.add(request);
             return response({
               'items': [
-                if (writes.isNotEmpty) {'id': 7, 'title': 'Warehouse activity'},
+                if (writes.isNotEmpty)
+                  {'id': 7, 'title': 'Warehouse activity', 'lead_id': 42},
               ],
               'pages': 1,
             });
@@ -143,6 +148,7 @@ void main() {
           kind: kind,
           canCreateFollowUp: true,
           userId: 42,
+          headers: const {'X-Suite-Branch': '6'},
         ),
       ),
     );
@@ -193,6 +199,13 @@ void main() {
       meeting ? 'Warehouse review' : '9876543210',
     );
     expect(find.text('Saved to CRM.'), findsOneWidget);
+    await tester.tap(find.text('Warehouse activity'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lead'));
+    await tester.pumpAndSettle();
+    expect(find.text('Warehouse lead'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Warehouse activity'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Create follow-up task'));

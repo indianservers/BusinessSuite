@@ -230,6 +230,14 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
                         : '${record[key]}',
                   ),
                 ),
+            for (final entity in _relatedEntities.keys)
+              if (record['${entity}_id'] is int)
+                ListTile(
+                  title: Text(_relatedLabel(entity)),
+                  subtitle: Text('#${record['${entity}_id']}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.pop(context, entity),
+                ),
             if (editable)
               FilledButton(
                 onPressed: () => Navigator.pop(context, 'edit'),
@@ -262,11 +270,33 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
       if (saved == true && mounted && _session == widget.api.sessionRevision) {
         setState(() => _notice = 'Follow-up task saved.');
       }
+    } else if (action != null && _relatedEntities.containsKey(action)) {
+      final id = record['${action}_id'];
+      final path = '/crm/${_relatedEntities[action]}/$id';
+      final detail = loadCrmDetail(
+        api: widget.api,
+        path: path,
+        scope: widget.cacheScope,
+        headers: widget.headers,
+        offline: !live,
+        project: (record) => record,
+      );
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => _RelatedActivityRecord(
+            title: '${_relatedLabel(action)} #$id',
+            detail: detail,
+          ),
+        ),
+      );
     }
   }
 
   String _title(Json row) =>
       '${row['title'] ?? row['phone_number'] ?? row['outcome'] ?? 'Call #${row['id']}'}';
+
+  String _relatedLabel(String entity) =>
+      '${entity[0].toUpperCase()}${entity.substring(1)}';
 
   Widget _filters() {
     final meeting = widget.kind == CrmEngagementKind.meetings;
@@ -459,6 +489,62 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
           ),
         ),
       ],
+    ),
+  );
+}
+
+class _RelatedActivityRecord extends StatelessWidget {
+  const _RelatedActivityRecord({required this.title, required this.detail});
+
+  final String title;
+  final Future<({Json? record, bool live})> detail;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: FutureBuilder(
+      future: detail,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(child: Text('${snapshot.error}'));
+        }
+        final result = snapshot.requireData;
+        final record = result.record;
+        if (record == null) {
+          return const Center(child: Text('Connect to load this record.'));
+        }
+        return ListView(
+          children: [
+            ListTile(
+              title: Text(
+                '${record['full_name'] ?? record['name'] ?? title}',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              subtitle: result.live ? null : const Text('Saved record'),
+            ),
+            for (final (key, label) in const [
+              ('status', 'Status'),
+              ('company_name', 'Company'),
+              ('job_title', 'Job title'),
+              ('email', 'Email'),
+              ('phone', 'Phone'),
+              ('industry', 'Industry'),
+              ('website', 'Website'),
+              ('amount', 'Amount'),
+              ('currency', 'Currency'),
+              ('description', 'Description'),
+            ])
+              if (record[key] != null && '${record[key]}'.isNotEmpty)
+                ListTile(
+                  title: Text(label),
+                  subtitle: SelectableText('${record[key]}'),
+                ),
+          ],
+        );
+      },
     ),
   );
 }
