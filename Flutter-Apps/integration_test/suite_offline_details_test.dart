@@ -358,6 +358,7 @@ void main() {
   ) async {
     const path = '/crm/calendar';
     const scopeHeaders = {'X-Suite-Branch': '6'};
+    const contactPath = '/crm/contacts/34';
     final scope = jsonEncode([
       'https://example.test/agenda-${DateTime.now().microsecondsSinceEpoch}',
       4,
@@ -377,11 +378,16 @@ void main() {
       transport: Dio()
         ..httpClientAdapter = FakeAdapter((request) async {
           requests.add(request);
+          if (request.path == contactPath) {
+            return response({'id': 34, 'full_name': 'Calendar QA contact'});
+          }
           return response({
             'items': [
               {
                 'id': 'meetings:17',
                 'title': 'Renewal review',
+                'entityType': 'contact',
+                'entityId': 34,
                 'start': start,
                 'type': 'meeting',
                 'category': 'Meeting',
@@ -494,6 +500,26 @@ void main() {
     await show(offline: true, branch: '7');
     expect(find.text('Connect to load this day.'), findsOneWidget);
     expect(requests, hasLength(3));
+
+    Future<void> openContact({required bool offline}) async {
+      await show(offline: offline);
+      await tester.tap(find.text('Renewal review'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open related record'));
+      await tester.pumpAndSettle();
+      expect(find.text('Calendar QA contact'), findsOneWidget);
+    }
+
+    await openContact(offline: false);
+    expect(requests.last.path, contactPath);
+    expect(requests.last.headers['X-Suite-Branch'], '6');
+    await flushCrmDetailWrite('$scope:$contactPath:6');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final liveRequests = requests.length;
+    await openContact(offline: true);
+    expect(find.text('Saved contact details'), findsOneWidget);
+    expect(requests, hasLength(liveRequests));
   });
 
   testWidgets('Android reopens a synced ticket offline with the confirmed data', (

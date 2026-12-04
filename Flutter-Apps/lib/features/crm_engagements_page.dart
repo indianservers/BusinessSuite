@@ -297,7 +297,7 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
       );
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) => _RelatedActivityRecord(
+          builder: (_) => CrmRelatedActivityRecord(
             title: '${_relatedLabel(action)} #$id',
             detail: detail,
           ),
@@ -556,8 +556,12 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
   );
 }
 
-class _RelatedActivityRecord extends StatelessWidget {
-  const _RelatedActivityRecord({required this.title, required this.detail});
+class CrmRelatedActivityRecord extends StatelessWidget {
+  const CrmRelatedActivityRecord({
+    super.key,
+    required this.title,
+    required this.detail,
+  });
 
   final String title;
   final Future<({Json? record, bool live})> detail;

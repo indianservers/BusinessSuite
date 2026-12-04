@@ -7,11 +7,23 @@ import '../core/crm_detail_snapshot.dart';
 import '../core/crm_offline_edits.dart';
 import '../core/models.dart';
 import 'crm_calendar_task_form.dart';
+import 'crm_contact_page.dart';
+import 'crm_deal_page.dart';
 import 'crm_engagements_page.dart';
+import 'crm_quotation_page.dart';
 
 enum _CalendarView { agenda, day, week, month }
 
-enum _CalendarAction { edit, complete }
+enum _CalendarAction { edit, complete, relatedRecord }
+
+const _relatedRecordPaths = {
+  'lead': '/crm/leads',
+  'contact': '/crm/contacts',
+  'account': '/crm/companies',
+  'company': '/crm/companies',
+  'deal': '/crm/deals',
+  'quotation': '/crm/quotations',
+};
 
 enum _CalendarItemKind {
   tasks('Create task', 'Edit task', null),
@@ -416,6 +428,13 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
       _ => null,
     };
     final id = event['recordId'];
+    final relatedType = event['entityType'];
+    final relatedId = event['entityId'];
+    final canOpenRelated =
+        relatedType is String &&
+        _relatedRecordPaths.containsKey(relatedType) &&
+        relatedId is int &&
+        relatedId > 0;
     final revision = event['taskRevision'] ?? event['activityRevision'];
     final due = DateTime.tryParse('${event['start'] ?? ''}')?.toLocal();
     final end = DateTime.tryParse('${event['end'] ?? ''}')?.toLocal();
@@ -459,6 +478,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
             for (final (key, label) in const [
               ('category', 'Type'),
               ('status', 'Status'),
+              ('ownerId', 'Owner'),
               ('externalProvider', 'Calendar provider'),
               ('syncStatus', 'Sync status'),
             ])
@@ -468,6 +488,13 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
               ListTile(
                 leading: const Icon(Icons.sync),
                 title: Text(pendingCompletion),
+              ),
+            if (canOpenRelated)
+              OutlinedButton.icon(
+                onPressed: () =>
+                    Navigator.pop(context, _CalendarAction.relatedRecord),
+                icon: const Icon(Icons.link),
+                label: const Text('Open related record'),
               ),
             if (editable)
               FilledButton(
@@ -498,6 +525,13 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
       ),
     );
     if (action == null || !mounted || _session != widget.api.sessionRevision) {
+      return;
+    }
+    if (action == _CalendarAction.relatedRecord && canOpenRelated) {
+      final page = _relatedRecord(relatedType, relatedId, offline: !live);
+      await Navigator.of(
+        context,
+      ).push<void>(MaterialPageRoute(builder: (_) => page));
       return;
     }
     if (action == _CalendarAction.complete && id is int) {
@@ -537,6 +571,44 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
         }
       }
     }
+  }
+
+  Widget _relatedRecord(String type, int id, {required bool offline}) {
+    final summary = <String, dynamic>{'id': id};
+    return switch (type) {
+      'contact' => CrmContactPage(
+        api: widget.api,
+        summary: summary,
+        offline: offline,
+        scopeHeaders: widget.headers,
+        cacheScope: widget.cacheScope,
+      ),
+      'deal' => CrmDealPage(
+        api: widget.api,
+        summary: summary,
+        offline: offline,
+        scopeHeaders: widget.headers,
+        cacheScope: widget.cacheScope,
+      ),
+      'quotation' => CrmQuotationPage(
+        api: widget.api,
+        summary: summary,
+        offline: offline,
+        scopeHeaders: widget.headers,
+        cacheScope: widget.cacheScope,
+      ),
+      _ => CrmRelatedActivityRecord(
+        title: '${type == 'lead' ? 'Lead' : 'Account'} #$id',
+        detail: loadCrmDetail(
+          api: widget.api,
+          path: '${_relatedRecordPaths[type]}/$id',
+          scope: widget.cacheScope,
+          headers: widget.headers,
+          offline: offline,
+          project: (record) => record,
+        ),
+      ),
+    };
   }
 
   Future<void> _completeTask(int id, Json event, {required bool live}) async {
