@@ -256,6 +256,31 @@ class SuiteReadCache {
     });
   }
 
+  static Future<void> mergeWorkspaceTask(String scope, Json task) async {
+    final db = await _open();
+    await db.transaction((tx) async {
+      final snapshots = await tx.query(
+        'snapshots',
+        columns: ['rows'],
+        where: 'scope = ?',
+        whereArgs: [scope],
+        limit: 1,
+      );
+      if (snapshots.isEmpty) return;
+      final rows = (jsonDecode(snapshots.single['rows'] as String) as List).cast<Json>();
+      if (rows.length != 1 || rows.single['tasks'] is! List) return;
+      final tasks = (rows.single['tasks'] as List).cast<Json>();
+      if (tasks.any((row) => row['id'] == task['id'])) return;
+      tasks.add(task);
+      await tx.update(
+        'snapshots',
+        {'rows': jsonEncode(rows)},
+        where: 'scope = ?',
+        whereArgs: [scope],
+      );
+    });
+  }
+
   static Future<void> mergeConfirmedTicket({
     required String listPrefix,
     required String detailScope,

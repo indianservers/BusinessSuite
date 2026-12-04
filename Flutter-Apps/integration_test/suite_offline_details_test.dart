@@ -82,11 +82,25 @@ void main() {
     var connected = true;
     var accessRevoked = false;
     final statusWrites = <RequestOptions>[];
+    final taskCreates = <RequestOptions>[];
+    Json? createdTask;
     Completer<void>? overviewGate;
     final requests = <String>[];
     final dio = Dio()..httpClientAdapter = FakeAdapter((request) async {
       requests.add(request.path);
       if (!connected) throw StateError('Offline request ${request.path}');
+      if (request.method == 'POST' &&
+          request.path == '/project-management/projects/72/tasks') {
+        taskCreates.add(request);
+        final confirmed = createdTask ??= {
+          ...request.data as Json,
+          'id': 74,
+          'project_id': 72,
+          'updated_at': '2026-12-04T08:02:00Z',
+        };
+        if (taskCreates.length == 1) return response({'detail': 'Try again'}, 503);
+        return response(confirmed);
+      }
       if (request.method == 'PATCH' &&
           request.path == '/project-management/tasks/73') {
         statusWrites.add(request);
@@ -107,7 +121,7 @@ void main() {
         '/project-management/workspaces' => response([workspace]),
         '/project-management/workspaces/71/overview' => response({
           ...overview,
-          'tasks': [task],
+          'tasks': [task, if (createdTask != null) createdTask],
         }),
         '/notifications/unread-count' => response({'unread': 0}),
         '/access/launcher-preferences' => response({'favorites': []}),
@@ -115,7 +129,7 @@ void main() {
       };
     });
     final api = ApiClient(
-      baseUrl: 'https://pms-offline.example.test/api/v1',
+      baseUrl: 'https://pms-offline-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
       store: MemoryStore(),
       transport: dio,
     );
@@ -173,7 +187,17 @@ void main() {
       ..offline = true;
     await open(offline);
     expect(find.text('Saved workspace'), findsOneWidget);
-    expect(find.byType(FloatingActionButton), findsNothing);
+    await tap(find.text('Task draft'));
+    await tester.enterText(find.widgetWithText(TextFormField, 'Task title'), 'Prepare rollout');
+    final taskKey = find.widgetWithText(TextFormField, 'Task key');
+    await tester.ensureVisible(taskKey);
+    await tester.enterText(taskKey, 'studio-2');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tap(find.text('Save task draft'));
+    await tap(find.text('Saved task drafts'));
+    expect(find.text('STUDIO-2 · Prepare rollout'), findsOneWidget);
+    await tap(find.text('Close'));
     await tap(find.text('Review launch checklist'));
     expect(find.text('Confirm the launch checklist with the team.'), findsOneWidget);
     await tap(find.text('Edit task details'));
@@ -204,6 +228,19 @@ void main() {
     await tester.pumpAndSettle();
     connected = true;
     await tap(find.byTooltip('Refresh workspaces'));
+    expect(taskCreates, hasLength(1));
+    await tap(find.text('Saved task drafts'));
+    expect(find.text('STUDIO-2 · Prepare rollout'), findsOneWidget);
+    await tap(find.text('Close'));
+    await tap(find.byTooltip('Refresh workspaces'));
+    expect(taskCreates, hasLength(2));
+    expect(taskCreates.first.headers['X-Offline-Operation'], isNotEmpty);
+    expect(taskCreates.last.headers['X-Offline-Operation'], taskCreates.first.headers['X-Offline-Operation']);
+    expect(taskCreates.last.data, taskCreates.first.data);
+    expect(find.text('Prepare rollout'), findsOneWidget);
+    await tap(find.text('Saved task drafts'));
+    expect(find.text('No saved task drafts.'), findsOneWidget);
+    await tap(find.text('Close'));
     expect(statusWrites.single.data, {
       'status': 'Done',
       'title': 'Launch checklist approved',

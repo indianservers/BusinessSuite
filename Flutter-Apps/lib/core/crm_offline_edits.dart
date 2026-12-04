@@ -11,6 +11,7 @@ import 'suite_read_cache.dart';
 
 class CrmOfflineEdits {
   static const _calendarTaskPrefix = 'calendar-task:';
+  static const _projectTaskDraftPrefix = 'project-task-draft:';
   CrmOfflineEdits(String scope, {this.onTaskSynced})
     : _scope = scope,
       _key = 'crm_edits_${Uri.encodeComponent(scope)}',
@@ -92,6 +93,70 @@ class CrmOfflineEdits {
   });
   Future<Json?> pendingTask(int id) async =>
       (await _read())['task:$id'] as Json?;
+
+  Future<void> enqueueProjectTask(int workspace, int project, Json body) =>
+      _serialized(() async {
+        final rows = await _read();
+        final operation = const Uuid().v4();
+        rows['$_projectTaskDraftPrefix$operation'] = {
+          'operation': operation,
+          'workspace': workspace,
+          'project': project,
+          'body': body,
+        };
+        await _storage.write(key: _key, value: jsonEncode(rows));
+      });
+
+  Future<List<Json>> projectTaskDrafts(int workspace) async => [
+    for (final row in (await _read()).entries)
+      if (row.key.startsWith(_projectTaskDraftPrefix) &&
+          (row.value as Json)['workspace'] == workspace)
+        row.value as Json,
+  ];
+
+  Future<void> discardRejectedProjectTask(String operation) => _serialized(() async {
+    final rows = await _read();
+    final key = '$_projectTaskDraftPrefix$operation';
+    if ((rows[key] as Json?)?['error'] == null) return;
+    rows.remove(key);
+    await _storage.write(key: _key, value: jsonEncode(rows));
+  });
+
+  Future<void> syncProjectTasks(ApiClient api, {int? workspace}) {
+    final revision = api.sessionRevision;
+    return _serialized(() async {
+      final rows = await _read();
+      for (final key in rows.keys.where((key) => key.startsWith(_projectTaskDraftPrefix)).toList()) {
+        if (!api.hasSession || api.sessionRevision != revision) return;
+        final draft = rows[key] as Json;
+        if (draft['error'] != null ||
+            (workspace != null && draft['workspace'] != workspace)) continue;
+        try {
+          final task = await api.request(
+            'POST',
+            '/project-management/projects/${draft['project']}/tasks',
+            data: draft['body'],
+            scopeHeaders: creationHeaders(draft['operation'] as String),
+          ) as Json;
+          if (api.sessionRevision != revision) return;
+          try {
+            await SuiteReadCache.mergeWorkspaceTask(
+              '$_scope:pms:overview:${draft['workspace']}',
+              task,
+            );
+          } catch (_) {
+            // The server has accepted the task even if the local snapshot cannot update.
+          }
+          rows.remove(key);
+        } on ApiFailure catch (failure) {
+          if (!const {400, 403, 404, 409, 422}.contains(failure.status)) return;
+          if (api.sessionRevision != revision) return;
+          draft['error'] = failure.message;
+        }
+        await _storage.write(key: _key, value: jsonEncode(rows));
+      }
+    });
+  }
 
   Future<Set<int>> pendingTaskIds(Set<int> candidates) async {
     final rows = await _read();
@@ -361,6 +426,7 @@ class CrmOfflineEdits {
           : ['$leadId'];
       for (final id in ids) {
         if (!api.hasSession || session != api.sessionRevision) return;
+        if (id.startsWith(_projectTaskDraftPrefix)) continue;
         final edit = rows[id] as Json?;
         if (edit == null || edit['error'] != null) continue;
         final calendarTask = id.startsWith(_calendarTaskPrefix);

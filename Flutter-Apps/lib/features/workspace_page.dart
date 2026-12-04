@@ -114,6 +114,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
 
   Future<void> _create(String kind) async {
     final workspace = c.selected;
+    final session = c.api.sessionRevision;
+    final saveDraft = kind == 'task' && _savedWorkspace;
     final projects = c.overview?.projects ?? <Project>[];
     final title = TextEditingController();
     final key = TextEditingController();
@@ -251,6 +253,11 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           error = null;
                         });
                         try {
+                          if (session != c.api.sessionRevision) {
+                            throw StateError(
+                              'Sign-in changed. Reopen this form.',
+                            );
+                          }
                           if (kind == 'workspace') {
                             await c.repository.createWorkspace(
                               title.text.trim(),
@@ -276,17 +283,51 @@ class _WorkspacePageState extends State<WorkspacePage> {
                             if (!c.selected!.canEdit) {
                               throw StateError('Workspace is read-only.');
                             }
-                            await c.repository.createTask(
-                              projectId!,
-                              title: title.text.trim(),
-                              key: key.text.trim().toUpperCase(),
-                              description: description.text.trim(),
-                              priority: priority,
-                            );
+                            if (saveDraft) {
+                              final queue = _taskEdits;
+                              if (queue == null ||
+                                  !const {
+                                    'Owner',
+                                    'Admin',
+                                    'Member',
+                                  }.contains(c.overview!.role)) {
+                                throw StateError(
+                                  'This workspace cannot save task drafts.',
+                                );
+                              }
+                              await queue.enqueueProjectTask(
+                                workspace.id,
+                                projectId!,
+                                {
+                                  'title': title.text.trim(),
+                                  'task_key': key.text.trim().toUpperCase(),
+                                  'description': description.text.trim(),
+                                  'priority': priority,
+                                  'status': 'To Do',
+                                },
+                              );
+                            } else {
+                              await c.repository.createTask(
+                                projectId!,
+                                title: title.text.trim(),
+                                key: key.text.trim().toUpperCase(),
+                                description: description.text.trim(),
+                                priority: priority,
+                              );
+                            }
                           }
                           if (!dialogContext.mounted) return;
                           Navigator.pop(dialogContext);
-                          await c.loadAccount();
+                          if (saveDraft) {
+                            if (mounted)
+                              ScaffoldMessenger.of(this.context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Task draft saved for sync.'),
+                                ),
+                              );
+                          } else {
+                            await c.loadAccount();
+                          }
                         } catch (e) {
                           if (dialogContext.mounted) {
                             update(() {
@@ -296,7 +337,13 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           }
                         }
                       },
-                child: Text(saving ? 'Saving…' : 'Create'),
+                child: Text(
+                  saving
+                      ? 'Saving…'
+                      : saveDraft
+                      ? 'Save task draft'
+                      : 'Create',
+                ),
               ),
             ],
           ),
@@ -608,6 +655,80 @@ class _WorkspacePageState extends State<WorkspacePage> {
     null => null,
   };
 
+  Future<void> _showTaskDrafts() async {
+    final workspace = c.selected;
+    final queue = _taskEdits;
+    if (workspace == null || queue == null) return;
+    var drafts = queue.projectTaskDrafts(workspace.id);
+    String? error;
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Saved task drafts'),
+          content: FutureBuilder<List<Json>>(
+            future: drafts,
+            builder: (_, snapshot) {
+              if (snapshot.hasError)
+                return const Text('Could not read task drafts.');
+              final rows = snapshot.data;
+              if (rows == null) return const LinearProgressIndicator();
+              if (rows.isEmpty) return const Text('No saved task drafts.');
+              return SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (error != null) Text(error!),
+                    for (final row in rows)
+                      ListTile(
+                        title: Text(
+                          '${row['body']['task_key']} · ${row['body']['title']}',
+                        ),
+                        subtitle: Text(
+                          row['error'] as String? ?? 'Awaiting sync',
+                        ),
+                        trailing: row['error'] == null
+                            ? null
+                            : TextButton(
+                                onPressed: () async {
+                                  try {
+                                    await queue.discardRejectedProjectTask(
+                                      row['operation'] as String,
+                                    );
+                                    if (dialog.mounted)
+                                      update(() {
+                                        error = null;
+                                        drafts = queue.projectTaskDrafts(
+                                          workspace.id,
+                                        );
+                                      });
+                                  } catch (_) {
+                                    if (dialog.mounted)
+                                      update(
+                                        () => error =
+                                            'Could not clear task draft.',
+                                      );
+                                  }
+                                },
+                                child: const Text('Discard'),
+                              ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _refresh() async {
     await c.loadAccount(restoreOffline: true);
     if (mounted && c.offline) {
@@ -624,9 +745,17 @@ class _WorkspacePageState extends State<WorkspacePage> {
         final ids = await queue.pendingTaskIds({
           for (final task in c.overview?.tasks ?? const <WorkTask>[]) task.id,
         });
-        if (ids.isEmpty || !mounted || revision != c.api.sessionRevision)
+        final hasDrafts = (await queue.projectTaskDrafts(
+          workspace.id,
+        )).any((draft) => draft['error'] == null);
+        if ((ids.isEmpty && !hasDrafts) ||
+            !mounted ||
+            revision != c.api.sessionRevision)
           return;
-        await queue.sync(c.api, taskIds: ids);
+        if (ids.isNotEmpty) await queue.sync(c.api, taskIds: ids);
+        if (hasDrafts && mounted && revision == c.api.sessionRevision) {
+          await queue.syncProjectTasks(c.api, workspace: workspace.id);
+        }
         if (mounted &&
             revision == c.api.sessionRevision &&
             c.selected?.id == workspace.id) {
@@ -906,6 +1035,15 @@ class _WorkspacePageState extends State<WorkspacePage> {
                               );
                             }),
                           ] else ...[
+                            if (widget.notesCacheScope != null)
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: OutlinedButton.icon(
+                                  onPressed: _showTaskDrafts,
+                                  icon: const Icon(Icons.save_outlined),
+                                  label: const Text('Saved task drafts'),
+                                ),
+                              ),
                             TextField(
                               controller: _search,
                               textInputAction: TextInputAction.search,
@@ -978,6 +1116,19 @@ class _WorkspacePageState extends State<WorkspacePage> {
               onPressed: () => _create(_tab == 0 ? 'project' : 'task'),
               icon: const Icon(Icons.add),
               label: Text(_tab == 0 ? 'Project' : 'Task'),
+            )
+          : _savedWorkspace &&
+                !c.loading &&
+                !c.busy &&
+                _tab == 1 &&
+                projects.isNotEmpty &&
+                widget.notesCacheScope != null &&
+                c.selected?.canEdit == true &&
+                const {'Owner', 'Admin', 'Member'}.contains(overview?.role)
+          ? FloatingActionButton.extended(
+              onPressed: () => _create('task'),
+              icon: const Icon(Icons.add),
+              label: const Text('Task draft'),
             )
           : !_savedWorkspace &&
                 c.selected == null &&
