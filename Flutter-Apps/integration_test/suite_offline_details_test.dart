@@ -67,10 +67,12 @@ void main() {
       'project_management',
       'fam',
     ];
+    var settingsRequests = 0;
     final api = ApiClient(
       baseUrl: 'https://launcher.example.test/api/v1',
       store: MemoryStore(),
       transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        if (request.path == '/access/settings') settingsRequests++;
         return switch (request.path) {
           '/access/me' => response({
             'companyId': 82,
@@ -121,6 +123,15 @@ void main() {
     expect(find.text('Settings'), findsOneWidget);
     expect(find.text(api.dio.options.baseUrl), findsOneWidget);
     expect(find.text('Account security'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.offline = true;
+    await tester.pumpWidget(BusinessSuiteApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved workspace settings'), findsOneWidget);
+    expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Account security')).onTap, isNull);
+    expect(settingsRequests, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

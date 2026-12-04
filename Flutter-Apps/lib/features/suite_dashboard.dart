@@ -1032,7 +1032,14 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
         IconButton(
           tooltip: 'Settings',
           icon: const Icon(LucideIcons.settings),
-          onPressed: () => _push(_SuiteSettings(controller: widget.controller)),
+          onPressed: () {
+            final controller = widget.controller;
+            final access = controller.api.offlineSuite?['access'];
+            _push(_SuiteSettings(
+              controller: controller,
+              cacheScope: access is Json ? _localScope(access) : null,
+            ));
+          },
         ),
       ],
     ),
@@ -1288,19 +1295,34 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
 }
 
 class _SuiteSettings extends StatefulWidget {
-  const _SuiteSettings({required this.controller});
+  const _SuiteSettings({required this.controller, required this.cacheScope});
   final AppController controller;
+  final String? cacheScope;
 
   @override
   State<_SuiteSettings> createState() => _SuiteSettingsState();
 }
 
 class _SuiteSettingsState extends State<_SuiteSettings> {
-  late Future<dynamic> _directory = _load();
+  late var _directory = _load(offline: controller.offline);
   String _query = '';
   AppController get controller => widget.controller;
 
-  Future<dynamic> _load() => controller.api.request('GET', '/access/settings');
+  Future<({Json? record, bool live})> _load({required bool offline}) =>
+      loadCrmDetail(
+        api: controller.api,
+        path: '/access/settings',
+        scope: widget.cacheScope,
+        headers: const {},
+        offline: offline,
+        project: (data) => {
+          'companyName': data['companyName'],
+          'options': [
+            for (final option in (data['options'] as List? ?? []).whereType<Json>())
+              {'id': option['id'], 'title': option['title'], 'description': option['description']},
+          ],
+        },
+      );
 
   void _openOption(Json option) {
     final id = option['id'];
@@ -1325,7 +1347,9 @@ class _SuiteSettingsState extends State<_SuiteSettings> {
           leading: const Icon(LucideIcons.userRound),
           title: const Text('Account'),
           subtitle: Text(controller.user?.email ?? ''),
-          onTap: () => _openOption({'id': 'account', 'title': 'Account'}),
+          onTap: controller.offline
+              ? null
+              : () => _openOption({'id': 'account', 'title': 'Account'}),
         ),
         ListTile(
           leading: const Icon(LucideIcons.server),
@@ -1352,19 +1376,24 @@ class _SuiteSettingsState extends State<_SuiteSettings> {
         FutureBuilder(
           future: _directory,
           builder: (context, snapshot) {
-            if (snapshot.hasError) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const LinearProgressIndicator();
+            }
+            final data = snapshot.data?.record;
+            if (snapshot.hasError || data == null) {
               return ListTile(
-                title: const Text('Could not load workspace settings'),
+                title: Text(controller.offline && !snapshot.hasError
+                    ? 'No saved workspace settings'
+                    : 'Could not load workspace settings'),
                 trailing: TextButton(
                   onPressed: () => setState(() {
-                    _directory = _load();
+                    _directory = _load(offline: false);
                   }),
                   child: const Text('Retry'),
                 ),
               );
             }
-            final data = snapshot.data;
-            if (data is! Json) return const LinearProgressIndicator();
+            final live = snapshot.data!.live;
             final options = (data['options'] as List? ?? [])
                 .whereType<Json>()
                 .where(
@@ -1375,6 +1404,7 @@ class _SuiteSettingsState extends State<_SuiteSettings> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (!live) const ListTile(title: Text('Saved workspace settings')),
                 ListTile(
                   leading: const Icon(LucideIcons.building2),
                   title: Text('${data['companyName'] ?? 'Workspace settings'}'),
@@ -1384,7 +1414,7 @@ class _SuiteSettingsState extends State<_SuiteSettings> {
                     title: Text('${option['title'] ?? ''}'),
                     subtitle: Text('${option['description'] ?? ''}'),
                     trailing: const Icon(LucideIcons.chevronRight),
-                    onTap: () => _openOption(option),
+                    onTap: live ? () => _openOption(option) : null,
                   ),
               ],
             );
