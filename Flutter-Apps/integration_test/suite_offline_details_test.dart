@@ -171,12 +171,22 @@ void main() {
               type: DioExceptionType.connectionError,
             );
           }
-          if (request.path == endpoint) return response({'id': 81}, 201);
+          if (request.path == endpoint) {
+            if (kind == 'meeting' && writes.length == 2) {
+              return response({
+                'detail': {'code': 'meeting_overlap', 'message': 'Meeting overlaps the calendar'},
+              }, 409);
+            }
+            return response({'id': 81}, 201);
+          }
           if (request.path == '/crm/engagements/permissions') {
             return response({source: {'manage': true}});
           }
           return response({
             'items': [
+              if (kind != 'meeting' ||
+                  (writes.length == 3 &&
+                      request.queryParameters['startDate'] == DateTime(2026, 11, 26).toUtc().toIso8601String()))
               {
                 'id': '$source:81',
                 'recordId': 81,
@@ -239,10 +249,51 @@ void main() {
     connected = true;
     await tester.tap(sync);
     await tester.pumpAndSettle();
+    if (kind == 'meeting') {
+      expect(find.text('Meeting overlaps the calendar'), findsOneWidget);
+      await tester.tap(find.text(subject));
+      await tester.pumpAndSettle();
+      final starts = find.text('Starts');
+      await tester.scrollUntilVisible(starts, 160, scrollable: find.byType(Scrollable).first);
+      await tester.tap(starts);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('26').hitTestable().first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      final ends = find.text('Ends');
+      await tester.scrollUntilVisible(ends, 160, scrollable: find.byType(Scrollable).first);
+      await tester.tap(ends);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('26').hitTestable().first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(save, 160, scrollable: find.byType(Scrollable).first);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(find.text('Meeting overlaps the calendar'), findsNothing);
+      if (sync.evaluate().isEmpty) {
+        await tester.tap(pending);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(sync);
+      await tester.pumpAndSettle();
+      expect(writes, hasLength(3));
+      expect(writes[1].data, writes.first.data);
+      expect(DateTime.parse(writes.last.data['start_time'] as String).toLocal().day, 26);
+      await tester.tap(find.byTooltip('Next day'));
+      await tester.pumpAndSettle();
+    } else {
+      expect(writes, hasLength(2));
+      expect(writes.last.data, writes.first.data);
+    }
     expect(find.text(subject), findsOneWidget);
     expect(pending, findsNothing);
-    expect(writes, hasLength(2));
-    expect(writes.last.data, writes.first.data);
     if (task) {
       expect(writes.last.data['import_key'], isNotEmpty);
     } else {

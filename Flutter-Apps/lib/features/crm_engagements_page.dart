@@ -623,6 +623,7 @@ class CrmEngagementForm extends StatefulWidget {
     this.initialStart,
     this.offline = false,
     this.drafts,
+    this.draftKey,
   });
 
   final ApiClient api;
@@ -633,6 +634,7 @@ class CrmEngagementForm extends StatefulWidget {
   final DateTime? initialStart;
   final bool offline;
   final CrmOfflineEdits? drafts;
+  final String? draftKey;
 
   @override
   State<CrmEngagementForm> createState() => _EngagementFormState();
@@ -742,14 +744,19 @@ class _EngagementFormState extends State<CrmEngagementForm> {
     }
   }
 
-  Future<void> _queue(Json data, bool allowOverlap) =>
-      widget.drafts!.enqueueCalendarActivity(
-        operation: _operation,
-        entity: widget.kind.name,
-        body: data,
-        branch: widget.headers['X-Suite-Branch'] ?? '',
-        allowOverlap: allowOverlap,
-      );
+  Future<void> _queue(Json data, bool allowOverlap) {
+    final branch = widget.headers['X-Suite-Branch'] ?? '';
+    if (widget.draftKey case final String key) {
+      return widget.drafts!.correctCalendarActivity(key, data, branch);
+    }
+    return widget.drafts!.enqueueCalendarActivity(
+      operation: _operation,
+      entity: widget.kind.name,
+      body: data,
+      branch: branch,
+      allowOverlap: allowOverlap,
+    );
+  }
 
   Future<bool> _writeActivity(Object? id, Json data) async {
     var allowOverlap = false;

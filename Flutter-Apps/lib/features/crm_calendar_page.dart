@@ -343,13 +343,14 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     _CalendarItemKind kind, {
     int? id,
     bool offline = false,
+    Json? draft,
   }) async {
     if (_openingEditor || _session != widget.api.sessionRevision) return;
     final day = _day;
     setState(() => _openingEditor = true);
     try {
       final record = id == null
-          ? null
+          ? (draft?['body'] as Json?)
           : await widget.api.request(
                   'GET',
                   '/crm/${kind.name}/$id',
@@ -379,6 +380,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                   initialStart: initial,
                   drafts: _drafts,
                   offline: offline,
+                  draftKey: draft?['key'] as String?,
                 ),
         ),
       );
@@ -750,6 +752,10 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                     itemCount: drafts.length,
                     itemBuilder: (context, index) {
                       final draft = drafts[index];
+                      final canCorrect =
+                          widget.allowCreate &&
+                          !_openingEditor &&
+                          CrmOfflineEdits.canCorrectCalendarActivity(draft);
                       return ListTile(
                         title: Text(
                           '${draft['title'] ?? draft['body']['title'] ?? draft['body']['phone_number']}',
@@ -757,14 +763,33 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                         subtitle: Text(
                           '${draft['error'] ?? 'Waiting to sync'}',
                         ),
-                        trailing: draft['status'] == 409
-                            ? IconButton(
-                                tooltip: 'Discard conflicting change',
-                                onPressed: () =>
-                                    _discardConflict(draft['key'] as String),
-                                icon: const Icon(Icons.delete_outline),
+                        onTap: canCorrect
+                            ? () => _openEditor(
+                                _CalendarItemKind.values.byName(
+                                  draft['entity'] as String,
+                                ),
+                                draft: draft,
+                                offline: true,
                               )
                             : null,
+                        trailing: draft['status'] == 409
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (canCorrect)
+                                    const Icon(Icons.edit_outlined),
+                                  IconButton(
+                                    tooltip: 'Discard conflicting change',
+                                    onPressed: () => _discardConflict(
+                                      draft['key'] as String,
+                                    ),
+                                    icon: const Icon(Icons.delete_outline),
+                                  ),
+                                ],
+                              )
+                            : (canCorrect
+                                  ? const Icon(Icons.edit_outlined)
+                                  : null),
                       );
                     },
                   ),

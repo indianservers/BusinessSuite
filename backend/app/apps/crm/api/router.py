@@ -9189,7 +9189,10 @@ def create_record(
                 validate_engagement(resource.model, values)
                 conflicts = availability(values["start_time"], values["end_time"], None, db, current_user)
                 if conflicts["total"]:
-                    raise HTTPException(409, "This meeting overlaps your calendar. Review the date before sending it.")
+                    raise HTTPException(409, {
+                        "code": "meeting_overlap",
+                        "message": "This meeting overlaps your calendar. Review the date before sending it.",
+                    })
             return create_record_operation(canonical, payload, db, current_user, commit=False)
 
         return perform_offline_operation(

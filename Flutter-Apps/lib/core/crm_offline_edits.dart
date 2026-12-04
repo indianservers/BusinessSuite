@@ -152,6 +152,29 @@ class CrmOfflineEdits {
     await _storage.write(key: _key, value: jsonEncode(rows));
   });
 
+  static bool canCorrectCalendarActivity(Json entry) =>
+      (entry['entity'] == 'meetings' || entry['entity'] == 'calls') &&
+      (entry['status'] == 422 || entry['error_code'] == 'meeting_overlap');
+
+  Future<void> correctCalendarActivity(String key, Json body, String branch) =>
+      _serialized(() async {
+        final rows = await _read();
+        final draft = rows[key] as Json?;
+        if (!key.startsWith(_calendarTaskPrefix) ||
+            draft == null ||
+            draft['branch'] != branch ||
+            !canCorrectCalendarActivity(draft)) {
+          throw StateError('This calendar draft changed. Reopen it first.');
+        }
+        rows[key] = {
+          'body': body,
+          'branch': branch,
+          'entity': draft['entity'],
+          'operation': draft['operation'],
+        };
+        await _storage.write(key: _key, value: jsonEncode(rows));
+      });
+
   Future<void> enqueueCalendarReschedule({
     required int id,
     required String title,
@@ -355,6 +378,9 @@ class CrmOfflineEdits {
           }
           edit['error'] = failure.toString();
           if (creating || calendarTask) edit['status'] = failure.status;
+          if (calendarTask && failure.code != null) {
+            edit['error_code'] = failure.code;
+          }
         }
         if (taskId != null && session == api.sessionRevision) {
           if (confirmedTask != null) {

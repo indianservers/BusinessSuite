@@ -33,10 +33,16 @@ class SecureSessionStore implements SessionStore {
 }
 
 class ApiFailure implements Exception {
-  ApiFailure(this.message, [this.status, this.connectionFailure = false]);
+  ApiFailure(
+    this.message, [
+    this.status,
+    this.connectionFailure = false,
+    this.code,
+  ]);
   final String message;
   final int? status;
   final bool connectionFailure;
+  final String? code;
   @override
   String toString() => message;
 }
@@ -344,6 +350,9 @@ class ApiClient {
         DioExceptionType.receiveTimeout,
         DioExceptionType.sendTimeout,
       }.contains(error.type),
+      detail is Map && detail['code'] is String
+          ? detail['code'] as String
+          : null,
     );
   }
 }

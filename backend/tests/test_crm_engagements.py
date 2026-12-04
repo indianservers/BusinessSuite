@@ -28,8 +28,14 @@ def test_offline_engagement_receipts_replay_before_checking_overlap(client, head
     replay = meeting(client, operation_header)
     assert first.status_code == replay.status_code == 201, (first.text, replay.text)
     assert first.json()['id'] == replay.json()['id']
-    conflict = meeting(client, {**headers, 'X-Offline-Operation': str(uuid4())})
+    conflict_headers = {**headers, 'X-Offline-Operation': str(uuid4())}
+    conflict = meeting(client, conflict_headers)
     assert conflict.status_code == 409, conflict.text
+    assert conflict.json()['detail']['code'] == 'meeting_overlap'
+    corrected = meeting(client, conflict_headers,
+                        start_time='2026-11-07T11:00:00Z', end_time='2026-11-07T12:00:00Z')
+    assert corrected.status_code == 201, corrected.text
+    assert corrected.json()['id'] != first.json()['id']
     changed = meeting(client, operation_header, title='A different meeting')
     assert changed.status_code == 409, changed.text
 
