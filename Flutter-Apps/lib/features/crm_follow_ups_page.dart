@@ -53,6 +53,7 @@ Future<bool?> showCreateFollowUp(
   required ApiClient api,
   required Map<String, String> headers,
   Json? customer,
+  Future<void> Function(Json)? saveDraft,
 }) {
   final revision = api.sessionRevision;
   return showDialog<bool>(
@@ -63,6 +64,7 @@ Future<bool?> showCreateFollowUp(
       headers: headers,
       revision: revision,
       customer: customer,
+      saveDraft: saveDraft,
     ),
   );
 }
@@ -937,12 +939,14 @@ class _CreateFollowUp extends StatefulWidget {
     required this.headers,
     required this.revision,
     this.customer,
+    this.saveDraft,
   });
 
   final ApiClient api;
   final Map<String, String> headers;
   final int revision;
   final Json? customer;
+  final Future<void> Function(Json)? saveDraft;
 
   @override
   State<_CreateFollowUp> createState() => _CreateFollowUpState();
@@ -996,14 +1000,7 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
       _error = null;
     });
     try {
-      await widget.api.request(
-        'POST',
-        '/follow-ups',
-        scopeHeaders: {
-          ...widget.headers,
-          'X-Offline-Operation': _operation ??= const Uuid().v4(),
-        },
-        data: {
+      final payload = <String, dynamic>{
           'title': _title.text.trim(),
           'customer_id': _customer!['id'],
           'required': true,
@@ -1012,8 +1009,18 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
           'priority': _priority,
           'contact_method': _method,
           'notes': _notes.text.trim(),
-        },
-      );
+      };
+      if (widget.saveDraft case final save?) {
+        await save(payload);
+      } else {
+        await widget.api.request(
+          'POST', '/follow-ups', data: payload,
+          scopeHeaders: {
+            ...widget.headers,
+            'X-Offline-Operation': _operation ??= const Uuid().v4(),
+          },
+        );
+      }
       if (mounted && widget.revision == widget.api.sessionRevision) {
         Navigator.pop(context, true);
       }
@@ -1028,6 +1035,10 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
               ? 'Save could not be confirmed. Retry to check the same follow-up.'
               : error.message;
         });
+      }
+    } catch (_) {
+      if (mounted && widget.revision == widget.api.sessionRevision) {
+        setState(() => _error = 'Could not save the follow-up on this device.');
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -1151,6 +1162,7 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
         child: Text(switch ((_saving, _uncertain)) {
           (true, _) => 'Saving…',
           (false, true) => 'Retry save',
+          _ when widget.saveDraft != null => 'Save draft',
           _ => 'Schedule follow-up',
         }),
       ),

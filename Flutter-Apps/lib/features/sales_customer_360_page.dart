@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
+import '../core/customer_follow_up_drafts.dart';
 import '../core/models.dart';
 import 'crm_contact_page.dart';
 import 'crm_customer_page.dart';
@@ -34,10 +35,18 @@ typedef _Snapshot = ({Json? record, bool live});
 class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
   late bool _offline = widget.offline;
   late Future<_Snapshot> _summary = _loadSummary();
+  late final _drafts = widget.cacheScope == null
+      ? null
+      : CustomerFollowUpDrafts(widget.cacheScope!);
+  late Future<List<Json>> _queued = _readDrafts();
   int _refreshCount = 0;
   int _initialTab = 0;
 
   String get _path => '/record-360/company/${widget.customerId}';
+  String? get _branch => widget.scopeHeaders['X-Suite-Branch'];
+
+  Future<List<Json>> _readDrafts() async =>
+      await _drafts?.entriesFor(widget.customerId, _branch) ?? [];
 
   Future<_Snapshot> _loadSummary() => loadCrmDetail(
     api: widget.api,
@@ -47,33 +56,108 @@ class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
     offline: _offline,
     query: const {'source': 'srm'},
     project: (record) => {
-      for (final key in ['name', 'status', 'fields', 'projects', 'relations'])
+      for (final key in [
+        'name',
+        'status',
+        'fields',
+        'projects',
+        'relations',
+        'can_schedule_follow_up',
+      ])
         key: record[key],
     },
   );
 
+  Future<_Snapshot> _syncAndLoad() async {
+    final revision = widget.api.sessionRevision;
+    try {
+      await _drafts?.sync(
+        widget.api,
+        customer: widget.customerId,
+        branch: _branch,
+      );
+    } catch (_) {
+      // A local draft storage failure must not hide the customer record.
+    }
+    if (!mounted || revision != widget.api.sessionRevision) {
+      return (record: null, live: false);
+    }
+    setState(() {
+      _queued = _readDrafts();
+    });
+    return _loadSummary();
+  }
+
   void _refresh({int tab = 0}) => setState(() {
     _offline = false;
-    _summary = _loadSummary();
+    _summary = _syncAndLoad();
     _initialTab = tab;
     _refreshCount++;
   });
 
-  Future<void> _schedule(Json record) async {
+  Future<void> _schedule(Json record, {required bool offline}) async {
     final revision = widget.api.sessionRevision;
     final saved = await showCreateFollowUp(
       context,
       api: widget.api,
       headers: widget.scopeHeaders,
       customer: {'id': widget.customerId, 'name': record['name']},
+      saveDraft: offline
+          ? (payload) => _drafts!.enqueue(payload, branch: _branch)
+          : null,
     );
     if (!mounted || saved != true || revision != widget.api.sessionRevision) {
       return;
     }
-    _refresh(tab: 1);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Follow-up scheduled.')));
+    if (offline) {
+      setState(() {
+        _queued = _readDrafts();
+      });
+    } else {
+      _refresh(tab: 1);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          offline ? 'Follow-up saved for sync.' : 'Follow-up scheduled.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showDrafts(List<Json> drafts) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('Saved follow-ups')),
+            for (final draft in drafts)
+              ListTile(
+                title: Text('${(draft['payload'] as Json)['title']}'),
+                subtitle: Text('${draft['error'] ?? 'Awaiting sync'}'),
+                trailing: draft['error'] == null
+                    ? null
+                    : TextButton(
+                        onPressed: () async {
+                          await _drafts!.discardRejected(
+                            draft['operation'] as String,
+                          );
+                          if (sheet.mounted) Navigator.pop(sheet);
+                          if (mounted) {
+                            setState(() {
+                              _queued = _readDrafts();
+                            });
+                          }
+                        },
+                        child: const Text('Discard'),
+                      ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -118,12 +202,29 @@ class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
                   ].join(' · '),
                 ),
               ),
-              if (result.live && record['can_schedule_follow_up'] == true)
+              FutureBuilder<List<Json>>(
+                future: _queued,
+                builder: (context, snapshot) {
+                  final drafts = snapshot.data ?? [];
+                  if (drafts.isEmpty) return const SizedBox.shrink();
+                  return ListTile(
+                    title: Text('Saved follow-ups (${drafts.length})'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _showDrafts(drafts),
+                  );
+                },
+              ),
+              if ((result.live || _drafts != null) &&
+                  record['can_schedule_follow_up'] == true)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: OutlinedButton(
-                    onPressed: () => _schedule(record),
-                    child: const Text('Schedule follow-up'),
+                    onPressed: () => _schedule(record, offline: !result.live),
+                    child: Text(
+                      result.live
+                          ? 'Schedule follow-up'
+                          : 'Draft follow-up offline',
+                    ),
                   ),
                 ),
               const TabBar(

@@ -2,17 +2,48 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:business_suite_mobile/core/api_client.dart';
+import 'package:business_suite_mobile/core/customer_follow_up_drafts.dart';
 import 'package:business_suite_mobile/features/crm_follow_ups_page.dart';
 import 'package:business_suite_mobile/features/sales_customer_360_page.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
+  test('Saved customer follow-up retries with its original operation', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    FlutterSecureStorage.setMockInitialValues({});
+    const scope = '["https://example.test/api/v1",5,7]';
+    final requests = <RequestOptions>[];
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        requests.add(request);
+        return requests.length == 1 ? response({}, 503) : response({'id': 52}, 201);
+      }),
+    );
+    await api.acceptTokens({'access_token': 'qa', 'refresh_token': 'qa'});
+    await CustomerFollowUpDrafts(scope).enqueue({'customer_id': 19, 'title': 'Call'}, branch: '6');
+    final reloaded = CustomerFollowUpDrafts(scope);
+    expect(await reloaded.entriesFor(19, '8'), isEmpty);
+    await reloaded.sync(api);
+    expect(await reloaded.entriesFor(19, '6'), hasLength(1));
+    await CustomerFollowUpDrafts(scope).sync(api);
+    expect(await reloaded.entriesFor(19, '6'), isEmpty);
+    expect(requests, hasLength(2));
+    expect(requests.first.headers['X-Offline-Operation'], isNotEmpty);
+    expect(requests.last.headers, containsPair('X-Offline-Operation', requests.first.headers['X-Offline-Operation']));
+    expect(requests.last.headers, containsPair('X-Suite-Organization', '7'));
+    expect(requests.last.headers, containsPair('X-Suite-Branch', '6'));
+    expect(requests.first.data, requests.last.data);
+  });
+
   testWidgets('Sales Customer 360 schedules for the displayed customer', (
     tester,
   ) async {

@@ -5279,7 +5279,7 @@ void main() {
     const orderPath = '/srm/sales-orders/1';
     const customerPath = '/record-360/company/19';
     const headers = {'X-Suite-Branch': '6'};
-    final scope = 'customer-360-qa-${DateTime.now().microsecondsSinceEpoch}';
+    final scope = jsonEncode(['https://example.test/api/v1', DateTime.now().microsecondsSinceEpoch, 7]);
     final requests = <String>[];
     final api = ApiClient(
       baseUrl: 'https://example.test/api/v1',
@@ -5301,11 +5301,13 @@ void main() {
           '/crm/contacts/14' => response({'full_name': 'QA buyer', 'job_title': 'Purchasing lead'}),
           '$customerPath/work' => response({'items': [{'title': 'QA customer follow-up', 'source': 'service_followup', 'source_id': 52}]}),
           '/follow-ups/52' => response({'title': 'QA customer follow-up', 'status': 'Due', 'customer_name': 'QA Customer 360', 'activities': [{'action': 'created', 'actor_name': 'Sales coordinator'}]}),
+          '/follow-ups' => response({'id': 53}, 201),
           '$customerPath/events' => response({'items': [{'title': 'QA customer note', 'body': 'Confirmed delivery window', 'source': 'crm'}]}),
           _ => throw StateError(request.path),
         };
       }),
     );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'device-qa'});
 
     Future<Finder> visible(String text) async {
       final finder = find.text(text).hitTestable();
@@ -5339,6 +5341,33 @@ void main() {
       await tester.tap(await visible('History'));
       await tester.tap(await visible('QA customer note'));
       await visible('Confirmed delivery window');
+      if (offline) {
+        await tester.tap(await visible('Summary'));
+        await tester.tap(await visible('Draft follow-up offline'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.widgetWithText(TextField, 'Purpose / next action'), 'Offline delivery call');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        for (final label in ['Choose due date and time', 'OK', 'OK', 'Save draft']) {
+          final target = find.text(label).last;
+          await tester.ensureVisible(target);
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+        await visible('Saved follow-ups (1)');
+        expect(requests.where((path) => path == '/follow-ups'), isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(MaterialApp(home: SalesOrderPage(
+          api: api, summary: const {'id': 1}, offline: true,
+          cacheScope: scope, scopeHeaders: headers,
+        )));
+        await tester.tap(await visible('Open customer 360'));
+        await visible('Saved follow-ups (1)');
+        await tester.tap(find.byTooltip('Refresh customer'));
+        await visible('Schedule follow-up');
+        await tester.pumpAndSettle();
+        expect(find.text('Saved follow-ups (1)'), findsNothing);
+      }
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       await flushCrmDetailWrite('$scope:$orderPath:6');
@@ -5348,7 +5377,7 @@ void main() {
       await flushCrmDetailWrite('$scope:/follow-ups/52:6');
       await flushCrmDetailWrite('$scope:$customerPath/events:6:srm:all:');
     }
-    expect(requests, [orderPath, customerPath, '/crm/contacts/14', '$customerPath/work', '/follow-ups/52', '$customerPath/events']);
+    expect(requests, [orderPath, customerPath, '/crm/contacts/14', '$customerPath/work', '/follow-ups/52', '$customerPath/events', '/follow-ups', customerPath]);
   });
 
   testWidgets('Android saves and reopens stock, sales, and CRM details offline', (

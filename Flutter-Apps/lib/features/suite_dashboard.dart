@@ -10,6 +10,7 @@ import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/crm_offline_edits.dart';
 import '../core/crm_ticket_drafts.dart';
+import '../core/customer_follow_up_drafts.dart';
 import '../core/inventory_manufacturing_snapshot.dart';
 import '../core/inventory_offline_creates.dart';
 import '../core/inventory_stock_receipts.dart';
@@ -388,6 +389,14 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           mounted &&
           identical(_access, accessFuture) &&
           revision == controller.api.sessionRevision) {
+        try {
+          await CustomerFollowUpDrafts(scope).sync(controller.api);
+        } catch (_) {
+          // Other queues can still sync if follow-up storage is unavailable.
+        }
+        if (!mounted ||
+            !identical(_access, accessFuture) ||
+            revision != controller.api.sessionRevision) return;
         await InventoryOfflineCreates(
           scope,
           invalidate: SuiteReadCache.invalidate,
