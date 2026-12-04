@@ -71,7 +71,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
   int _generation = 0;
   String _type = '';
   String _status = '';
-  bool _mine = false;
+  int _ownerId = 0;
   bool _openingEditor = false;
   Set<_CalendarItemKind>? _manageable;
   Future<void>? _checkingPermissions;
@@ -598,6 +598,12 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
 
   Widget _list(Json? record, {required bool live, required bool refreshing}) {
     final events = (record?['items'] as List? ?? []).cast<Json>();
+    final ownerIds = {
+      if (_ownerId > 0) _ownerId,
+      if (widget.userId case final int id when id > 0) id,
+      for (final event in events)
+        if (event['ownerId'] case final int id when id > 0) id,
+    }.toList()..sort();
     final statuses = {
       for (final event in events)
         if (event['status'] case final String value when value.isNotEmpty)
@@ -608,7 +614,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
           (event) =>
               (_type.isEmpty || event['type'] == _type) &&
               (!statuses.contains(_status) || event['status'] == _status) &&
-              (!_mine || event['ownerId'] == widget.userId),
+              (_ownerId == 0 || event['ownerId'] == _ownerId),
         )
         .toList();
     final byDay = <DateTime, List<Json>>{};
@@ -659,6 +665,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
           childrenPadding: const EdgeInsets.symmetric(horizontal: 16),
           children: [
             DropdownButtonFormField<String>(
+              key: ValueKey(('type', _type)),
               initialValue: _type,
               decoration: const InputDecoration(labelText: 'Event type'),
               items: [
@@ -682,11 +689,30 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
               ],
               onChanged: (value) => setState(() => _status = value!),
             ),
-            if (widget.userId != null)
-              SwitchListTile(
-                title: const Text('Assigned to me'),
-                value: _mine,
-                onChanged: (value) => setState(() => _mine = value),
+            DropdownButtonFormField<int>(
+              key: ValueKey(('owner', _ownerId)),
+              initialValue: _ownerId,
+              decoration: const InputDecoration(labelText: 'Owner'),
+              items: [
+                const DropdownMenuItem(value: 0, child: Text('All owners')),
+                for (final id in ownerIds)
+                  DropdownMenuItem(
+                    value: id,
+                    child: Text(
+                      id == widget.userId ? 'Assigned to me' : 'Owner $id',
+                    ),
+                  ),
+              ],
+              onChanged: (value) => setState(() => _ownerId = value!),
+            ),
+            if (_type.isNotEmpty || _status.isNotEmpty || _ownerId != 0)
+              TextButton(
+                onPressed: () => setState(() {
+                  _type = '';
+                  _status = '';
+                  _ownerId = 0;
+                }),
+                child: const Text('Reset filters'),
               ),
           ],
         ),

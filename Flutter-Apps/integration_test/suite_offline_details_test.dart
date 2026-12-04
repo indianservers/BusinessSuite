@@ -354,6 +354,15 @@ void main() {
                 'status': 'Scheduled',
                 'ownerId': 4,
               },
+              {
+                'id': 'calls:19',
+                'title': 'Account check-in',
+                'start': start,
+                'type': 'call',
+                'category': 'Call',
+                'status': 'Scheduled',
+                'ownerId': 8,
+              },
               if (request.queryParameters['startDate'] != start)
                 {
                   'id': 'calls:18',
@@ -419,6 +428,19 @@ void main() {
     final navigator = tester.state<NavigatorState>(find.byType(Navigator).last);
     expect(await navigator.maybePop(), isTrue);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Calendar filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All owners'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Owner 8').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Account check-in'), findsOneWidget);
+    expect(find.text('Renewal review'), findsNothing);
+    await tester.tap(find.text('Reset filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Calendar filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Renewal review'), findsOneWidget);
     await tester.tap(find.text('Day'));
     await tester.pumpAndSettle();
     expect(find.text('Saved agenda · offline'), findsOneWidget);
