@@ -406,16 +406,19 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
       _ => null,
     };
     final id = event['recordId'];
-    final revision = event['taskRevision'];
+    final revision = event['taskRevision'] ?? event['activityRevision'];
     final due = DateTime.tryParse('${event['start'] ?? ''}')?.toLocal();
+    final end = DateTime.tryParse('${event['end'] ?? ''}')?.toLocal();
     final queueable =
         !live &&
         widget.allowEdit &&
         _drafts != null &&
-        kind == _CalendarItemKind.tasks &&
+        kind != null &&
         id is int &&
         revision is String &&
-        due != null;
+        due != null &&
+        (kind != _CalendarItemKind.meetings ||
+            (end != null && end.isAfter(due)));
     final editable =
         live &&
         widget.allowEdit &&
@@ -459,7 +462,11 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
             if (queueable)
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Reschedule task offline'),
+                child: Text(switch (kind) {
+                  _CalendarItemKind.tasks => 'Reschedule task offline',
+                  _CalendarItemKind.calls => 'Reschedule call offline',
+                  _CalendarItemKind.meetings => 'Reschedule meeting offline',
+                }),
               ),
           ],
         ),
@@ -485,6 +492,8 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
           revision: revision,
           date: date,
           branch: _branch,
+          entity: kind.name,
+          end: end == null ? null : date.add(end.difference(due)),
         );
         if (mounted && _session == widget.api.sessionRevision) {
           setState(() {

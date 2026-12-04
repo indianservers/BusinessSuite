@@ -124,6 +124,46 @@ def test_calendar_can_retry_a_crm_task_create_and_read_it_in_the_feed(client, he
     assert current.json()['due_date'] == result.json()['due_date']
 
 
+@pytest.mark.parametrize("kind", ["calls", "meetings"])
+def test_offline_engagement_reschedules_detect_newer_changes(client, headers, kind):
+    is_meeting = kind == "meetings"
+    fields = ("start_time", "end_time") if is_meeting else ("call_time",)
+    original = {field: f"2026-11-07T{9 + index:02}:00:00Z" for index, field in enumerate(fields)}
+    payload = {"title": "Calendar review"} if is_meeting else {
+        "direction": "Outbound",
+        "phone_number": "9876543210",
+        "phone_number_country_code": "+91",
+    }
+    created = client.post(f"{ROOT}/{kind}", headers=headers, json={**payload, **original})
+    assert created.status_code == 201, created.text
+    row = created.json()
+    path = f"{ROOT}/{kind}/{row['id']}"
+    schedule = {
+        **{field: f"2026-11-08T{9 + index:02}:00:00Z" for index, field in enumerate(fields)},
+        "expected_activity_revision": row["updated_at"] or row["created_at"],
+    }
+    if is_meeting:
+        blocker = meeting(client, headers, start_time="2026-11-08T09:30:00Z",
+                          end_time="2026-11-08T10:30:00Z")
+        assert blocker.status_code == 201, blocker.text
+        overlap = client.patch(path, headers=headers, json=schedule)
+        assert overlap.status_code == 409, overlap.text
+        schedule.update(start_time="2026-11-08T11:00:00Z", end_time="2026-11-08T12:00:00Z")
+    saved = client.patch(path, headers=headers, json=schedule)
+    replay = client.patch(path, headers=headers, json=schedule)
+    assert saved.status_code == replay.status_code == 200, (saved.text, replay.text)
+    assert saved.json()["updated_at"] == replay.json()["updated_at"]
+    stale = client.patch(path, headers=headers, json={**original,
+                         "expected_activity_revision": schedule["expected_activity_revision"]})
+    assert stale.status_code == 409, stale.text
+    calendar = client.get(ROOT + '/calendar', headers=headers, params={
+        'startDate': '2026-11-08T00:00:00Z', 'endDate': '2026-11-08T23:59:59Z',
+    })
+    assert calendar.status_code == 200, calendar.text
+    event = next(event for event in calendar.json()["items"] if event["id"] == f"{kind}:{row['id']}")
+    assert event["activityRevision"] == saved.json()["updated_at"]
+
+
 def test_meeting_intervals_validated_on_create_and_partial_update(client, headers):
     assert meeting(client,headers,end_time='2026-11-07T08:00:00Z').status_code == 422
     assert meeting(client,headers,end_time='2026-11-07T09:00:00Z').status_code == 422

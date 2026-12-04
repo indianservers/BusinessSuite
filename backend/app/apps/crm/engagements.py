@@ -118,6 +118,10 @@ def permissions(user=Depends(RequirePermission("crm_view", "crm_manage", "crm_ad
 
 @router.get("/availability")
 def availability(start: datetime, end: datetime, exclude_id: int | None = Query(None, gt=0), db: Session = Depends(get_db), user=Depends(RequirePermission("crm_view", "crm_manage", "crm_admin", "crm_activities_view", "crm_activities_manage"))):
+    return meeting_conflicts(db, user, start, end, exclude_id=exclude_id)
+
+
+def meeting_conflicts(db, user, start, end, *, exclude_id=None, owner_id=None):
     crm = core()
     crm._assert_entity_permission("meetings", user, "view")
     start, end = utc(start), utc(end)
@@ -125,7 +129,7 @@ def availability(start: datetime, end: datetime, exclude_id: int | None = Query(
         raise HTTPException(422, "Choose an interval between zero and 31 days")
     resource = crm._get_resource("meetings")
     query = crm._apply_record_visibility(crm._base_query(db, resource, crm._organization_id(db, user)), resource, user, db)
-    query = query.filter(CRMMeeting.owner_user_id == user.id, CRMMeeting.start_time < end, CRMMeeting.end_time > start, ~func.lower(func.coalesce(CRMMeeting.status, "")).in_(["cancelled", "canceled", "completed", "done", "attended", "no-show", "rescheduled"]))
+    query = query.filter(CRMMeeting.owner_user_id == (owner_id if owner_id is not None else user.id), CRMMeeting.start_time < end, CRMMeeting.end_time > start, ~func.lower(func.coalesce(CRMMeeting.status, "")).in_(["cancelled", "canceled", "completed", "done", "attended", "no-show", "rescheduled"]))
     if exclude_id:
         query = query.filter(CRMMeeting.id != exclude_id)
     total = query.count()

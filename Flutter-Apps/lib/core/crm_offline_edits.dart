@@ -153,6 +153,7 @@ class CrmOfflineEdits {
   });
 
   static bool canCorrectCalendarActivity(Json entry) =>
+      entry['record_id'] == null &&
       (entry['entity'] == 'meetings' || entry['entity'] == 'calls') &&
       (entry['status'] == 422 || entry['error_code'] == 'meeting_overlap');
 
@@ -181,19 +182,41 @@ class CrmOfflineEdits {
     required String revision,
     required DateTime date,
     required String branch,
+    String entity = 'tasks',
+    DateTime? end,
   }) => _serialized(() async {
+    final fields = switch (entity) {
+      'tasks' => {'due_date': date.toUtc().toIso8601String()},
+      'calls' => {'call_time': date.toUtc().toIso8601String()},
+      'meetings' when end != null => {
+        'start_time': date.toUtc().toIso8601String(),
+        'end_time': end.toUtc().toIso8601String(),
+      },
+      _ => throw ArgumentError.value(
+        entity,
+        'entity',
+        'Unsupported calendar schedule',
+      ),
+    };
     final rows = await _read();
-    final key = '${_calendarTaskPrefix}reschedule:$branch:$id';
+    final target = entity == 'tasks' ? '$id' : '$entity:$id';
+    final key = '${_calendarTaskPrefix}reschedule:$branch:$target';
     if (rows.containsKey(key)) {
-      throw StateError('This task already has a pending schedule change.');
+      throw StateError(
+        'This calendar item already has a pending schedule change.',
+      );
     }
     rows[key] = {
       'body': {
-        'due_date': date.toUtc().toIso8601String(),
-        'expected_task_revision': revision,
+        ...fields,
+        (entity == 'tasks'
+                ? 'expected_task_revision'
+                : 'expected_activity_revision'):
+            revision,
       },
       'branch': branch,
       'record_id': id,
+      if (entity != 'tasks') 'entity': entity,
       'title': title,
     };
     await _storage.write(key: _key, value: jsonEncode(rows));

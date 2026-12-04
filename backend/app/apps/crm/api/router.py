@@ -5205,13 +5205,13 @@ def _calendar_item(
     owner_id: int | None = None,
     status_value: str | None = None,
 ) -> dict[str, Any]:
-    task_revision = (record.updated_at or record.created_at) if source == "tasks" else None
+    revision = (record.updated_at or record.created_at) if source in {"tasks", "calls", "meetings"} else None
     return {
         "id": f"{source}:{record.id}",
         "recordId": record.id,
         "source": source,
         "title": title,
-        **({"taskRevision": task_revision.isoformat()} if task_revision else {}),
+        **({("taskRevision" if source == "tasks" else "activityRevision"): revision.isoformat()} if revision else {}),
         "start": start.isoformat(),
         "end": (end or start).isoformat(),
         "type": event_type,
@@ -9403,20 +9403,34 @@ def update_record(
     before = {key: getattr(record, key) for key in _columns(resource.model) if key in IMPORTANT_UPDATE_FIELDS}
     raw_payload = payload.model_dump(exclude_unset=True)
     branch_capture = None
-    if resource.model is CRMTask and "expected_task_revision" in raw_payload:
-        expected = raw_payload.pop("expected_task_revision")
-        if not isinstance(expected, str) or set(raw_payload) != {"due_date"} or not isinstance(raw_payload["due_date"], str):
-            raise HTTPException(422, "A task revision must accompany a due date update")
-        from ..engagements import utc
+    schedule_fields = {
+        CRMTask: ("expected_task_revision", {"due_date"}),
+        CRMCallLog: ("expected_activity_revision", {"call_time"}),
+        CRMMeeting: ("expected_activity_revision", {"start_time", "end_time"}),
+    }.get(resource.model)
+    if schedule_fields and schedule_fields[0] in raw_payload:
+        revision_key, fields = schedule_fields
+        expected = raw_payload.pop(revision_key)
+        if not isinstance(expected, str) or raw_payload.keys() != fields or not all(isinstance(value, str) for value in raw_payload.values()):
+            raise HTTPException(422, "A calendar revision must accompany a schedule-only update")
+        from ..engagements import meeting_conflicts, utc, validate_engagement
 
-        due = utc(raw_payload["due_date"])
+        dates = {key: utc(value) for key, value in raw_payload.items()}
         db.refresh(record, with_for_update=True)
         _assert_record_visible(db, resource, record_id, organization_id, current_user)
         revision = record.updated_at or record.created_at
-        if utc(record.due_date) == utc(due):
+        if all(utc(getattr(record, key)) == value for key, value in dates.items()):
             return _serialize(record)
         if revision is None or revision.isoformat() != expected:
-            raise HTTPException(409, "This task changed on the server. Review its current schedule before rescheduling.")
+            raise HTTPException(409, "This calendar item changed on the server. Review its current schedule before rescheduling.")
+        if resource.model is CRMMeeting:
+            validate_engagement(resource.model, dates, record)
+            conflicts = meeting_conflicts(
+                db, current_user, dates["start_time"], dates["end_time"],
+                exclude_id=record_id, owner_id=record.owner_user_id,
+            )
+            if conflicts["total"]:
+                raise HTTPException(409, "The new time overlaps another meeting. Review the calendar before rescheduling.")
     if resource.model is CRMTicket and "expected_ticket_revision" in raw_payload:
         expected = raw_payload.pop("expected_ticket_revision")
         allowed_fields = {
