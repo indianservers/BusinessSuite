@@ -46,8 +46,12 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
   int _page = 1;
   String _search = '';
   String _status = '';
+  int _loadGeneration = 0;
+  Json? _savedWhileRefreshing;
 
   Future<({Json? record, bool live})> _load() {
+    final generation = ++_loadGeneration;
+    final session = _session;
     final query = <String, dynamic>{
       'page': _page,
       'per_page': 25,
@@ -65,6 +69,14 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
       offline: _offline,
       query: query,
       project: (row) => row,
+      shouldCache: () => _loadGeneration == generation,
+      onCached: (record) {
+        if (mounted &&
+            _loadGeneration == generation &&
+            widget.api.sessionRevision == session) {
+          setState(() => _savedWhileRefreshing = record);
+        }
+      },
       cacheKey: prefix == null
           ? null
           : '$prefix${Uri.encodeComponent(jsonEncode(query))}',
@@ -76,6 +88,7 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
 
   void _reload(int page) => setState(() {
     _page = page;
+    _savedWhileRefreshing = null;
     _tickets = _load();
   });
 
@@ -152,13 +165,17 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
               if (_session != widget.api.sessionRevision) {
                 return const SizedBox.shrink();
               }
-              if (snapshot.connectionState != ConnectionState.done) {
+              final refreshing =
+                  snapshot.connectionState != ConnectionState.done;
+              if (refreshing && _savedWhileRefreshing == null) {
                 return const Center(child: CircularProgressIndicator());
               }
-              if (snapshot.hasError) {
+              if (!refreshing && snapshot.hasError) {
                 return Center(child: Text('${snapshot.error}'));
               }
-              final result = snapshot.requireData;
+              final result = refreshing
+                  ? (record: _savedWhileRefreshing, live: false)
+                  : snapshot.requireData;
               final rows = (result.record?['items'] as List? ?? [])
                   .cast<Json>();
               final pages = result.record?['pages'] as int? ?? 1;
@@ -169,7 +186,9 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
                       onPressed: () => _open(live: true),
                       child: const Text('Create ticket'),
                     ),
-                  if (!result.live && result.record != null)
+                  if (refreshing)
+                    const Text('Saved tickets · refreshing')
+                  else if (!result.live && result.record != null)
                     const Text('Saved tickets · offline'),
                   Expanded(
                     child: rows.isEmpty

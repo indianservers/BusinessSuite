@@ -18,6 +18,7 @@ import 'package:business_suite_mobile/features/sales_billing_plan_page.dart';
 import 'package:business_suite_mobile/features/crm_contact_page.dart';
 import 'package:business_suite_mobile/features/crm_customer_page.dart';
 import 'package:business_suite_mobile/features/crm_task_page.dart';
+import 'package:business_suite_mobile/features/crm_tickets_page.dart';
 import 'package:business_suite_mobile/features/crm_deal_page.dart';
 import 'package:business_suite_mobile/features/crm_quotation_page.dart';
 import 'package:business_suite_mobile/features/crm_pipeline_page.dart';
@@ -50,6 +51,73 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Android opens saved tickets while the server refreshes', (
+    tester,
+  ) async {
+    const endpoint = '/crm/tickets';
+    const branch = '6';
+    final scope = 'tickets-${DateTime.now().microsecondsSinceEpoch}';
+    final query = Uri.encodeComponent(
+      jsonEncode({'page': 1, 'per_page': 25, 'search': ''}),
+    );
+    const ticket = {
+      'id': 81,
+      'subject': 'Warranty replacement',
+      'ticket_number': 'TCK-81',
+      'status': 'Open',
+    };
+    await SuiteReadCache.write('$scope:$endpoint:$branch:$query', [
+      {'items': [ticket], 'pages': 1},
+    ]);
+    await SuiteReadCache.write('$scope:$endpoint/81:$branch', [
+      {...ticket, 'description': 'Saved warranty claim details'},
+    ]);
+
+    final refresh = Completer<ResponseBody>();
+    final requests = <RequestOptions>[];
+    addTearDown(() {
+      if (!refresh.isCompleted) refresh.complete(response({'items': []}));
+    });
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()
+        ..httpClientAdapter = FakeAdapter((request) {
+          requests.add(request);
+          return refresh.future;
+        }),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CrmTicketsPage(
+          api: api,
+          headers: const {'X-Suite-Branch': branch},
+          cacheScope: scope,
+          offline: false,
+          canCreate: true,
+          canEdit: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Saved tickets · refreshing'), findsOneWidget);
+    expect(find.text('Create ticket'), findsNothing);
+    await tester.tap(find.text('Warranty replacement'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved warranty claim details'), findsOneWidget);
+    expect(find.text('Save ticket'), findsNothing);
+    expect(requests.single.path, endpoint);
+    expect(requests.single.headers['X-Suite-Branch'], branch);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    refresh.complete(response({'detail': 'Service unavailable'}, 503));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved tickets · offline'), findsOneWidget);
+    expect(find.text('Warranty replacement'), findsOneWidget);
+  });
+
   final engagementKinds = ValueVariant(CrmEngagementKind.values.toSet());
 
   testWidgets('Android reopens CRM activities and linked records offline', (
