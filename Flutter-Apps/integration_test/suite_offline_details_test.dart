@@ -54,6 +54,101 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android syncs a saved CRM calendar task with its original key', (
+    tester,
+  ) async {
+    const branch = '6';
+    const subject = 'Renewal task saved offline';
+    final scope = jsonEncode([
+      'https://example.test/${DateTime.now().microsecondsSinceEpoch}',
+      4,
+      7,
+    ]);
+    final day = DateTime(2026, 11, 25);
+    final writes = <RequestOptions>[];
+    var connected = false;
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()
+        ..httpClientAdapter = FakeAdapter((request) async {
+          if (request.path == '/crm/tasks') writes.add(request);
+          if (!connected) {
+            throw DioException(
+              requestOptions: request,
+              type: DioExceptionType.connectionError,
+            );
+          }
+          if (request.path == '/crm/tasks') return response({'id': 81}, 201);
+          if (request.path == '/crm/engagements/permissions') {
+            return response({'tasks': {'manage': true}});
+          }
+          return response({
+            'items': [
+              {
+                'id': 'tasks:81',
+                'recordId': 81,
+                'source': 'tasks',
+                'title': subject,
+                'type': 'task',
+                'start': writes.last.data['due_date'],
+              },
+            ],
+          });
+        }),
+    );
+    await api.acceptTokens({'access_token': 'qa', 'refresh_token': 'qa'});
+
+    Future<void> reopen() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CrmCalendarPage(
+            api: api,
+            headers: const {'X-Suite-Branch': branch},
+            cacheScope: scope,
+            offline: true,
+            initialDate: day,
+            allowCreate: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await reopen();
+    await tester.tap(find.text('Create task offline'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Title'), subject);
+    final save = find.text('Save task offline');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(writes, isEmpty);
+
+    await reopen();
+    final pending = find.text('1 pending calendar task');
+    await tester.tap(pending);
+    await tester.pumpAndSettle();
+    expect(find.text(subject), findsOneWidget);
+    final sync = find.text('Sync calendar tasks');
+    await tester.tap(sync);
+    await tester.pumpAndSettle();
+    expect(pending, findsOneWidget);
+    expect(writes, hasLength(1));
+
+    connected = true;
+    await tester.tap(sync);
+    await tester.pumpAndSettle();
+    expect(find.text(subject), findsOneWidget);
+    expect(pending, findsNothing);
+    expect(writes, hasLength(2));
+    expect(writes.last.data, writes.first.data);
+    expect(writes.last.data['import_key'], isNotEmpty);
+    expect(writes.last.headers['X-Suite-Organization'], '7');
+    expect(writes.last.headers['X-Suite-Branch'], branch);
+  });
+
   testWidgets('Android opens the CRM agenda from its saved day and branch', (
     tester,
   ) async {

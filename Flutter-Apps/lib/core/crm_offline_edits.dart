@@ -10,6 +10,7 @@ import 'models.dart';
 import 'suite_read_cache.dart';
 
 class CrmOfflineEdits {
+  static const _calendarTaskPrefix = 'calendar-task:';
   CrmOfflineEdits(String scope, {this.onTaskSynced})
     : _scope = scope,
       _key = 'crm_edits_${Uri.encodeComponent(scope)}',
@@ -113,6 +114,23 @@ class CrmOfflineEdits {
       if (row.key.startsWith('create:')) {...row.value as Json, 'key': row.key},
   ];
 
+  Future<List<Json>> calendarTaskDrafts(String branch) async => [
+    for (final row in (await _read()).entries)
+      if (row.key.startsWith(_calendarTaskPrefix) &&
+          (row.value as Json)['branch'] == branch)
+        row.value as Json,
+  ];
+
+  Future<void> enqueueCalendarTask(
+    String operation,
+    Json body,
+    String branch,
+  ) => _serialized(() async {
+    final rows = await _read();
+    rows['$_calendarTaskPrefix$operation'] = {'body': body, 'branch': branch};
+    await _storage.write(key: _key, value: jsonEncode(rows));
+  });
+
   Future<void> enqueueCreation(
     String operation,
     Json payload, {
@@ -173,6 +191,8 @@ class CrmOfflineEdits {
     int? leadId,
     int? onlyTask,
     int? onlyCustomer,
+    bool onlyCalendarTasks = false,
+    String? calendarBranch,
     void Function()? onCreated,
   }) {
     final session = api.sessionRevision;
@@ -189,6 +209,8 @@ class CrmOfflineEdits {
         if (!api.hasSession || session != api.sessionRevision) return;
         final edit = rows[id] as Json?;
         if (edit == null || edit['error'] != null) continue;
+        final calendarTask = id.startsWith(_calendarTaskPrefix);
+        if (onlyCalendarTasks != calendarTask) continue;
         final creating = id.startsWith('create:');
         final customer = id.startsWith('customer:');
         if (customer && edit['operation'] == null) {
@@ -198,6 +220,11 @@ class CrmOfflineEdits {
         }
         final customerPath = '/master-data/companies/${id.split(':').last}';
         final branch = edit['branch'] as String? ?? '';
+        if (calendarTask &&
+            calendarBranch != null &&
+            calendarBranch != branch) {
+          continue;
+        }
         final taskId = id.startsWith('task:')
             ? int.tryParse(id.substring(5))
             : null;
@@ -205,8 +232,10 @@ class CrmOfflineEdits {
         Json? confirmedCustomer;
         try {
           final response = await api.request(
-            creating ? 'POST' : 'PATCH',
-            taskId != null
+            creating || calendarTask ? 'POST' : 'PATCH',
+            calendarTask
+                ? '/crm/tasks'
+                : taskId != null
                 ? '/project-management/tasks/$taskId'
                 : creating
                 ? '/crm/lead-management/leads'
@@ -214,7 +243,12 @@ class CrmOfflineEdits {
                 ? customerPath
                 : '/crm/lead-management/leads/$id',
             query: customer ? const {'source': 'crm'} : null,
-            scopeHeaders: taskId != null
+            scopeHeaders: calendarTask
+                ? {
+                    'X-Suite-Organization': _company,
+                    if (branch.isNotEmpty) 'X-Suite-Branch': branch,
+                  }
+                : taskId != null
                 ? {
                     ...creationHeaders(edit['operation'] as String),
                     if (edit['branch'] case final String branch
@@ -229,7 +263,9 @@ class CrmOfflineEdits {
                     if (customer)
                       'X-Offline-Operation': edit['operation'] as String,
                   },
-            data: taskId == null && !customer ? edit : edit['body'],
+            data: taskId == null && !customer && !calendarTask
+                ? edit
+                : edit['body'],
           );
           if (taskId != null && response is Json) confirmedTask = response;
           if (customer && response is Json) confirmedCustomer = response;

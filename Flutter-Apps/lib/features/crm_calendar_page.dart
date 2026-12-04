@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
+import '../core/crm_offline_edits.dart';
 import '../core/models.dart';
 import 'crm_calendar_task_form.dart';
 import 'crm_engagements_page.dart';
@@ -72,6 +73,12 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
   bool _openingEditor = false;
   Set<_CalendarItemKind>? _manageable;
   Future<void>? _checkingPermissions;
+  late final _drafts = widget.cacheScope == null
+      ? null
+      : CrmOfflineEdits(widget.cacheScope!);
+  String get _branch => widget.headers['X-Suite-Branch'] ?? '';
+  late var _pendingTasks = _drafts?.calendarTaskDrafts(_branch);
+  bool _syncingTasks = false;
 
   DateTime _shift(DateTime day, int days) =>
       DateTime(day.year, day.month, day.day + days);
@@ -171,7 +178,33 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     _status = '';
     _cached = null;
     _events = _load();
+    _pendingTasks = _drafts?.calendarTaskDrafts(_branch);
   });
+
+  Future<void> _refresh() async {
+    if (_syncingTasks) return;
+    setState(() => _syncingTasks = true);
+    try {
+      if (widget.allowCreate) {
+        await _drafts?.sync(
+          widget.api,
+          onlyCalendarTasks: true,
+          calendarBranch: _branch,
+        );
+      }
+    } catch (error) {
+      if (mounted && _session == widget.api.sessionRevision) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    } finally {
+      if (mounted && _session == widget.api.sessionRevision) {
+        _syncingTasks = false;
+        _openDay(_day, reconnect: true);
+      }
+    }
+  }
 
   void _move(int direction) {
     final range = _range;
@@ -304,7 +337,11 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     _ => Icons.event_note,
   };
 
-  Future<void> _openEditor(_CalendarItemKind kind, {int? id}) async {
+  Future<void> _openEditor(
+    _CalendarItemKind kind, {
+    int? id,
+    bool offline = false,
+  }) async {
     if (_openingEditor || _session != widget.api.sessionRevision) return;
     final day = _day;
     setState(() => _openingEditor = true);
@@ -328,6 +365,8 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                   headers: widget.headers,
                   initialDue: initial,
                   record: record,
+                  drafts: _drafts,
+                  offline: offline,
                 )
               : CrmEngagementForm(
                   api: widget.api,
@@ -453,6 +492,13 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
               child: Text('Create calendar item'),
             ),
           ),
+        if (!live && !refreshing && widget.allowCreate && _drafts != null)
+          TextButton(
+            onPressed: _openingEditor
+                ? null
+                : () => _openEditor(_CalendarItemKind.tasks, offline: true),
+            child: const Text('Create task offline'),
+          ),
         ExpansionTile(
           title: const Text('Calendar filters'),
           childrenPadding: const EdgeInsets.symmetric(horizontal: 16),
@@ -540,7 +586,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
         ),
         IconButton(
           tooltip: 'Refresh calendar',
-          onPressed: () => _openDay(_day, reconnect: true),
+          onPressed: _syncingTasks ? null : _refresh,
           icon: const Icon(Icons.refresh),
         ),
       ],
@@ -584,6 +630,44 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
               icon: const Icon(Icons.chevron_right),
             ),
           ],
+        ),
+        FutureBuilder(
+          future: _pendingTasks,
+          builder: (context, snapshot) {
+            final drafts = snapshot.data ?? const <Json>[];
+            if (drafts.isEmpty || _session != widget.api.sessionRevision) {
+              return const SizedBox.shrink();
+            }
+            return ExpansionTile(
+              title: Text(
+                drafts.length == 1
+                    ? '1 pending calendar task'
+                    : '${drafts.length} pending calendar tasks',
+              ),
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 160),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: drafts.length,
+                    itemBuilder: (context, index) {
+                      final draft = drafts[index];
+                      return ListTile(
+                        title: Text('${draft['body']['title']}'),
+                        subtitle: Text('${draft['error'] ?? 'Waiting to sync'}'),
+                      );
+                    },
+                  ),
+                ),
+                TextButton(
+                  onPressed: _syncingTasks || !widget.allowCreate
+                      ? null
+                      : _refresh,
+                  child: const Text('Sync calendar tasks'),
+                ),
+              ],
+            );
+          },
         ),
         Expanded(
           child: FutureBuilder(

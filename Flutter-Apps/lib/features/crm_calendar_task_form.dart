@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
+import '../core/crm_offline_edits.dart';
 import '../core/models.dart';
 import 'crm_engagements_page.dart' show pickCrmActivityTime;
 
@@ -12,12 +13,16 @@ class CrmCalendarTaskForm extends StatefulWidget {
     required this.headers,
     required this.initialDue,
     this.record,
+    this.drafts,
+    this.offline = false,
   });
 
   final ApiClient api;
   final Map<String, String> headers;
   final DateTime initialDue;
   final Json? record;
+  final CrmOfflineEdits? drafts;
+  final bool offline;
 
   @override
   State<CrmCalendarTaskForm> createState() => _CrmCalendarTaskFormState();
@@ -51,17 +56,32 @@ class _CrmCalendarTaskFormState extends State<CrmCalendarTaskForm> {
       _error = null;
     });
     final id = widget.record?['id'];
+    final data = {
+      ..._values,
+      'due_date': _due.toUtc().toIso8601String(),
+      if (id == null) 'import_key': _operation,
+    };
     try {
-      await widget.api.request(
-        id == null ? 'POST' : 'PATCH',
-        '/crm/tasks${id == null ? '' : '/$id'}',
-        scopeHeaders: widget.headers,
-        data: {
-          ..._values,
-          'due_date': _due.toUtc().toIso8601String(),
-          if (id == null) 'import_key': _operation,
-        },
-      );
+      if (widget.offline && id == null && widget.drafts != null) {
+        await _queue(data);
+      } else {
+        try {
+          await widget.api.request(
+            id == null ? 'POST' : 'PATCH',
+            '/crm/tasks${id == null ? '' : '/$id'}',
+            scopeHeaders: widget.headers,
+            data: data,
+          );
+        } on ApiFailure catch (error) {
+          if (!error.connectionFailure ||
+              id != null ||
+              widget.drafts == null ||
+              widget.api.sessionRevision != _revision) {
+            rethrow;
+          }
+          await _queue(data);
+        }
+      }
       if (mounted && widget.api.sessionRevision == _revision) {
         Navigator.pop(context, true);
       }
@@ -71,6 +91,12 @@ class _CrmCalendarTaskFormState extends State<CrmCalendarTaskForm> {
       if (mounted) setState(() => _saving = false);
     }
   }
+
+  Future<void> _queue(Json data) => widget.drafts!.enqueueCalendarTask(
+    _operation,
+    data,
+    widget.headers['X-Suite-Branch'] ?? '',
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -143,7 +169,13 @@ class _CrmCalendarTaskFormState extends State<CrmCalendarTaskForm> {
                 if (_error != null) Text(_error!),
                 FilledButton(
                   onPressed: _saving ? null : _save,
-                  child: Text(_saving ? 'Saving…' : 'Save task'),
+                  child: Text(
+                    _saving
+                        ? 'Saving…'
+                        : widget.offline
+                        ? 'Save task offline'
+                        : 'Save task',
+                  ),
                 ),
               ],
             ),

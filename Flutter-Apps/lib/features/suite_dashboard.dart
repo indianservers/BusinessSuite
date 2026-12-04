@@ -358,6 +358,12 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           revision == controller.api.sessionRevision) {
         await edits.sync(controller.api);
       }
+      if (_canWriteCrm(access, 'create', _calendarActivityPermissions) &&
+          mounted &&
+          identical(_access, accessFuture) &&
+          revision == controller.api.sessionRevision) {
+        await edits.sync(controller.api, onlyCalendarTasks: true);
+      }
       final canCreateTicket = _canWriteCrm(access, 'create', _ticketPermissions);
       final canEditTicket = _canWriteCrm(access, 'edit', _ticketPermissions);
       if ((canCreateTicket || canEditTicket) &&
@@ -528,6 +534,11 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
   }
 
   static const _ticketPermissions = {'crm_manage', 'crm_admin'};
+  static const _calendarActivityPermissions = {
+    'crm_activities_manage',
+    'crm_manage',
+    'crm_admin',
+  };
 
   bool _canWriteCrm(
     Json access,
@@ -713,12 +724,17 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           _ticketPermissions,
           allowOffline: true,
         ),
-        canCreateCalendarActivities: _canWriteCrm(access, 'create', const {
-          'crm_activities_manage', 'crm_manage', 'crm_admin',
-        }),
-        canEditCalendarActivities: _canWriteCrm(access, 'edit', const {
-          'crm_activities_manage', 'crm_manage', 'crm_admin',
-        }),
+        canCreateCalendarActivities: _canWriteCrm(
+          access,
+          'create',
+          _calendarActivityPermissions,
+          allowOffline: true,
+        ),
+        canEditCalendarActivities: _canWriteCrm(
+          access,
+          'edit',
+          _calendarActivityPermissions,
+        ),
         canEditTickets: _canWriteCrm(
           access,
           'edit',
