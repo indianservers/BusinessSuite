@@ -16,6 +16,7 @@ void main() {
     final meeting = kind == CrmEngagementKind.meetings;
     var checkedAvailability = false;
     final writes = <RequestOptions>[];
+    final followUps = <RequestOptions>[];
     final api = ApiClient(
       baseUrl: 'https://example.test/api/v1',
       store: MemoryStore(),
@@ -30,9 +31,25 @@ void main() {
             checkedAvailability = true;
             return response({'total': 1});
           }
+          if (request.path == '/crm/leads') {
+            return response({
+              'items': [
+                {'id': 42, 'name': 'Warehouse lead'},
+              ],
+            });
+          }
+          if (request.path == '/crm/engagements/${kind.name}/7/follow-up') {
+            followUps.add(request);
+            return response({'id': 8}, 201);
+          }
           expect(request.path, kind.endpoint);
           if (request.method == 'GET') {
-            return response({'items': [], 'pages': 0});
+            return response({
+              'items': [
+                if (writes.isNotEmpty) {'id': 7, 'title': 'Warehouse activity'},
+              ],
+              'pages': 1,
+            });
           }
           writes.add(request);
           return response({'id': 7}, 201);
@@ -40,7 +57,7 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
-        home: CrmEngagementsPage(api: api, kind: kind),
+        home: CrmEngagementsPage(api: api, kind: kind, canCreateFollowUp: true),
       ),
     );
     await tester.pumpAndSettle();
@@ -51,6 +68,16 @@ void main() {
       meeting ? 'Warehouse review' : '9876543210',
     );
     final save = find.text('Save to CRM');
+    final link = find.text('Related record');
+    await tester.scrollUntilVisible(
+      link,
+      140,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Warehouse lead'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       save,
       180,
@@ -66,11 +93,28 @@ void main() {
     }
     expect(checkedAvailability, meeting);
     expect(writes.single.method, 'POST');
+    expect(writes.single.data['lead_id'], 42);
     expect(writes.single.data[kind.dateField], endsWith('Z'));
     expect(
       writes.single.data[meeting ? 'title' : 'phone_number'],
       meeting ? 'Warehouse review' : '9876543210',
     );
     expect(find.text('Saved to CRM.'), findsOneWidget);
+    await tester.tap(find.text('Warehouse activity'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create follow-up task'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose due date and time'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save follow-up'));
+    await tester.pumpAndSettle();
+    expect(followUps.single.method, 'POST');
+    expect(followUps.single.data['title'], 'Follow up: Warehouse activity');
+    expect(followUps.single.data['due'], endsWith('Z'));
+    expect(find.text('Follow-up task saved.'), findsOneWidget);
   }, variant: kinds);
 }

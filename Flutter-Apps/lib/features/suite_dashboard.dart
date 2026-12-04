@@ -3305,6 +3305,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                 builder: (_) => CrmEngagementsPage(
                   api: widget.controller.api,
                   kind: kind,
+                  canCreateFollowUp: widget.canCreateFollowUps,
                   cacheScope: widget.cachePrefix,
                   headers: widget.scopeHeaders,
                   offline: _offlineOnly || _usedSavedFallback,

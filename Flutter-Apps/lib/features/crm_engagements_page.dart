@@ -4,6 +4,32 @@ import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 
+const _relatedEntities = {
+  'lead': 'leads',
+  'contact': 'contacts',
+  'company': 'companies',
+  'deal': 'deals',
+};
+
+Future<DateTime?> _pickEngagementTime(
+  BuildContext context,
+  DateTime current,
+) async {
+  final day = await showDatePicker(
+    context: context,
+    initialDate: current,
+    firstDate: DateTime(2000),
+    lastDate: DateTime(2100, 12, 31),
+  );
+  if (!context.mounted || day == null) return null;
+  final time = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay.fromDateTime(current),
+  );
+  if (time == null) return null;
+  return DateTime(day.year, day.month, day.day, time.hour, time.minute);
+}
+
 enum CrmEngagementKind {
   calls('Calls', 'call_time'),
   meetings('Meetings', 'start_time');
@@ -22,6 +48,7 @@ class CrmEngagementsPage extends StatefulWidget {
     this.cacheScope,
     this.headers = const {},
     this.offline = false,
+    this.canCreateFollowUp = false,
   });
 
   final ApiClient api;
@@ -29,6 +56,7 @@ class CrmEngagementsPage extends StatefulWidget {
   final String? cacheScope;
   final Map<String, String> headers;
   final bool offline;
+  final bool canCreateFollowUp;
 
   @override
   State<CrmEngagementsPage> createState() => _CrmEngagementsPageState();
@@ -113,8 +141,12 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
     }
   }
 
-  Future<void> _open(Json record, {required bool editable}) async {
-    final edit = await showModalBottomSheet<bool>(
+  Future<void> _open(
+    Json record, {
+    required bool editable,
+    required bool live,
+  }) async {
+    final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -142,15 +174,36 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
                 ),
             if (editable)
               FilledButton(
-                onPressed: () => Navigator.pop(context, true),
+                onPressed: () => Navigator.pop(context, 'edit'),
                 child: const Text('Edit'),
+              ),
+            if (live && widget.canCreateFollowUp)
+              OutlinedButton(
+                onPressed: () => Navigator.pop(context, 'follow-up'),
+                child: const Text('Create follow-up task'),
               ),
           ],
         ),
       ),
     );
-    if (edit == true && mounted && _session == widget.api.sessionRevision) {
+    if (!mounted || _session != widget.api.sessionRevision) return;
+    if (action == 'edit') {
       await _edit(record);
+    } else if (action == 'follow-up') {
+      final saved = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _EngagementFollowUpDialog(
+          api: widget.api,
+          path:
+              '/crm/engagements/${widget.kind.name}/${record['id']}/follow-up',
+          headers: widget.headers,
+          title: _title(record),
+        ),
+      );
+      if (saved == true && mounted && _session == widget.api.sessionRevision) {
+        setState(() => _notice = 'Follow-up task saved.');
+      }
     }
   }
 
@@ -247,7 +300,11 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
                                   ].nonNulls.join(' · '),
                                 ),
                                 trailing: const Icon(Icons.chevron_right),
-                                onTap: () => _open(row, editable: canEdit),
+                                onTap: () => _open(
+                                  row,
+                                  editable: canEdit,
+                                  live: result.live,
+                                ),
                               );
                             },
                           ),
@@ -309,6 +366,11 @@ class _EngagementFormState extends State<_EngagementForm> {
       _date('end_time') ?? _start.add(const Duration(hours: 1));
   late String _direction = '${widget.record?['direction'] ?? 'Outbound'}';
   late String _status = '${widget.record?['status'] ?? 'Scheduled'}';
+  late final _links = <String, Object?>{
+    for (final type in _relatedEntities.keys)
+      '${type}_id': widget.record?['${type}Id'] ?? widget.record?['${type}_id'],
+  };
+  String? _linkedName;
   bool _saving = false;
   String? _error;
 
@@ -323,31 +385,33 @@ class _EngagementFormState extends State<_EngagementForm> {
 
   Future<void> _pickTime(bool end) async {
     final current = end ? _end : _start;
-    final day = await showDatePicker(
-      context: context,
-      initialDate: current,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100, 12, 31),
-    );
-    if (!mounted || day == null) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(current),
-    );
-    if (!mounted || time == null) return;
-    final value = DateTime(
-      day.year,
-      day.month,
-      day.day,
-      time.hour,
-      time.minute,
-    );
+    final value = await _pickEngagementTime(context, current);
+    if (!mounted || value == null) return;
     setState(() {
       if (end) {
         _end = value;
       } else {
         _start = value;
       }
+    });
+  }
+
+  Future<void> _linkRecord() async {
+    final selection = await showDialog<Json>(
+      context: context,
+      builder: (_) =>
+          _EngagementLinkDialog(api: widget.api, headers: widget.headers),
+    );
+    if (!mounted ||
+        _session != widget.api.sessionRevision ||
+        selection == null) {
+      return;
+    }
+    setState(() {
+      for (final key in _links.keys) {
+        _links[key] = selection['key'] == key ? selection['id'] : null;
+      }
+      _linkedName = selection['name'] as String?;
     });
   }
 
@@ -415,6 +479,7 @@ class _EngagementFormState extends State<_EngagementForm> {
         scopeHeaders: widget.headers,
         data: {
           ..._values,
+          ..._links,
           widget.kind.dateField: _start.toUtc().toIso8601String(),
           if (_meeting) ...{
             'end_time': _end.toUtc().toIso8601String(),
@@ -527,6 +592,21 @@ class _EngagementFormState extends State<_EngagementForm> {
             ],
             _time(_meeting ? 'Starts' : 'Call time', _start, false),
             if (_meeting) _time('Ends', _end, true),
+            ListTile(
+              title: const Text('Related record'),
+              subtitle: Text(
+                _linkedName ??
+                    _links.entries
+                        .where((entry) => entry.value != null)
+                        .map(
+                          (entry) =>
+                              '${entry.key.split('_').first} #${entry.value}',
+                        )
+                        .join(', '),
+              ),
+              onTap: _saving ? null : _linkRecord,
+              trailing: const Icon(Icons.link),
+            ),
             _field('outcome', 'Outcome'),
             _field(
               _meeting ? 'description' : 'notes',
@@ -540,6 +620,231 @@ class _EngagementFormState extends State<_EngagementForm> {
           ],
         ),
       ),
+    ),
+  );
+}
+
+class _EngagementLinkDialog extends StatefulWidget {
+  const _EngagementLinkDialog({required this.api, required this.headers});
+
+  final ApiClient api;
+  final Map<String, String> headers;
+
+  @override
+  State<_EngagementLinkDialog> createState() => _EngagementLinkDialogState();
+}
+
+class _EngagementLinkDialogState extends State<_EngagementLinkDialog> {
+  final _search = TextEditingController();
+  late final _session = widget.api.sessionRevision;
+  String _type = 'lead';
+  late var _choices = _load();
+
+  Future<List<Json>> _load() async {
+    final revision = _session;
+    final result =
+        await widget.api.request(
+              'GET',
+              '/crm/${_relatedEntities[_type]}',
+              query: {'search': _search.text.trim(), 'per_page': 50},
+              scopeHeaders: widget.headers,
+            )
+            as Json;
+    if (revision != widget.api.sessionRevision) {
+      throw ApiFailure('Your session ended. Sign in again.', 401);
+    }
+    return (result['items'] as List).cast<Json>();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Link a CRM record'),
+    content: SizedBox(
+      width: 400,
+      height: 360,
+      child: Column(
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue: _type,
+            decoration: const InputDecoration(labelText: 'Record type'),
+            items: [
+              for (final type in _relatedEntities.keys)
+                DropdownMenuItem(value: type, child: Text(type)),
+            ],
+            onChanged: (value) => setState(() {
+              _type = value!;
+              _search.clear();
+              _choices = _load();
+            }),
+          ),
+          TextField(
+            controller: _search,
+            onSubmitted: (_) => setState(() => _choices = _load()),
+            decoration: InputDecoration(
+              labelText: 'Find related record',
+              suffixIcon: IconButton(
+                tooltip: 'Search related records',
+                onPressed: () => setState(() => _choices = _load()),
+                icon: const Icon(Icons.search),
+              ),
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder(
+              future: _choices,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) return Text('${snapshot.error}');
+                final rows = snapshot.requireData;
+                if (rows.isEmpty) {
+                  return const Center(child: Text('No matching records.'));
+                }
+                return ListView.builder(
+                  itemCount: rows.length,
+                  itemBuilder: (context, index) {
+                    final row = rows[index];
+                    final name =
+                        '${row['fullName'] ?? row['full_name'] ?? row['name'] ?? row['title'] ?? '#${row['id']}'}';
+                    return ListTile(
+                      title: Text(name),
+                      onTap: () => Navigator.pop(context, {
+                        'key': '${_type}_id',
+                        'id': row['id'],
+                        'name': name,
+                      }),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, <String, dynamic>{}),
+        child: const Text('Remove link'),
+      ),
+    ],
+  );
+}
+
+class _EngagementFollowUpDialog extends StatefulWidget {
+  const _EngagementFollowUpDialog({
+    required this.api,
+    required this.path,
+    required this.headers,
+    required this.title,
+  });
+
+  final ApiClient api;
+  final String path;
+  final Map<String, String> headers;
+  final String title;
+
+  @override
+  State<_EngagementFollowUpDialog> createState() =>
+      _EngagementFollowUpDialogState();
+}
+
+class _EngagementFollowUpDialogState extends State<_EngagementFollowUpDialog> {
+  late final _session = widget.api.sessionRevision;
+  late String _title = 'Follow up: ${widget.title}'.characters
+      .take(220)
+      .toString();
+  DateTime? _due;
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _save() async {
+    if (_saving ||
+        _due == null ||
+        _title.trim().isEmpty ||
+        _session != widget.api.sessionRevision) {
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.api.request(
+        'POST',
+        widget.path,
+        scopeHeaders: widget.headers,
+        data: {'title': _title.trim(), 'due': _due!.toUtc().toIso8601String()},
+      );
+      if (mounted && _session == widget.api.sessionRevision) {
+        Navigator.pop(context, true);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AlertDialog(
+      title: const Text('Create a follow-up task'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              initialValue: _title,
+              maxLength: 220,
+              enabled: !_saving,
+              decoration: const InputDecoration(labelText: 'Follow-up title'),
+              onChanged: (value) => setState(() => _title = value),
+            ),
+            TextButton(
+              onPressed: _saving
+                  ? null
+                  : () async {
+                      final due = await _pickEngagementTime(
+                        context,
+                        _due ?? DateTime.now(),
+                      );
+                      if (mounted && due != null) setState(() => _due = due);
+                    },
+              child: Text(
+                _due == null
+                    ? 'Choose due date and time'
+                    : '${MaterialLocalizations.of(context).formatMediumDate(_due!)} · ${TimeOfDay.fromDateTime(_due!).format(context)}',
+              ),
+            ),
+            if (_error != null) Text(_error!),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving || _due == null || _title.trim().isEmpty
+              ? null
+              : _save,
+          child: Text(_saving ? 'Saving…' : 'Save follow-up'),
+        ),
+      ],
     ),
   );
 }
