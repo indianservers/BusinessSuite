@@ -359,6 +359,8 @@ void main() {
     const path = '/crm/calendar';
     const scopeHeaders = {'X-Suite-Branch': '6'};
     const contactPath = '/crm/contacts/34';
+    const syncPath = '/crm/meetings/17/sync';
+    String? syncStatus;
     final scope = jsonEncode([
       'https://example.test/agenda-${DateTime.now().microsecondsSinceEpoch}',
       4,
@@ -381,10 +383,19 @@ void main() {
           if (request.path == contactPath) {
             return response({'id': 34, 'full_name': 'Calendar QA contact'});
           }
+          if (request.path == '/crm/engagements/permissions') {
+            return response({'meetings': {'manage': true}});
+          }
+          if (request.path == syncPath && request.method == 'POST') {
+            syncStatus = syncStatus == null ? 'not_configured' : 'synced';
+            return response({'sync_status': syncStatus});
+          }
           return response({
             'items': [
               {
                 'id': 'meetings:17',
+                'recordId': 17,
+                'source': 'meetings',
                 'title': 'Renewal review',
                 'entityType': 'contact',
                 'entityId': 34,
@@ -393,6 +404,7 @@ void main() {
                 'category': 'Meeting',
                 'status': 'Scheduled',
                 'ownerId': 4,
+                'syncStatus': syncStatus,
               },
               {
                 'id': 'calls:19',
@@ -417,7 +429,7 @@ void main() {
           });
         }),
     );
-    Future<void> show({required bool offline, String branch = '6'}) async {
+    Future<void> show({required bool offline, String branch = '6', bool allowEdit = false}) async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
         MaterialApp(
@@ -428,6 +440,7 @@ void main() {
             offline: offline,
             initialDate: day,
             userId: 4,
+            allowEdit: allowEdit,
           ),
         ),
       );
@@ -505,6 +518,7 @@ void main() {
       await show(offline: offline);
       await tester.tap(find.text('Renewal review'));
       await tester.pumpAndSettle();
+      if (offline) expect(find.text('Sync to calendar'), findsNothing);
       await tester.tap(find.text('Open related record'));
       await tester.pumpAndSettle();
       expect(find.text('Calendar QA contact'), findsOneWidget);
@@ -520,6 +534,26 @@ void main() {
     await openContact(offline: true);
     expect(find.text('Saved contact details'), findsOneWidget);
     expect(requests, hasLength(liveRequests));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await show(offline: false, allowEdit: true);
+    for (final message in [
+      'Connect a calendar provider to sync this meeting.',
+      'Meeting synced to calendar.',
+    ]) {
+      await tester.tap(find.text('Renewal review'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Sync to calendar'));
+      await tester.tap(find.text('Sync to calendar'));
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+    final syncs = requests.where((request) => request.path == syncPath);
+    expect(syncs, hasLength(2));
+    expect(syncs.map((request) => request.headers['X-Suite-Branch']), everyElement('6'));
   });
 
   testWidgets('Android reopens a synced ticket offline with the confirmed data', (

@@ -14,7 +14,7 @@ import 'crm_quotation_page.dart';
 
 enum _CalendarView { agenda, day, week, month }
 
-enum _CalendarAction { edit, complete, relatedRecord }
+enum _CalendarAction { edit, complete, relatedRecord, syncMeeting }
 
 const _relatedRecordPaths = {
   'lead': '/crm/leads',
@@ -458,6 +458,8 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     final action = await showModalBottomSheet<_CalendarAction>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -481,6 +483,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
               ('ownerId', 'Owner'),
               ('externalProvider', 'Calendar provider'),
               ('syncStatus', 'Sync status'),
+              ('externalEventId', 'External event'),
             ])
               if (event[key] != null && '${event[key]}'.isNotEmpty)
                 ListTile(title: Text(label), subtitle: Text('${event[key]}')),
@@ -500,6 +503,13 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
               FilledButton(
                 onPressed: () => Navigator.pop(context, _CalendarAction.edit),
                 child: Text(kind.editLabel),
+              ),
+            if (editable && kind == _CalendarItemKind.meetings)
+              OutlinedButton.icon(
+                onPressed: () =>
+                    Navigator.pop(context, _CalendarAction.syncMeeting),
+                icon: const Icon(Icons.event_repeat),
+                label: const Text('Sync to calendar'),
               ),
             if ((editable || queueable) &&
                 kind == _CalendarItemKind.tasks &&
@@ -536,6 +546,10 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     }
     if (action == _CalendarAction.complete && id is int) {
       await _completeTask(id, event, live: live);
+      return;
+    }
+    if (action == _CalendarAction.syncMeeting && id is int) {
+      await _syncMeeting(id);
       return;
     }
     if (editable) {
@@ -656,6 +670,42 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
       }
     } finally {
       if (mounted) setState(() => _openingEditor = false);
+    }
+  }
+
+  Future<void> _syncMeeting(int id) async {
+    if (_openingEditor) return;
+    setState(() => _openingEditor = true);
+    String message;
+    try {
+      final result =
+          await widget.api.request(
+                'POST',
+                '/crm/meetings/$id/sync',
+                scopeHeaders: widget.headers,
+                data: const <String, dynamic>{},
+              )
+              as Json;
+      message = switch (result['sync_status']) {
+        'synced' => 'Meeting synced to calendar.',
+        'queued' => 'Meeting queued for calendar sync.',
+        'not_configured' => 'Connect a calendar provider to sync this meeting.',
+        _ => 'Meeting could not be synced.',
+      };
+      if (mounted && _session == widget.api.sessionRevision) {
+        setState(() {
+          _events = _load();
+        });
+      }
+    } on ApiFailure catch (error) {
+      message = error.message;
+    } finally {
+      if (mounted) setState(() => _openingEditor = false);
+    }
+    if (mounted && _session == widget.api.sessionRevision) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 

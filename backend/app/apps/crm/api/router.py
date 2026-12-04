@@ -6168,7 +6168,9 @@ def sync_meeting_calendar(
     current_user: User = Depends(RequirePermission("crm_manage", "crm_admin")),
 ):
     organization_id = _organization_id(db, current_user)
-    meeting = _get_record(db, _get_resource("meetings"), meeting_id, organization_id)
+    resource = _get_resource("meetings")
+    meeting = _get_record(db, resource, meeting_id, organization_id)
+    _assert_record_visible(db, resource, meeting_id, organization_id, current_user)
     _sync_meeting_to_calendar(db, organization_id, meeting, current_user, payload.provider if payload else None)
     db.commit()
     db.refresh(meeting)
