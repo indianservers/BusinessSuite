@@ -27,8 +27,8 @@ export function DialogHeader(props: React.HTMLAttributes<HTMLDivElement>) {
 }
 export const DialogContent = React.forwardRef<
   React.ElementRef<typeof Primitive.Content>,
-  React.ComponentPropsWithoutRef<typeof Primitive.Content> & { overlayClassName?: string }
->(({ className, children, overlayClassName, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof Primitive.Content> & { overlayClassName?: string; compactFields?: boolean }
+>(({ className, children, overlayClassName, compactFields, ...props }, ref) => {
   const state=React.useContext(DialogSyncContext);
   const attach=React.useCallback((node:HTMLDivElement|null)=>{state.setElement(node);if(typeof ref==="function")ref(node);else if(ref)ref.current=node;},[state.setElement,ref]);
   if(!state.open)return null;
@@ -57,7 +57,7 @@ export const DialogContent = React.forwardRef<
         isEditorDialog(children) && !props.style?.height && "max-h-[min(85dvh,44rem)]",
       )}
     >
-      <FocusScope asChild trapped={state.modal&&!state.background} loop={state.modal&&!state.background}><div className="contents"><CreationSurfaceContext.Provider value={true}><CompactFields className="contents" enabled={isEditorDialog(children)}>{children}</CompactFields></CreationSurfaceContext.Provider>
+      <FocusScope asChild trapped={state.modal&&!state.background} loop={state.modal&&!state.background}><div className="contents"><CreationSurfaceContext.Provider value={true}><CompactFields className="contents" enabled={compactFields ?? isEditorDialog(children)}>{children}</CompactFields></CreationSurfaceContext.Provider>
       <Primitive.Close
         aria-label="Close dialog"
         className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

@@ -237,6 +237,13 @@ class _CrmLeadPageState extends State<CrmLeadPage> {
                           update(() => error = 'Enter a first name.');
                           return;
                         }
+                        if (values.containsKey('first_name') ||
+                            values.containsKey('last_name')) {
+                          values['full_name'] = [
+                            draft['first_name'],
+                            draft['last_name'],
+                          ].whereType<String>().join(' ').trim();
+                        }
                         if (values.isEmpty) {
                           Navigator.pop(context);
                           return;
@@ -340,7 +347,8 @@ class _CrmLeadPageState extends State<CrmLeadPage> {
                 ...widget.summary,
             };
         final offline = live == null;
-        final name = [
+        final fullName = (lead['full_name'] as String?)?.trim() ?? '';
+        final nameParts = [
           lead['first_name'],
           lead['last_name'],
         ].whereType<String>().join(' ').trim();
@@ -349,7 +357,11 @@ class _CrmLeadPageState extends State<CrmLeadPage> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              name.isNotEmpty ? name : '${lead['full_name'] ?? 'Lead'}',
+              fullName.isNotEmpty
+                  ? fullName
+                  : nameParts.isNotEmpty
+                  ? nameParts
+                  : 'Lead',
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             if (loading) const LinearProgressIndicator(),

@@ -845,11 +845,12 @@ function RelatedRecords({ related }: { related: Record<string, unknown> }) {
   );
 }
 
-function CRMDetailDialog({ title, width, description, busy, onClose, children }: {
+function CRMDetailDialog({ title, width, description, busy, compactFields, onClose, children }: {
   title: string;
   width: string;
   description?: string;
   busy?: boolean;
+  compactFields?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -858,6 +859,7 @@ function CRMDetailDialog({ title, width, description, busy, onClose, children }:
     <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
       <DialogContent
         className={`crm-detail-dialog ${width}`}
+        compactFields={compactFields}
         onInteractOutside={event => event.preventDefault()}
         onOpenAutoFocus={event => {
           event.preventDefault();
@@ -877,14 +879,17 @@ function CRMDetailDialog({ title, width, description, busy, onClose, children }:
 function EditRecordModal({ record, title, saving, error, onClose, onSave }: { record: DetailRecord; title: string; saving: boolean; error: string | null; onClose: () => void; onSave: (data: CRMApiRecord) => Promise<void> }) {
   const editableEntries = Object.entries(record).filter(([key, value]) => !readOnlyKeys.has(key) && !key.endsWith("_country_code") && typeof value !== "object" && !["services_offered", "business_types"].includes(key));
   const [draft, setDraft] = useState<CRMApiRecord>(() => ({...Object.fromEntries(editableEntries),...(Object.prototype.hasOwnProperty.call(record,"services_offered")?{services_offered:record.services_offered,business_types:record.business_types}:{}),...Object.fromEntries(Object.entries(record).filter(([key])=>key.endsWith("_country_code")))} as CRMApiRecord));
+  const changes = Object.fromEntries(
+    Object.entries(draft).filter(([key, value]) => !Object.is(value, record[key])),
+  ) as CRMApiRecord;
   return (
-    <CRMDetailDialog title={title} width="max-w-3xl" onClose={onClose} busy={saving}>
+    <CRMDetailDialog title={title} width="max-w-3xl" onClose={onClose} busy={saving} compactFields={false}>
       <div className="crm-detail-dialog-body space-y-4">
         <div className="grid gap-3 md:grid-cols-2">
           {Object.prototype.hasOwnProperty.call(record, "services_offered") && <BusinessProfileFields services={draft.services_offered} types={draft.business_types} onChange={(key, value) => setDraft(current => ({...current, [key]: value}))} disabled={saving}/>}
           {editableEntries.map(([key]) => (
             <Field key={key} label={labelFor(key)}>
-              {phoneFields.has(key) ? <PhoneInput label={labelFor(key)} value={valueText(draft[key])} countryCode={valueText(draft[key+"_country_code"])} onChange={value=>setDraft(current=>({...current,[key]:value}))} onCountryCodeChange={value=>setDraft(current=>({...current,[key+"_country_code"]:value}))} /> : <Input value={valueText(draft[key])} onChange={(event) => setDraft((current: CRMApiRecord) => ({ ...current, [key]: event.target.value }))} />}
+              {phoneFields.has(key) ? <PhoneInput label={labelFor(key)} value={valueText(draft[key])} countryCode={valueText(draft[key+"_country_code"])} onChange={value=>setDraft(current=>({...current,[key]:value}))} onCountryCodeChange={value=>setDraft(current=>({...current,[key+"_country_code"]:value}))} /> : <Input aria-label={labelFor(key)} value={valueText(draft[key])} onChange={(event) => setDraft((current: CRMApiRecord) => ({ ...current, [key]: event.target.value }))} />}
             </Field>
           ))}
         </div>
@@ -892,7 +897,7 @@ function EditRecordModal({ record, title, saving, error, onClose, onSave }: { re
       <div className="crm-detail-dialog-footer">
         {error && <p className="w-full text-sm text-destructive" role="alert">{error}</p>}
           <Button variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
-          <Button onClick={() => onSave(draft)} disabled={saving}>{saving ? "Saving..." : "Save changes"}</Button>
+        <Button onClick={() => onSave(changes)} disabled={saving || !Object.keys(changes).length}>{saving ? "Saving..." : "Save changes"}</Button>
       </div>
     </CRMDetailDialog>
   );

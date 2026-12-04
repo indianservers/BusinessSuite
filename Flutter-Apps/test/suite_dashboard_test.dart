@@ -5318,12 +5318,12 @@ void main() {
       ..httpClientAdapter = FakeAdapter((request) async {
         expect(request.path, '/crm/lead-management/leads/9');
         if (request.method == 'GET') {
-          return response({'first_name': 'Before', 'version': 4});
+          return response({'first_name': 'Before', 'full_name': 'Edited on web', 'version': 4});
         }
         expect(request.method, 'PATCH');
         expect(request.data['version'], 4);
-        expect(request.data['values'], {'first_name': 'After'});
-        return response({'first_name': 'After', 'version': 5});
+        expect(request.data['values'], {'first_name': 'After', 'full_name': 'After'});
+        return response({'first_name': 'After', 'full_name': 'After', 'version': 5});
       });
     await tester.pumpWidget(
       MaterialApp(
@@ -5339,6 +5339,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Edited on web'), findsOneWidget);
     await tester.tap(find.text('Edit lead details'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'After');
