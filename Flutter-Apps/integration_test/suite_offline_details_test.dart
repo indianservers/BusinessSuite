@@ -55,6 +55,107 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android reads and filters saved Sales revenue events', (tester) async {
+    const identity = {'id': 943, 'email': 'revenue@example.test'};
+    var connected = true;
+    var summaryDenied = false;
+    final requests = <RequestOptions>[];
+    final api = ApiClient(
+      baseUrl: 'https://revenue-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        requests.add(request);
+        if (!connected) throw StateError('Unexpected offline request ${request.path}');
+        return switch (request.path) {
+          '/access/me' => response({
+            'companyId': 35,
+            'grants': {
+              'srm': {'enabled': true, 'permissions': ['srm_view']},
+            },
+          }),
+          '/access/launcher-preferences' => response({'favorites': []}),
+          '/notifications/unread-count' => response({'unread': 0}),
+          '/srm/sales-orders' => response([]),
+          '/srm/dashboard' => response({
+            'revenue_trend': [
+              {'event_type': 'invoice_issued', 'date': '2026-12-01', 'amount': 100, 'currency': 'INR'},
+              {'event_type': 'milestone_approved', 'date': '2026-12-03', 'amount': 250, 'currency': 'USD'},
+            ],
+          }),
+          '/srm/reports/lead-to-cash' when summaryDenied =>
+            response({'detail': 'Lead-to-cash access was removed'}, 403),
+          '/srm/reports/lead-to-cash' => response({
+            'crm_won_to_sales_order': 16,
+            'sales_order_to_engagement': 8,
+            'engagement_to_invoice': 5,
+            'invoice_to_collection': 12,
+          }),
+          _ => throw StateError('Unexpected request ${request.path}'),
+        };
+      }),
+    );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<AppController> open({bool offline = false}) async {
+      final controller = AppController(api, suiteLogin: true)
+        ..user = SessionUser.fromJson(identity)
+        ..loading = false
+        ..offline = offline;
+      await tester.pumpWidget(BusinessSuiteApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tap(find.text('Sales & POS'));
+      await tap(find.byTooltip('Sales order actions'));
+      await tap(find.text('Revenue Events'));
+      return controller;
+    }
+
+    final online = await open();
+    expect(find.widgetWithText(ListTile, 'Receipts'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('invoice issued'), 180);
+    expect(find.text('INR 100'), findsOneWidget);
+    expect(find.text('USD 250'), findsOneWidget);
+    final loaded = requests.length;
+    await tap(find.text('Milestones only'));
+    expect(find.text('milestone approved'), findsOneWidget);
+    expect(find.text('invoice issued'), findsNothing);
+    expect(requests, hasLength(loaded));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    connected = false;
+    final offline = await open(offline: true);
+    expect(find.text('Saved lead to cash'), findsOneWidget);
+    expect(find.text('Saved revenue events'), findsOneWidget);
+    expect(find.text('milestone approved'), findsOneWidget);
+    expect(requests, hasLength(loaded));
+
+    connected = true;
+    summaryDenied = true;
+    await tap(find.byTooltip('Refresh revenue events'));
+    expect(find.text('Lead-to-cash access was removed'), findsOneWidget);
+    expect(find.text('Receipts'), findsNothing);
+    expect(find.text('milestone approved'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    connected = false;
+    final afterDenial = requests.length;
+    final reopened = await open(offline: true);
+    expect(find.text('No saved lead to cash.'), findsOneWidget);
+    expect(find.text('Saved revenue events'), findsOneWidget);
+    expect(requests, hasLength(afterDenial));
+    await tester.pumpWidget(const SizedBox.shrink());
+    online.dispose();
+    offline.dispose();
+    reopened.dispose();
+  });
+
   testWidgets('Android opens and filters saved Sales profitability', (tester) async {
     const identity = {'id': 942, 'email': 'profitability@example.test'};
     const record = {
