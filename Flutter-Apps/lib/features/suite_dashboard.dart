@@ -19,6 +19,7 @@ import '../core/suite_read_cache.dart';
 import 'notes_page.dart';
 import 'crm_lead_page.dart';
 import 'crm_contact_page.dart';
+import 'crm_calendar_page.dart';
 import 'crm_tickets_page.dart';
 import 'crm_cpq_evaluator.dart';
 import 'crm_guided_selling_form.dart';
@@ -3350,24 +3351,33 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             ),
           ),
         if (_isCrm)
-          PopupMenuButton<CrmEngagementKind>(
-            tooltip: 'CRM calls and meetings',
+          PopupMenuButton<Object>(
+            tooltip: 'CRM calendar, calls and meetings',
             icon: const Icon(LucideIcons.phoneCall),
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 'calendar', child: Text('Calendar')),
               for (final kind in CrmEngagementKind.values)
                 PopupMenuItem(value: kind, child: Text(kind.title)),
             ],
             onSelected: (kind) => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => CrmEngagementsPage(
-                  api: widget.controller.api,
-                  kind: kind,
-                  canCreateFollowUp: widget.canCreateFollowUps,
-                  userId: widget.controller.user?.id,
-                  cacheScope: widget.cachePrefix,
-                  headers: widget.scopeHeaders,
-                  offline: _offlineOnly || _usedSavedFallback,
-                ),
+                builder: (_) => kind is CrmEngagementKind
+                    ? CrmEngagementsPage(
+                        api: widget.controller.api,
+                        kind: kind,
+                        canCreateFollowUp: widget.canCreateFollowUps,
+                        userId: widget.controller.user?.id,
+                        cacheScope: widget.cachePrefix,
+                        headers: widget.scopeHeaders,
+                        offline: _offlineOnly || _usedSavedFallback,
+                      )
+                    : CrmCalendarPage(
+                        api: widget.controller.api,
+                        userId: widget.controller.user?.id,
+                        cacheScope: widget.cachePrefix,
+                        headers: widget.scopeHeaders,
+                        offline: _offlineOnly || _usedSavedFallback,
+                      ),
               ),
             ),
           ),

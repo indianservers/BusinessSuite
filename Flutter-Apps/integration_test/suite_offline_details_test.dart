@@ -12,6 +12,7 @@ import 'package:business_suite_mobile/core/models.dart';
 import 'package:business_suite_mobile/core/notes_offline_cache.dart';
 import 'package:business_suite_mobile/core/sales_order_drafts.dart';
 import 'package:business_suite_mobile/core/suite_read_cache.dart';
+import 'package:business_suite_mobile/features/crm_calendar_page.dart';
 import 'package:business_suite_mobile/features/crm_engagements_page.dart';
 import 'package:business_suite_mobile/features/crm_lead_page.dart';
 import 'package:business_suite_mobile/features/sales_contract_page.dart';
@@ -52,6 +53,74 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Android opens the CRM agenda from its saved day and branch', (
+    tester,
+  ) async {
+    const path = '/crm/calendar';
+    const scopeHeaders = {'X-Suite-Branch': '6'};
+    final scope = 'agenda-${DateTime.now().microsecondsSinceEpoch}';
+    final day = DateTime(2026, 11, 25);
+    final requests = <RequestOptions>[];
+    final start = day.toUtc().toIso8601String();
+    final end = DateTime(2026, 11, 26)
+        .toUtc()
+        .subtract(const Duration(milliseconds: 1))
+        .toIso8601String();
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()
+        ..httpClientAdapter = FakeAdapter((request) async {
+          requests.add(request);
+          return response({
+            'items': [
+              {
+                'id': 'meetings:17',
+                'title': 'Renewal review',
+                'start': start,
+                'type': 'meeting',
+                'category': 'Meeting',
+                'status': 'Scheduled',
+                'ownerId': 4,
+              },
+            ],
+          });
+        }),
+    );
+    Future<void> show({required bool offline, String branch = '6'}) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CrmCalendarPage(
+            api: api,
+            headers: {'X-Suite-Branch': branch},
+            cacheScope: scope,
+            offline: offline,
+            initialDate: day,
+            userId: 4,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(offline: false);
+    expect(find.text('Renewal review'), findsOneWidget);
+    expect(requests.single.path, path);
+    expect(requests.single.headers['X-Suite-Branch'], scopeHeaders['X-Suite-Branch']);
+    expect(requests.single.queryParameters, {'startDate': start, 'endDate': end});
+    await flushCrmDetailWrite('$scope:$path:6:$start');
+
+    await show(offline: true);
+    expect(find.text('Renewal review'), findsOneWidget);
+    await tester.tap(find.text('Renewal review'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scheduled'), findsOneWidget);
+    await show(offline: true, branch: '7');
+    expect(find.text('Connect to load this day.'), findsOneWidget);
+    expect(requests, hasLength(1));
+  });
 
   testWidgets('Android reopens a synced ticket offline with the confirmed data', (
     tester,

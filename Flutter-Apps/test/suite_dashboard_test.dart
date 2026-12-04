@@ -6332,6 +6332,15 @@ void main() {
               ],
               'pages': 1,
             }),
+            '/crm/calendar' => response({
+              'items': [
+                {
+                  'id': 'meetings:17',
+                  'title': 'Customer renewal review',
+                  'type': 'meeting',
+                },
+              ],
+            }),
             '/fam/inventory/reports' => response({
               'total': 1,
               if (request.queryParameters['report'] == 'expiry') ...{
@@ -7477,6 +7486,14 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('Customer warranty request'), findsOneWidget);
           expect(calls.last.path, '/crm/tickets');
+          await back();
+          await tester.tap(find.byTooltip('CRM calendar, calls and meetings'));
+          await tester.pumpAndSettle();
+          await open('Calendar');
+          expect(find.text('Customer renewal review'), findsOneWidget);
+          final agenda = calls.lastWhere((request) => request.path == '/crm/calendar');
+          expect(agenda.queryParameters['startDate'], endsWith('Z'));
+          expect(agenda.queryParameters['endDate'], endsWith('Z'));
           await back();
           await tester.tap(find.byTooltip('CRM tasks'));
           await tester.pumpAndSettle();
