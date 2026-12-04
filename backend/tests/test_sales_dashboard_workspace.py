@@ -2,6 +2,7 @@ from tests.rich_text_test_utils import organization_context
 from tests.test_settings_hub import actor
 from datetime import datetime,date,timedelta,timezone
 from decimal import Decimal
+from uuid import uuid4
 import pytest
 from app.models.company import Company
 from app.apps.srm.models import SRMSalesOrder,SRMInvoice,SRMReceipt,SRMReceiptAllocation,SRMRevenueEvent
@@ -45,8 +46,16 @@ def test_sections_currency_cash_and_adjustments(client,db,sales):
 
 def test_promises_audited_no_accounting_mutation_and_partial_fulfillment(client,db,sales):
     h,u,today,order,invoice,_=sales
-    response=client.put(BASE+f'/invoices/{invoice.id}/commitment',headers=h,json={'promised_date':str(today-timedelta(days=1)),'amount':'100.00','next_action':'Call customer','owner_id':u.id})
+    path = BASE + f'/invoices/{invoice.id}/commitment'
+    headers = {**h, 'X-Offline-Operation': str(uuid4())}
+    payload = {'promised_date': str(today-timedelta(days=1)), 'amount': '100.00',
+               'next_action': 'Call customer', 'owner_id': u.id}
+    response = client.put(path, headers=headers, json=payload)
     assert response.status_code==200,response.text
+    replay = client.put(path, headers=headers, json=payload)
+    assert replay.status_code == 200
+    assert replay.json() == response.json()
+    assert client.put(path, headers=headers, json={**payload, 'amount': '120.00'}).status_code == 409
     assert db.get(SRMInvoice,invoice.id).balance_amount==750
     assert db.query(ServiceEvent).filter_by(entity_id=invoice.id,event_type='dashboard.payment_commitment').count()==1
     result=client.get(BASE+'/collections',headers=h,params={'period':'today'});assert result.status_code==200,result.text

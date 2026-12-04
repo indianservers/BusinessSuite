@@ -6,6 +6,7 @@ import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 import 'gst_invoice_page.dart';
+import 'sales_collection_plan_dialog.dart';
 import 'sales_order_page.dart';
 
 typedef _DashboardResult = ({Json? record, bool live});
@@ -96,6 +97,7 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                     'business_date',
                     'timezone',
                     'sections',
+                    'can_plan',
                     ..._scopeFields.values.map((field) => field.$2),
                   ]
                 : [
@@ -318,7 +320,49 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
           );
   }
 
-  Widget _dataCard(Json row, {required bool offline, bool linked = false}) {
+  Future<void> _planCollection(Json row, Json access) async {
+    final id = int.tryParse('${row['id']}');
+    if (id == null || id <= 0 || row['href'] != '/srm/invoices/$id') return;
+    final revision = widget.api.sessionRevision;
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => SalesCollectionPlanDialog(
+        api: widget.api,
+        headers: widget.headers,
+        invoiceId: id,
+        invoice: row,
+        owners: _rows(access['owners']).toList(),
+      ),
+    );
+    if (!mounted || saved != true || widget.api.sessionRevision != revision)
+      return;
+    if (_cachePrefix case final String prefix) {
+      final section = jsonEncode([
+        widget.headers['X-Suite-Branch'],
+        'collections',
+      ]);
+      try {
+        await clearCrmDetailSnapshots(
+          '$prefix${section.substring(0, section.length - 1)},',
+        );
+      } catch (_) {
+        // The payment promise is already saved on the server.
+      }
+    }
+    if (!mounted || widget.api.sessionRevision != revision) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Payment promise saved.')));
+    _refresh();
+  }
+
+  Widget _dataCard(
+    Json row, {
+    required bool offline,
+    bool linked = false,
+    Json? collectionAccess,
+  }) {
     final page = linked ? _recordPage(row, offline) : null;
     final title =
         row['label'] ??
@@ -357,12 +401,24 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                 context,
               ).push(MaterialPageRoute<void>(builder: (_) => page)),
             ),
+          if (collectionAccess != null &&
+              (SalesCollectionPlanDialog.minorUnits('${row['balance']}') ?? 0) >
+                  0)
+            ListTile(
+              title: const Text('Plan collection'),
+              leading: const Icon(Icons.event_available_outlined),
+              onTap: () => _planCollection(row, collectionAccess),
+            ),
         ],
       ),
     );
   }
 
-  List<Widget> _sectionBody(Json record, bool offline) {
+  List<Widget> _sectionBody(
+    Json record,
+    bool offline, {
+    Json? collectionAccess,
+  }) {
     final records = _rows(record['rows']);
     final metrics = record['metrics'] as Json? ?? {};
     final series = _rows(record['series']);
@@ -400,7 +456,13 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
         Text(
           '${records.length} shown of ${record['total_rows'] ?? records.length} matching records',
         ),
-      for (final row in records) _dataCard(row, linked: true, offline: offline),
+      for (final row in records)
+        _dataCard(
+          row,
+          linked: true,
+          offline: offline,
+          collectionAccess: collectionAccess,
+        ),
       if (records.isEmpty && series.isEmpty)
         const ListTile(title: Text('No matching records.')),
       for (final note
@@ -494,7 +556,20 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                 if (!loading && snapshot.hasError)
                   ListTile(title: Text('${snapshot.error}'))
                 else if (report != null)
-                  ..._sectionBody(report, loading || data?.live == false)
+                  ..._sectionBody(
+                    report,
+                    loading || data?.live == false,
+                    collectionAccess:
+                        !loading &&
+                            data?.live == true &&
+                            authorization.connectionState ==
+                                ConnectionState.done &&
+                            authorization.data?.live == true &&
+                            access?['can_plan'] == true &&
+                            section == 'collections'
+                        ? access
+                        : null,
+                  )
                 else if (!loading)
                   ListTile(
                     title: Text(

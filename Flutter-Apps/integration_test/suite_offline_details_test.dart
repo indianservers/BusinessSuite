@@ -60,6 +60,7 @@ void main() {
     var connected = true;
     Completer<void>? summaryGate;
     final requests = <RequestOptions>[];
+    final commitments = <RequestOptions>[];
     final api = ApiClient(
       baseUrl: 'https://sales-dashboard-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
       store: MemoryStore(),
@@ -78,7 +79,9 @@ void main() {
           '/notifications/unread-count' => response({'unread': 0}),
           '/srm/sales-orders' => response([]),
           '/srm/dashboard-workspace/context' => response({
-            'sections': ['summary', 'orders'],
+            'sections': ['summary', 'orders', 'collections'],
+            'can_plan': true,
+            'owners': [{'id': 18, 'name': 'Collections owner'}],
             'customers': [{'id': 72, 'name': 'Studio customer'}],
           }),
           '/srm/dashboard-workspace/summary' => response({
@@ -106,6 +109,25 @@ void main() {
             ],
             'total_rows': 1,
           }),
+          '/srm/dashboard-workspace/collections' => response({
+            'rows': [
+              {
+                'id': '14',
+                'label': 'INV-14',
+                'href': '/srm/invoices/14',
+                'currency': 'INR',
+                'balance': '240.00',
+                if (commitments.isNotEmpty) 'next_action': 'Call on Friday',
+              },
+            ],
+            'total_rows': 1,
+          }),
+          '/srm/dashboard-workspace/invoices/14/commitment' => (() {
+            commitments.add(request);
+            return commitments.length == 1
+                ? response({'detail': 'Temporary failure'}, 503)
+                : response(request.data as Json);
+          })(),
           _ => throw StateError('Unexpected request ${request.path}'),
         };
       }),
@@ -165,6 +187,43 @@ void main() {
     await tap(find.text('SO-6'));
     expect(find.text('Pending approval'), findsOneWidget);
     expect(requests.last.queryParameters, {'period': 'week', 'customer_id': 72});
+    await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
+    await tap(find.text('Collection priorities, aging & forecast').last);
+    await tap(find.text('INV-14'));
+    await tap(find.text('Plan collection'));
+    Future<void> enter(String label, String value) async {
+      final field = find.widgetWithText(TextFormField, label);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+    }
+    await enter('Promised payment date', '2026-12-07');
+    await enter('Promised amount', '241.00');
+    await enter('Next collection action', 'Call on Friday');
+    await tap(find.text('Save payment promise'));
+    expect(find.text('Amount exceeds the outstanding balance.'), findsOneWidget);
+    expect(commitments, isEmpty);
+    await enter('Promised amount', '125.25');
+    await tap(find.widgetWithText(DropdownButtonFormField<int>, 'Collection owner'));
+    await tap(find.text('Collections owner').last);
+    await tap(find.text('Save payment promise'));
+    expect(find.text('Temporary failure'), findsOneWidget);
+    await tap(find.text('Save payment promise'));
+    expect(commitments, hasLength(2));
+    expect(commitments.last.method, 'PUT');
+    expect(commitments.last.data, {
+      'promised_date': '2026-12-07',
+      'amount': '125.25',
+      'next_action': 'Call on Friday',
+      'owner_id': 18,
+    });
+    expect(commitments.last.headers['X-Offline-Operation'], isNotEmpty);
+    expect(commitments.last.headers['X-Offline-Operation'],
+        commitments.first.headers['X-Offline-Operation']);
+    expect(find.text('Payment promise saved.'), findsOneWidget);
+    await tap(find.text('INV-14'));
+    expect(find.text('Call on Friday'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -178,6 +237,11 @@ void main() {
     await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
     await tap(find.text('Order pipeline & fulfillment').last);
     expect(find.text('SO-6'), findsOneWidget);
+    await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
+    await tap(find.text('Collection priorities, aging & forecast').last);
+    await tap(find.text('INV-14'));
+    expect(find.text('Call on Friday'), findsOneWidget);
+    expect(find.text('Plan collection'), findsNothing);
     expect(requests, hasLength(count));
     await tester.pumpWidget(const SizedBox.shrink());
     online.dispose();

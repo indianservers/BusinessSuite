@@ -3,9 +3,9 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import String, cast, or_
 from sqlalchemy.orm import Session
@@ -91,16 +91,44 @@ class Commitment(BaseModel):
     owner_id:int|None=Field(None,gt=0)
 
 @router.put("/invoices/{identity}/commitment")
-def save_commitment(identity:int,data:Commitment,db:Session=Depends(get_db),user=Depends(RequirePermission("srm_collection_create","srm_admin"))):
-    invoice=invoice_query(db,user).filter(SRMInvoice.id==identity,SRMInvoice.status.notin_(["draft","cancelled","void"])).with_for_update().first()
-    if not invoice:raise HTTPException(404,"Invoice is outside your permitted scope")
+def save_commitment(
+    identity: int,
+    data: Commitment,
+    db: Session = Depends(get_db),
+    user=Depends(RequirePermission("srm_collection_create", "srm_admin")),
+    operation: UUID | None = Header(None, alias="X-Offline-Operation"),
+):
+    def visible_invoice(*, lock: bool = False):
+        query = invoice_query(db, user).filter(
+            SRMInvoice.id == identity,
+            SRMInvoice.status.notin_(["draft", "cancelled", "void"]),
+        )
+        invoice = (query.with_for_update() if lock else query).first()
+        if invoice is None:
+            raise HTTPException(404, "Invoice is outside your permitted scope")
+        return invoice
+
+    if isinstance(operation, UUID):
+        from app.shared.offline_operations import perform_offline_operation
+        return perform_offline_operation(
+            db, user, operation, ("sales_collection_commitment", identity),
+            data.model_dump(mode="json"),
+            lambda: _record_commitment(db, user, visible_invoice(lock=True), data),
+            lambda _: visible_invoice(),
+        )
+    result = _record_commitment(db, user, visible_invoice(lock=True), data)
+    db.commit()
+    return result
+
+
+def _record_commitment(db, user, invoice, data):
     if data.amount>dec(invoice.balance_amount):raise HTTPException(422,"Promise cannot exceed the current outstanding balance")
     if not data.next_action.strip():raise HTTPException(422,"Enter a next action")
     allowed={user.id}|{o.assigned_user_id for o in sales_order_query(db,user).all() if o.assigned_user_id}|{i.created_by for i in invoice_query(db,user).all() if i.created_by}
     if data.owner_id and data.owner_id not in allowed:raise HTTPException(403,"Owner must be a permitted salesperson")
     payload={"promised_date":data.promised_date.isoformat(),"amount":money(data.amount),"next_action":data.next_action.strip(),"owner_id":data.owner_id or user.id,"paid_at_capture":money(invoice.paid_amount)}
-    event=ServiceEvent(organization_id=organization_id_for(user),module_key="srm",event_type="dashboard.payment_commitment",entity_type="invoice",entity_id=identity,actor_id=user.id,request_key="payment-promise:"+uuid4().hex,payload_json=payload,status="recorded")
-    db.add(event);db.commit()
+    event=ServiceEvent(organization_id=organization_id_for(user),module_key="srm",event_type="dashboard.payment_commitment",entity_type="invoice",entity_id=invoice.id,actor_id=user.id,request_key="payment-promise:"+uuid4().hex,payload_json=payload,status="recorded")
+    db.add(event)
     return payload
 
 @router.get("/{section}")
