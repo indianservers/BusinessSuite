@@ -51,6 +51,8 @@ def test_audit_customer_360_combines_only_linked_business_records(db):
     db.commit()
     for source in ("crm", "srm"):
         record = summary("company", company.id, source, db, user)
+        if source == "srm":
+            assert record["can_schedule_follow_up"] is True
         assert any(row["id"] == deal.id and row["kind"] == "deal" for row in record["relations"])
         assert not any(row["id"] == other_deal.id and row["kind"] == "deal" for row in record["relations"])
         history = events("company", company.id, source, 1, 100, "all", db, user)

@@ -6,6 +6,25 @@ import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 import '../core/suite_read_cache.dart';
 
+Future<bool?> showCreateFollowUp(
+  BuildContext context, {
+  required ApiClient api,
+  required Map<String, String> headers,
+  Json? customer,
+}) {
+  final revision = api.sessionRevision;
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _CreateFollowUp(
+      api: api,
+      headers: headers,
+      revision: revision,
+      customer: customer,
+    ),
+  );
+}
+
 class CrmFollowUpsPage extends StatefulWidget {
   const CrmFollowUpsPage({
     super.key,
@@ -67,14 +86,10 @@ class _CrmFollowUpsPageState extends State<CrmFollowUpsPage> {
 
   Future<void> _create() async {
     final revision = widget.api.sessionRevision;
-    final created = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _CreateFollowUp(
-        api: widget.api,
-        headers: widget.headers,
-        revision: revision,
-      ),
+    final created = await showCreateFollowUp(
+      context,
+      api: widget.api,
+      headers: widget.headers,
     );
     if (!mounted || created != true || revision != widget.api.sessionRevision) {
       return;
@@ -898,11 +913,13 @@ class _CreateFollowUp extends StatefulWidget {
     required this.api,
     required this.headers,
     required this.revision,
+    this.customer,
   });
 
   final ApiClient api;
   final Map<String, String> headers;
   final int revision;
+  final Json? customer;
 
   @override
   State<_CreateFollowUp> createState() => _CreateFollowUpState();
@@ -912,7 +929,7 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
   final _title = TextEditingController();
   final _notes = TextEditingController();
   late var _options = _load();
-  Json? _customer;
+  late Json? _customer = widget.customer;
   DateTime? _due;
   String _priority = 'Normal';
   String _method = 'Call';
@@ -1012,7 +1029,9 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          FutureBuilder(
+          if (widget.customer case final Json customer)
+            ListTile(title: const Text('Customer'), subtitle: Text('${customer['name']}'))
+          else FutureBuilder(
             future: _options,
             builder: (context, snapshot) {
               if (snapshot.hasError) {

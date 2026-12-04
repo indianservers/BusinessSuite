@@ -4,6 +4,7 @@ import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 import 'crm_customer_page.dart';
+import 'crm_follow_ups_page.dart';
 import 'pms_project_overview_page.dart';
 
 class SalesCustomer360Page extends StatefulWidget {
@@ -32,6 +33,7 @@ class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
   late bool _offline = widget.offline;
   late Future<_Snapshot> _summary = _loadSummary();
   int _refreshCount = 0;
+  int _initialTab = 0;
 
   String get _path => '/record-360/company/${widget.customerId}';
 
@@ -48,11 +50,29 @@ class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
     },
   );
 
-  void _refresh() => setState(() {
+  void _refresh({int tab = 0}) => setState(() {
     _offline = false;
     _summary = _loadSummary();
+    _initialTab = tab;
     _refreshCount++;
   });
+
+  Future<void> _schedule(Json record) async {
+    final revision = widget.api.sessionRevision;
+    final saved = await showCreateFollowUp(
+      context,
+      api: widget.api,
+      headers: widget.scopeHeaders,
+      customer: {'id': widget.customerId, 'name': record['name']},
+    );
+    if (!mounted || saved != true || revision != widget.api.sessionRevision) {
+      return;
+    }
+    _refresh(tab: 1);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Follow-up scheduled.')),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -83,6 +103,7 @@ class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
         return DefaultTabController(
           key: ValueKey(_refreshCount),
           length: 3,
+          initialIndex: _initialTab,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -95,6 +116,14 @@ class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
                   ].join(' · '),
                 ),
               ),
+              if (result.live && record['can_schedule_follow_up'] == true)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: OutlinedButton(
+                    onPressed: () => _schedule(record),
+                    child: const Text('Schedule follow-up'),
+                  ),
+                ),
               const TabBar(
                 tabs: [
                   Tab(text: 'Summary'),

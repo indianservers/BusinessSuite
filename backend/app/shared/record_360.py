@@ -112,6 +112,15 @@ def summary(kind: Kind, ident: int, source: Source = 'crm', db=Depends(get_db), 
                 if exc.status_code not in (403, 404):
                     raise
     if kind == 'company':
+        if source == 'srm':
+            from app.shared.follow_ups import access as followup_access
+            try:
+                followup_access(user, write=True, db=db)
+                result['can_schedule_follow_up'] = True
+            except HTTPException as exc:
+                if exc.status_code != 403:
+                    raise
+                result['can_schedule_follow_up'] = False
         from app.apps.crm.models import CRMContact, CRMDeal
         for entity, model, target in [('contacts', CRMContact, 'contact'), ('deals', CRMDeal, 'deal')]:
             try:

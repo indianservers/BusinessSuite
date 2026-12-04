@@ -5292,7 +5292,7 @@ void main() {
         }
         return switch (request.path) {
           orderPath => response({'order_number': 'QA-ORDER-1', 'customer_id': 19}),
-          customerPath => response({'name': 'QA Customer 360', 'fields': {'industry': 'Wholesale'}}),
+          customerPath => response({'name': 'QA Customer 360', 'fields': {'industry': 'Wholesale'}, 'can_schedule_follow_up': true}),
           '$customerPath/work' => response({'items': [{'title': 'QA customer follow-up', 'source': 'crm_task'}]}),
           '$customerPath/events' => response({'items': [{'title': 'QA customer note', 'body': 'Confirmed delivery window', 'source': 'crm'}]}),
           _ => throw StateError(request.path),
@@ -5317,6 +5317,7 @@ void main() {
       )));
       await tester.tap(await visible('Open customer 360'));
       await visible('Wholesale');
+      expect(find.text('Schedule follow-up'), offline ? findsNothing : findsOneWidget);
       await tester.tap(await visible('Focus'));
       await visible('QA customer follow-up');
       await tester.tap(await visible('History'));

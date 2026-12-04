@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:business_suite_mobile/core/api_client.dart';
 import 'package:business_suite_mobile/features/crm_follow_ups_page.dart';
+import 'package:business_suite_mobile/features/sales_customer_360_page.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,58 @@ import 'package:sqflite/sqflite.dart';
 import 'api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
+  testWidgets('Sales Customer 360 schedules for the displayed customer', (
+    tester,
+  ) async {
+    Map<String, dynamic>? created;
+    var reads = 0;
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        expect(request.headers['X-Suite-Branch'], '6');
+        switch ((request.method, request.path)) {
+          case ('GET', '/record-360/company/19'):
+            reads++;
+            return response({'name': 'Paper supplier', 'can_schedule_follow_up': true});
+          case ('POST', '/follow-ups'):
+            created = request.data as Map<String, dynamic>;
+            return response({'id': 52}, 201);
+          case ('GET', '/record-360/company/19/work'):
+            return response({'items': [{'title': 'Confirm the delivery window', 'source': 'service_followup'}]});
+          default:
+            throw StateError(request.path);
+        }
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(home: SalesCustomer360Page(
+      api: api, customerId: 19, scopeHeaders: const {'X-Suite-Branch': '6'}, offline: false,
+    )));
+    await tester.pumpAndSettle();
+    Future<void> tap(String label) async {
+      final target = find.text(label).hitTestable().last;
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Schedule follow-up');
+    expect(find.widgetWithText(TextField, 'Customer'), findsNothing);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Purpose / next action'),
+      'Confirm the delivery window',
+    );
+    await tester.pumpAndSettle();
+    await tap('Choose due date and time');
+    await tap('OK');
+    await tap('OK');
+    await tap('Schedule follow-up');
+    expect(created, containsPair('customer_id', 19));
+    expect(created, containsPair('title', 'Confirm the delivery window'));
+    expect(reads, 2);
+    expect(find.text('Confirm the delivery window'), findsOneWidget);
+  });
+
   testWidgets(
     'Saved follow-ups open offline and disappear when access is denied',
     (tester) async {
