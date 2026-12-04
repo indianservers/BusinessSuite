@@ -55,6 +55,115 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android opens and filters saved Sales profitability', (tester) async {
+    const identity = {'id': 942, 'email': 'profitability@example.test'};
+    const record = {
+      'id': 1,
+      'engagement_id': 36,
+      'gross_margin': '805.00',
+      'cash_margin': '420.00',
+      'collection_status': 'outstanding',
+    };
+    var connected = true;
+    var denied = false;
+    final requests = <RequestOptions>[];
+    final api = ApiClient(
+      baseUrl: 'https://profit-qa-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        requests.add(request);
+        if (!connected) throw StateError('Unexpected offline request ${request.path}');
+        return switch (request.path) {
+          '/access/me' => response({
+            'companyId': 35,
+            'grants': {
+              'srm': {
+                'enabled': true,
+                'permissions': ['srm_profitability_view'],
+              },
+            },
+          }),
+          '/access/launcher-preferences' => response({'favorites': []}),
+          '/notifications/unread-count' => response({'unread': 0}),
+          '/srm/sales-orders' => response([]),
+          '/srm/profitability' when denied => response({'detail': 'Profitability access was removed'}, 403),
+          '/srm/profitability' when request.queryParameters.isNotEmpty =>
+            response({...record, 'engagement_id': 41, 'gross_margin': '705.00'}),
+          '/srm/profitability' => response([record]),
+          _ => throw StateError('Unexpected request ${request.path}'),
+        };
+      }),
+    );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> filter() async {
+      await tap(find.byTooltip('Profitability filters'));
+      final field = find.widgetWithText(TextFormField, 'Sales order ID');
+      await tester.ensureVisible(field);
+      await tester.enterText(field, '52');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tap(find.text('Apply filters'));
+    }
+
+    Future<AppController> open({bool offline = false}) async {
+      final controller = AppController(api, suiteLogin: true)
+        ..user = SessionUser.fromJson(identity)
+        ..loading = false
+        ..offline = offline;
+      await tester.pumpWidget(BusinessSuiteApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tap(find.text('Sales & POS'));
+      await tap(find.byTooltip('Sales order actions'));
+      await tap(find.text('Profitability'));
+      return controller;
+    }
+
+    final online = await open();
+    expect(find.text('Engagement #36'), findsOneWidget);
+    await tap(find.text('Engagement #36'));
+    expect(find.text('420.00'), findsOneWidget);
+    await filter();
+    expect(find.text('Engagement #41'), findsOneWidget);
+    expect(requests.last.queryParameters, {'sales_order_id': 52});
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    connected = false;
+    final count = requests.length;
+    final offline = await open(offline: true);
+    expect(find.text('Saved profitability'), findsOneWidget);
+    expect(find.text('Engagement #36'), findsOneWidget);
+    await filter();
+    expect(find.text('Engagement #41'), findsOneWidget);
+    expect(find.text('Engagement #36'), findsNothing);
+    expect(requests, hasLength(count));
+    connected = true;
+    denied = true;
+    await tap(find.byTooltip('Refresh profitability'));
+    expect(find.text('Profitability access was removed'), findsOneWidget);
+    expect(find.text('Engagement #41'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    connected = false;
+    final afterDenial = requests.length;
+    final reopened = await open(offline: true);
+    expect(find.text('No saved profitability for these filters.'), findsOneWidget);
+    await filter();
+    expect(find.text('No saved profitability for these filters.'), findsOneWidget);
+    expect(requests, hasLength(afterDenial));
+    await tester.pumpWidget(const SizedBox.shrink());
+    online.dispose();
+    offline.dispose();
+    reopened.dispose();
+  });
+
   testWidgets('Android reopens saved projects and tasks from the offline dashboard', (
     tester,
   ) async {

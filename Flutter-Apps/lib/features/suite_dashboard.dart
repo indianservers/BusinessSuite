@@ -41,6 +41,7 @@ import 'crm_follow_ups_page.dart';
 import 'crm_engagements_page.dart';
 import 'crm_new_lead_page.dart';
 import 'sales_order_page.dart';
+import 'sales_profitability_page.dart';
 import 'sales_contract_page.dart';
 import 'sales_engagement_page.dart';
 import 'payment_requests_page.dart';
@@ -512,6 +513,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
             'canCreateOrder': _canCreateOrder(access),
             'canEditInventoryProducts': _canWriteSales(access, 'edit'),
             'canCreateInvoice': _canCreateInvoice(access),
+            'canViewProfitability': _canViewProfitability(access),
             'grants': {
               for (final key in [
                 'crm',
@@ -587,6 +589,18 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
   }
 
   bool _canCreateOrder(Json access) => _canWriteSales(access, 'create');
+
+  bool _canViewProfitability(Json access) {
+    if (!_allowed(access, 'srm')) return false;
+    final controller = widget.controller;
+    if (controller.offline) return access['canViewProfitability'] == true;
+    const permissions = {'srm_profitability_view', 'srm_admin'};
+    final grant = (access['grants'] as Json?)?['srm'] as Json?;
+    return controller.user?.isSuperuser == true ||
+        (grant?['permissions'] as List?)?.any(permissions.contains) == true ||
+        (access['managed'] != true &&
+            controller.user?.permissions.any(permissions.contains) == true);
+  }
 
   bool _canCreateInvoice(Json access) {
     if (!_allowed(access, 'srm')) return false;
@@ -845,6 +859,8 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
         canEditWarehouses:
             app.title == 'Sales & POS' && _canWriteSales(access, 'edit'),
         showInventory: app.title == 'Sales & POS',
+        canViewProfitability:
+            app.title == 'Sales & POS' && _canViewProfitability(access),
         canEditOrders: allowsSalesAction('edit'),
         canEditInventoryProducts:
             app.title == 'Sales & POS' && _canWriteSales(access, 'edit'),
@@ -1797,6 +1813,7 @@ class _SuiteRecords extends StatefulWidget {
     this.canExportSalesDocuments = false,
     this.canIssueInvoices = false,
     this.canViewCollections = false,
+    this.canViewProfitability = false,
     this.canEditOrders = false,
     this.canEditInventoryProducts = false,
     this.canArchiveOrders = false,
@@ -1846,6 +1863,7 @@ class _SuiteRecords extends StatefulWidget {
   final bool canExportSalesDocuments;
   final bool canIssueInvoices;
   final bool canViewCollections;
+  final bool canViewProfitability;
   final bool canEditOrders;
   final bool canEditInventoryProducts;
   final bool canArchiveOrders;
@@ -3272,13 +3290,27 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               );
             },
           ),
-        if ((widget.canCreateOrder && (!_offlineOnly || _saleDrafts != null)) ||
+        if (widget.canViewProfitability ||
+            (widget.canCreateOrder && (!_offlineOnly || _saleDrafts != null)) ||
             (widget.showInventory &&
                 (widget.cachePrefix != null ||
                     (!_offlineOnly && !_usedSavedFallback))))
           PopupMenuButton<String>(
             tooltip: 'Sales order actions',
             onSelected: (action) async {
+              if (action == 'profitability') {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SalesProfitabilityPage(
+                      api: widget.controller.api,
+                      headers: widget.scopeHeaders,
+                      cacheScope: widget.cachePrefix,
+                      offline: _offlineOnly || _usedSavedFallback,
+                    ),
+                  ),
+                );
+                return;
+              }
               if (action == 'sessions') {
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -3365,6 +3397,11 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                 const PopupMenuItem(
                   value: 'new',
                   child: Text('New sales order'),
+                ),
+              if (widget.canViewProfitability)
+                const PopupMenuItem(
+                  value: 'profitability',
+                  child: Text('Profitability'),
                 ),
               if (widget.showInventory &&
                   (widget.cachePrefix != null ||

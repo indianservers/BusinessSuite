@@ -44,6 +44,7 @@ Future<({Json? record, bool live})> loadCrmDetail({
   required Map<String, String> headers,
   required bool offline,
   required Json Function(Json) project,
+  Json Function(Object?)? decode,
   Json query = const {},
   void Function(Json)? onCached,
   bool reuseFresh = false,
@@ -99,9 +100,8 @@ Future<({Json? record, bool live})> loadCrmDetail({
   final cached = readCached();
   if (!offline) {
     try {
-      final record =
-          await api.request('GET', path, scopeHeaders: headers, query: query)
-              as Json;
+      final response = await api.request('GET', path, scopeHeaders: headers, query: query);
+      final record = decode == null ? response as Json : decode(response);
       awaitingLive = false;
       checkSession();
       if (key != null && (shouldCache?.call() ?? true)) {
