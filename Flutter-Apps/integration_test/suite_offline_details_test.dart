@@ -55,6 +55,118 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android creates CRM sales targets and reads saved performance offline', (tester) async {
+    const identity = {'id': 984, 'email': 'targets@example.test'};
+    var online = true;
+    Json? target;
+    final requests = <RequestOptions>[];
+    final writes = <RequestOptions>[];
+    final api = ApiClient(
+      baseUrl: 'https://crm-targets-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        requests.add(request);
+        if (!online) throw StateError('Unexpected offline request ${request.path}');
+        if (request.path == '/crm/targets' && request.method == 'POST') {
+          writes.add(request);
+          final created = target ??= {'id': 38, ...request.data as Json};
+          return writes.length == 1
+              ? response({'detail': 'Temporary failure'}, 503)
+              : response(created, 201);
+        }
+        return switch (request.path) {
+          '/access/me' => response({
+            'companyId': 35,
+            'managed': true,
+            'grants': {'crm': {
+              'enabled': true, 'permissions': ['crm_view', 'crm_targets_manage'],
+              'actions': ['view', 'create'],
+            }},
+          }),
+          '/access/launcher-preferences' => response({'favorites': []}),
+          '/notifications/unread-count' => response({'unread': 0}),
+          '/crm/lead-management/leads' => response({'items': [], 'total': 0}),
+          '/crm/dashboard' => response({'period_statistics': {'leads_created': 7}}),
+          '/crm/targets' => response({'items': [if (target != null) target]}),
+          '/crm/targets/performance' => response({
+            'items': [
+              if (target != null) {...target!, 'achievedAmount': '800.00',
+                'invoicedAmount': '700.00', 'collectedAmount': '650.00', 'achievementPercent': 53.33},
+            ],
+          }),
+          _ => throw StateError('Unexpected request ${request.path}'),
+        };
+      }),
+    );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<AppController> open({bool offline = false}) async {
+      final controller = AppController(api, suiteLogin: true)
+        ..user = SessionUser.fromJson(identity)
+        ..loading = false
+        ..offline = offline;
+      await tester.pumpWidget(BusinessSuiteApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tap(find.text('VyaparaCRM'));
+      await tap(find.byTooltip('CRM Dashboard'));
+      await tap(find.byTooltip('Sales Targets'));
+      return controller;
+    }
+
+    Future<void> enter(String label, String value) async {
+      final field = find.widgetWithText(TextFormField, label);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+    }
+
+    final first = await open();
+    expect(find.text('No sales targets in this report.'), findsOneWidget);
+    await tap(find.text('Create target'));
+    await enter('Start date', '2026-12-01');
+    await enter('End date', '2026-12-31');
+    await enter('Target amount', '1500.00');
+    await enter('Currency', 'usd');
+    await tap(find.text('Save target'));
+    expect(find.text('Temporary failure'), findsOneWidget);
+    await tap(find.text('Save target'));
+    expect(writes, hasLength(2));
+    expect(writes.last.headers['X-Offline-Operation'], isNotEmpty);
+    expect(writes.last.headers['X-Offline-Operation'], writes.first.headers['X-Offline-Operation']);
+    expect(writes.last.data, {
+      'periodType': 'monthly', 'periodStart': '2026-12-01', 'periodEnd': '2026-12-31',
+      'targetOwnerType': 'user', 'targetOwnerId': 984, 'targetAmount': '1500.00', 'currency': 'USD',
+    });
+    expect(find.text('USD 1500.00'), findsOneWidget);
+    await tap(find.text('Target Performance'));
+    await tap(find.text('user #984'));
+    expect(find.text('USD 800.00'), findsOneWidget);
+    expect(find.text('USD 650.00'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    online = false;
+    final count = requests.length;
+    final reopened = await open(offline: true);
+    expect(find.text('Saved sales targets'), findsOneWidget);
+    expect(find.text('USD 1500.00'), findsOneWidget);
+    expect(find.text('Create target'), findsNothing);
+    await tap(find.text('Target Performance'));
+    await tap(find.text('user #984'));
+    expect(find.text('USD 700.00'), findsOneWidget);
+    expect(requests, hasLength(count));
+    await tester.pumpWidget(const SizedBox.shrink());
+    first.dispose();
+    reopened.dispose();
+  });
+
   testWidgets('Android filters CRM forecasts by currency and opens saved breakdowns', (tester) async {
     const identity = {'id': 983, 'email': 'forecast@example.test'};
     var online = true;

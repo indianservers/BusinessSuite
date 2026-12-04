@@ -9,6 +9,7 @@ import '../core/models.dart';
 import 'crm_deal_page.dart';
 import 'crm_dashboard_work_panels.dart';
 import 'crm_forecast_page.dart';
+import 'crm_sales_targets_page.dart';
 import 'crm_lead_page.dart';
 
 typedef _Result = ({Json? record, bool live});
@@ -21,6 +22,8 @@ class CrmStatisticsPage extends StatefulWidget {
     required this.scope,
     required this.offline,
     this.canSnapshotForecast = false,
+    this.canCreateSalesTarget = false,
+    this.userId,
   });
 
   final ApiClient api;
@@ -28,6 +31,8 @@ class CrmStatisticsPage extends StatefulWidget {
   final String? scope;
   final bool offline;
   final bool canSnapshotForecast;
+  final bool canCreateSalesTarget;
+  final int? userId;
 
   @override
   State<CrmStatisticsPage> createState() => _CrmStatisticsPageState();
@@ -93,6 +98,22 @@ class _CrmStatisticsPageState extends State<CrmStatisticsPage> {
     appBar: AppBar(
       title: const Text('CRM Dashboard'),
       actions: [
+        IconButton(
+          tooltip: 'Sales Targets',
+          icon: const Icon(LucideIcons.flag),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => CrmSalesTargetsPage(
+                api: widget.api,
+                headers: widget.headers,
+                scope: widget.scope,
+                offline: _offline,
+                canCreate: widget.canCreateSalesTarget,
+                userId: widget.userId,
+              ),
+            ),
+          ),
+        ),
         IconButton(
           tooltip: 'Forecasting',
           icon: const Icon(LucideIcons.target),

@@ -7235,9 +7235,24 @@ def create_target(
     payload: CRMRecordPayload,
     db: Session = Depends(get_db),
     current_user: User = Depends(RequirePermission("crm_targets_manage", "crm_manage", "crm_admin")),
+    operation: UUID | None = Header(None, alias="X-Offline-Operation"),
 ):
     organization_id = _organization_id(db, current_user)
-    data = _validate_and_build(_get_resource("sales-targets"), payload.model_dump(), partial=False)
+    raw = payload.model_dump()
+    if isinstance(operation, UUID):
+        from app.shared.offline_operations import perform_offline_operation
+        return perform_offline_operation(
+            db, current_user, operation, ("crm_sales_target", organization_id), raw,
+            lambda: _record_sales_target(db, current_user, organization_id, raw),
+            lambda result: _get_record(db, _get_resource("sales-targets"), result["id"], organization_id),
+        )
+    result = _record_sales_target(db, current_user, organization_id, raw)
+    db.commit()
+    return result
+
+
+def _record_sales_target(db, current_user, organization_id, payload):
+    data = _validate_and_build(_get_resource("sales-targets"), payload, partial=False)
     data["organization_id"] = organization_id
     data["created_by_user_id"] = current_user.id
     data["updated_by_user_id"] = current_user.id
@@ -7245,8 +7260,6 @@ def create_target(
     db.add(target)
     db.flush()
     _crm_audit(db, current_user, entity_type="crm_sales_target", entity_id=target.id, action="CREATE", description="CRM sales target created", values=_serialize(target))
-    db.commit()
-    db.refresh(target)
     return _serialize(target)
 
 
