@@ -419,6 +419,16 @@ void main() {
     final navigator = tester.state<NavigatorState>(find.byType(Navigator).last);
     expect(await navigator.maybePop(), isTrue);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Day'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved agenda · offline'), findsOneWidget);
+    expect(find.text('Renewal review'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next day'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connect to load this day.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Previous day'));
+    await tester.pumpAndSettle();
+    expect(find.text('Renewal review'), findsOneWidget);
     for (final label in ['Week', 'Month']) {
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
