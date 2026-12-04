@@ -324,7 +324,11 @@ void main() {
   ) async {
     const path = '/crm/calendar';
     const scopeHeaders = {'X-Suite-Branch': '6'};
-    final scope = 'agenda-${DateTime.now().microsecondsSinceEpoch}';
+    final scope = jsonEncode([
+      'https://example.test/agenda-${DateTime.now().microsecondsSinceEpoch}',
+      4,
+      7,
+    ]);
     final day = DateTime(2026, 11, 25);
     final friday = DateTime(2026, 11, 27);
     final requests = <RequestOptions>[];
