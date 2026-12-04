@@ -129,17 +129,26 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
         ).toUtc().toIso8601String(),
       },
     };
+    final scope = widget.cacheScope;
+    final branch = widget.headers['X-Suite-Branch'] ?? '';
+    final cachePrefix = scope == null
+        ? null
+        : '$scope:${kind.endpoint}:$branch:';
     final result = await loadCrmDetail(
       api: widget.api,
       path: kind.endpoint,
-      scope: widget.cacheScope,
-      cacheKey: widget.cacheScope == null
+      scope: scope,
+      cacheKey: cachePrefix == null
           ? null
-          : '${widget.cacheScope}:${kind.endpoint}:${widget.headers['X-Suite-Branch'] ?? ''}:${Uri.encodeComponent(jsonEncode(query))}',
+          : '$cachePrefix${Uri.encodeComponent(jsonEncode(query))}',
+      clearDeniedSnapshots: cachePrefix == null
+          ? null
+          : () => clearCrmDetailSnapshots(cachePrefix),
       headers: widget.headers,
       offline: _offline,
       query: query,
       project: (record) => record,
+      shouldCache: () => generation == _loadGeneration,
       onCached: (record) {
         if (mounted &&
             generation == _loadGeneration &&

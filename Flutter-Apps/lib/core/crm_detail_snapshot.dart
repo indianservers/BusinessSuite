@@ -10,6 +10,14 @@ Future<void> flushCrmDetailWrite(String key) async {
   await _pendingDetails[key]?.write;
 }
 
+Future<void> clearCrmDetailSnapshots(String prefix) async {
+  await Future.wait([
+    for (final entry in _pendingDetails.entries)
+      if (entry.key.startsWith(prefix)) entry.value.write,
+  ]);
+  await SuiteReadCache.clearPrefix(prefix);
+}
+
 void _saveDetail(String key, Json record) {
   final previous = _pendingDetails[key]?.write ?? Future<void>.value();
   late final Future<void> write;
@@ -42,6 +50,7 @@ Future<({Json? record, bool live})> loadCrmDetail({
   void Function()? onUnavailable,
   void Function()? onRefreshFailed,
   Future<void> Function()? clearDeniedSnapshots,
+  bool Function()? shouldCache,
 }) async {
   final revision = api.sessionRevision;
   final branch = headers['X-Suite-Branch'] ?? '';
@@ -95,7 +104,7 @@ Future<({Json? record, bool live})> loadCrmDetail({
               as Json;
       awaitingLive = false;
       checkSession();
-      if (key != null) {
+      if (key != null && (shouldCache?.call() ?? true)) {
         try {
           _saveDetail(key, project(record));
         } catch (_) {

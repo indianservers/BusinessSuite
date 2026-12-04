@@ -62,6 +62,7 @@ void main() {
     const activityTitle = 'Warehouse activity';
     const leadName = 'Warehouse lead';
     late String listCacheKey;
+    var denied = false;
     final requests = <RequestOptions>[];
     final api = ApiClient(
       baseUrl: 'https://example.test/api/v1',
@@ -77,6 +78,7 @@ void main() {
           }
           final query = Uri.encodeComponent(jsonEncode(request.queryParameters));
           listCacheKey = '$scope:${kind.endpoint}:$branch:$query';
+          if (denied) return response({'detail': 'Activity access denied'}, 403);
           return response({
             'items': [
               {'id': 7, 'title': activityTitle, 'lead_id': 42},
@@ -151,6 +153,17 @@ void main() {
     expect(find.text(activityTitle), findsNothing);
     await waitFor(find.text('Connect to load activities.'));
     expect(requests, hasLength(3));
+
+    final alternate = '$scope:${kind.endpoint}:$branch:alternate-filter';
+    final otherBranch = '$scope:${kind.endpoint}:7:alternate-filter';
+    await SuiteReadCache.write(alternate, [{'items': []}]);
+    await SuiteReadCache.write(otherBranch, [{'items': []}]);
+    denied = true;
+    await openActivities(offline: false);
+    await waitFor(find.text('Activity access denied'));
+    expect(await SuiteReadCache.read(listCacheKey), isNull);
+    expect(await SuiteReadCache.read(alternate), isNull);
+    expect(await SuiteReadCache.read(otherBranch), isNotNull);
   }, variant: engagementKinds);
 
   final stockConnections = ValueVariant({

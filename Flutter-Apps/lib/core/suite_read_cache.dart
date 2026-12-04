@@ -141,6 +141,14 @@ class SuiteReadCache {
     whereArgs: [scope],
   );
 
+  static Future<void> clearPrefix(String prefix) async {
+    await (await _open()).delete(
+      'snapshots',
+      where: 'substr(scope, 1, length(?)) = ?',
+      whereArgs: [prefix, prefix],
+    );
+  }
+
   static Future<void> invalidate(String scope) async => (await _open()).update(
     'snapshots',
     {'invalidated': 1},
