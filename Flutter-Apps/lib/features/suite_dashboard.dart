@@ -357,11 +357,18 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           revision == controller.api.sessionRevision) {
         await edits.sync(controller.api);
       }
-      if (_canWriteCrm(access, 'create', _ticketPermissions) &&
+      final canCreateTicket = _canWriteCrm(access, 'create', _ticketPermissions);
+      final canEditTicket = _canWriteCrm(access, 'edit', _ticketPermissions);
+      if ((canCreateTicket || canEditTicket) &&
           mounted &&
           identical(_access, accessFuture) &&
           revision == controller.api.sessionRevision) {
-        await CrmTicketDrafts(scope).sync(controller.api, allBranches: true);
+        await CrmTicketDrafts(scope).sync(
+          controller.api,
+          allBranches: true,
+          allowCreates: canCreateTicket,
+          allowStatusUpdates: canEditTicket,
+        );
       }
       if (_allowed(access, 'srm') &&
           mounted &&
@@ -705,10 +712,12 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           _ticketPermissions,
           allowOffline: true,
         ),
-        canEditTickets: _canWriteCrm(access, 'edit', const {
-          'crm_manage',
-          'crm_admin',
-        }),
+        canEditTickets: _canWriteCrm(
+          access,
+          'edit',
+          _ticketPermissions,
+          allowOffline: true,
+        ),
         canEditContacts:
             app.grant == 'crm' &&
             _canWriteCrm(access, 'edit', const {

@@ -164,6 +164,7 @@ void main() {
       'subject': 'Warranty replacement',
       'ticket_number': 'TCK-81',
       'status': 'Open',
+      'created_at': '2026-11-25T09:00:00Z',
     };
     await SuiteReadCache.write('$scope:$endpoint:$branch:$query', [
       {'items': [ticket], 'pages': 1},
@@ -174,6 +175,7 @@ void main() {
 
     final refresh = Completer<ResponseBody>();
     final requests = <RequestOptions>[];
+    var refreshFailed = false;
     addTearDown(() {
       if (!refresh.isCompleted) refresh.complete(response({'items': []}));
     });
@@ -181,8 +183,18 @@ void main() {
       baseUrl: 'https://example.test/api/v1',
       store: MemoryStore(),
       transport: Dio()
-        ..httpClientAdapter = FakeAdapter((request) {
+        ..httpClientAdapter = FakeAdapter((request) async {
           requests.add(request);
+          if (request.method == 'PATCH') {
+            return response({'detail': 'Ticket changed on the web'}, 409);
+          }
+          if (refreshFailed) {
+            return response({
+              'items': [
+                {...ticket, 'status': 'Closed'},
+              ],
+            });
+          }
           return refresh.future;
         }),
     );
@@ -210,10 +222,37 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
+    refreshFailed = true;
     refresh.complete(response({'detail': 'Service unavailable'}, 503));
     await tester.pumpAndSettle();
     expect(find.text('Saved tickets · offline'), findsOneWidget);
     expect(find.text('Warranty replacement'), findsOneWidget);
+    await tester.tap(find.text('Warranty replacement'));
+    await tester.pumpAndSettle();
+    final status = find.text('Open');
+    await tester.ensureVisible(status);
+    await tester.tap(status);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Resolved').last);
+    await tester.pumpAndSettle();
+    final save = find.text('Save status offline');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('1 pending ticket'), findsOneWidget);
+    expect(requests.where((request) => request.method == 'PATCH'), isEmpty);
+
+    await tester.tap(find.text('Sync tickets'));
+    await tester.pumpAndSettle();
+    final update = requests.singleWhere((request) => request.method == 'PATCH');
+    expect(update.path, '$endpoint/81');
+    expect(update.data, {
+      'status': 'Resolved',
+      'expected_ticket_revision': ticket['created_at'],
+    });
+    expect(find.text('1 pending ticket'), findsOneWidget);
+    expect(find.text('Ticket changed on the web'), findsOneWidget);
+    expect(find.textContaining('Closed'), findsOneWidget);
   });
 
   final engagementKinds = ValueVariant(CrmEngagementKind.values.toSet());

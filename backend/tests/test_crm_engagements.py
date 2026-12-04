@@ -21,6 +21,29 @@ def meeting(client, headers, **changes):
     return client.post(ROOT+'/meetings',headers=headers,json=data)
 
 
+def test_queued_ticket_status_checks_revision_and_accepts_replay(client, headers):
+    created = client.post(ROOT + '/tickets', headers=headers, json={
+        'ticket_number': 'TCK-OFFLINE', 'subject': 'QA ticket', 'status': 'Open',
+    })
+    assert created.status_code == 201, created.text
+    ticket = created.json()
+    path = f"{ROOT}/tickets/{ticket['id']}"
+    revision = ticket['updated_at'] or ticket['created_at']
+    change = {'status': 'In Progress', 'expected_ticket_revision': revision}
+    updated = client.patch(path, headers=headers, json=change)
+    assert updated.status_code == 200, updated.text
+    replay = client.patch(path, headers=headers, json=change)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()['updated_at'] == updated.json()['updated_at']
+
+    web_edit = client.patch(path, headers=headers, json={'status': 'Resolved'})
+    assert web_edit.status_code == 200, web_edit.text
+    conflict = client.patch(path, headers=headers, json=change)
+    assert conflict.status_code == 409, conflict.text
+    current = client.get(path, headers=headers)
+    assert current.json()['status'] == 'Resolved'
+
+
 def test_meeting_intervals_validated_on_create_and_partial_update(client, headers):
     assert meeting(client,headers,end_time='2026-11-07T08:00:00Z').status_code == 422
     assert meeting(client,headers,end_time='2026-11-07T09:00:00Z').status_code == 422

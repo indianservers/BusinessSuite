@@ -20,7 +20,71 @@ class CrmTicketDrafts {
   );
 
   static bool canCorrect(Json entry) =>
+      entry['record_id'] == null &&
       const {404, 422}.contains(entry['error_status']);
+
+  Future<void> saveStatus(
+    ApiClient api,
+    Json ticket,
+    String status,
+    Map<String, String> headers,
+  ) async {
+    final revision = api.sessionRevision;
+    final id = ticket['id'] as int;
+    final expected = (ticket['updated_at'] ?? ticket['created_at']) as String;
+    final key = '${_prefix}status:${headers['X-Suite-Branch'] ?? ''}:$id';
+    while (_running[key] != null) {
+      await _running[key];
+    }
+    final write = () async {
+      final existing = await _read(key);
+      if (revision != api.sessionRevision) {
+        throw ApiFailure('Your session ended. Sign in again.', 401);
+      }
+      if (existing != null) {
+        throw ApiFailure('This ticket already has a pending status change.');
+      }
+      await _storage.write(
+        key: key,
+        value: jsonEncode({
+          'record_id': id,
+          'expected_ticket_revision': expected,
+          'ticket': {...ticket, 'status': status},
+          'headers': headers,
+        }),
+      );
+    }();
+    _running[key] = write;
+    try {
+      await write;
+    } finally {
+      _running.remove(key);
+    }
+  }
+
+  Future<void> discardConflictedStatus(
+    ApiClient api,
+    int id,
+    String? branch,
+  ) async {
+    final key = '${_prefix}status:${branch ?? ''}:$id';
+    final revision = api.sessionRevision;
+    while (_running[key] != null) {
+      await _running[key];
+    }
+    final deletion = () async {
+      final entry = await _read(key);
+      if (revision == api.sessionRevision && entry?['error_status'] == 409) {
+        await _storage.delete(key: key);
+      }
+    }();
+    _running[key] = deletion;
+    try {
+      await deletion;
+    } finally {
+      _running.remove(key);
+    }
+  }
 
   Future<void> correct(ApiClient api, Json ticket, String? branch) async {
     final revision = api.sessionRevision;
@@ -81,10 +145,17 @@ class CrmTicketDrafts {
     ApiClient api, {
     String? branch,
     bool allBranches = false,
+    bool allowCreates = true,
+    bool allowStatusUpdates = true,
   }) async {
     final revision = api.sessionRevision;
     for (final entry in (await _entries()).entries) {
       if (revision != api.sessionRevision) return;
+      if (entry.value['record_id'] == null
+          ? !allowCreates
+          : !allowStatusUpdates) {
+        continue;
+      }
       if (!allBranches && entry.value['headers']['X-Suite-Branch'] != branch) {
         continue;
       }
@@ -115,31 +186,43 @@ class CrmTicketDrafts {
     final headers = (entry['headers'] as Map).cast<String, String>();
     final ticket = entry['ticket'] as Json;
     try {
-      try {
+      if (entry['record_id'] case final int id) {
         await api.request(
-          'POST',
-          endpoint,
-          data: ticket,
+          'PATCH',
+          '$endpoint/$id',
+          data: {
+            'status': ticket['status'],
+            'expected_ticket_revision': entry['expected_ticket_revision'],
+          },
           scopeHeaders: headers,
         );
-      } on ApiFailure catch (error) {
-        if (error.status != 409 || revision != api.sessionRevision) rethrow;
-        final existing =
-            await api.request(
-                  'GET',
-                  endpoint,
-                  query: {
-                    'ticket_number': ticket['ticket_number'],
-                    'per_page': 1,
-                  },
-                  scopeHeaders: headers,
-                )
-                as Json;
-        if (!(existing['items'] as List).any(
-          (row) =>
-              row is Json && row['ticket_number'] == ticket['ticket_number'],
-        )) {
-          rethrow;
+      } else {
+        try {
+          await api.request(
+            'POST',
+            endpoint,
+            data: ticket,
+            scopeHeaders: headers,
+          );
+        } on ApiFailure catch (error) {
+          if (error.status != 409 || revision != api.sessionRevision) rethrow;
+          final existing =
+              await api.request(
+                    'GET',
+                    endpoint,
+                    query: {
+                      'ticket_number': ticket['ticket_number'],
+                      'per_page': 1,
+                    },
+                    scopeHeaders: headers,
+                  )
+                  as Json;
+          if (!(existing['items'] as List).any(
+            (row) =>
+                row is Json && row['ticket_number'] == ticket['ticket_number'],
+          )) {
+            rethrow;
+          }
         }
       }
       if (revision == api.sessionRevision) await _storage.delete(key: key);

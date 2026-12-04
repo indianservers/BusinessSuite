@@ -105,7 +105,14 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
     if (_syncing) return;
     setState(() => _syncing = true);
     try {
-      if (widget.canCreate) await _drafts?.sync(widget.api, branch: _branch);
+      if (widget.canCreate || widget.canEdit) {
+        await _drafts?.sync(
+          widget.api,
+          branch: _branch,
+          allowCreates: widget.canCreate,
+          allowStatusUpdates: widget.canEdit,
+        );
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -130,7 +137,7 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
           cacheScope: widget.cacheScope,
           ticket: ticket,
           offline: !live,
-          canEdit: ticket == null ? widget.canCreate : live && widget.canEdit,
+          canEdit: ticket == null ? widget.canCreate : widget.canEdit,
           drafts: _drafts,
         ),
       ),
@@ -250,7 +257,9 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
               trailing: SizedBox(
                 width: 120,
                 child: TextButton(
-                  onPressed: _syncing || !widget.canCreate ? null : _refresh,
+                  onPressed: _syncing || !(widget.canCreate || widget.canEdit)
+                      ? null
+                      : _refresh,
                   child: Text(_syncing ? 'Syncing…' : 'Sync tickets'),
                 ),
               ),
@@ -391,6 +400,7 @@ class _TicketDetailsState extends State<_TicketDetails> {
   final _values = <String, dynamic>{};
   final _relatedNames = <String, String>{};
   bool _saving = false;
+  String? _offlineStatus;
   String? _error;
   Object? get _id => widget.ticket?['id'];
   String get _path => _id == null ? _endpoint : '$_endpoint/$_id';
@@ -540,6 +550,61 @@ class _TicketDetailsState extends State<_TicketDetails> {
     }
   }
 
+  Future<void> _saveOfflineStatus(Json row) async {
+    final status = _offlineStatus;
+    if (_saving || status == null || _session != widget.api.sessionRevision) {
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.drafts!.saveStatus(widget.api, row, status, widget.headers);
+      if (mounted && _session == widget.api.sessionRevision) {
+        Navigator.pop(context, true);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _discardConflictedStatus(int id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard the pending status change?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || _session != widget.api.sessionRevision) {
+      return;
+    }
+    try {
+      await widget.drafts!.discardConflictedStatus(
+        widget.api,
+        id,
+        widget.headers['X-Suite-Branch'],
+      );
+      if (mounted && _session == widget.api.sessionRevision) {
+        Navigator.pop(context, true);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
@@ -568,6 +633,12 @@ class _TicketDetailsState extends State<_TicketDetails> {
           final result = snapshot.requireData;
           final row = result.record ?? widget.ticket ?? const {};
           final canEdit = result.live && widget.canEdit;
+          final canQueueStatus =
+              !result.live &&
+              widget.canEdit &&
+              widget.drafts != null &&
+              row['id'] is int &&
+              (row['updated_at'] ?? row['created_at']) is String;
           final due = _values.containsKey('due_date')
               ? _values['due_date']
               : row['due_date'];
@@ -615,7 +686,13 @@ class _TicketDetailsState extends State<_TicketDetails> {
                         })
                           DropdownMenuItem(value: choice, child: Text(choice)),
                       ],
-                      onChanged: canEdit && !_saving ? (_) {} : null,
+                      onChanged: _saving
+                          ? null
+                          : canEdit
+                          ? (_) {}
+                          : canQueueStatus && key == 'status'
+                          ? (value) => setState(() => _offlineStatus = value)
+                          : null,
                       onSaved: (value) => _values[key] = value,
                     ),
                   ListTile(
@@ -656,6 +733,24 @@ class _TicketDetailsState extends State<_TicketDetails> {
                     FilledButton(
                       onPressed: _saving ? null : _save,
                       child: Text(_saving ? 'Saving…' : 'Save ticket'),
+                    ),
+                  if (canQueueStatus)
+                    FilledButton(
+                      onPressed:
+                          _saving ||
+                              _offlineStatus == null ||
+                              _offlineStatus == row['status']
+                          ? null
+                          : () => _saveOfflineStatus(row),
+                      child: const Text('Save status offline'),
+                    ),
+                  if (widget.pending?['error_status'] == 409 &&
+                      widget.pending?['record_id'] is int)
+                    OutlinedButton(
+                      onPressed: () => _discardConflictedStatus(
+                        widget.pending!['record_id'] as int,
+                      ),
+                      child: const Text('Discard pending status'),
                     ),
                 ],
               ),

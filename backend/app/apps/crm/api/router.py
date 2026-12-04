@@ -9368,6 +9368,18 @@ def update_record(
     before = {key: getattr(record, key) for key in _columns(resource.model) if key in IMPORTANT_UPDATE_FIELDS}
     raw_payload = payload.model_dump(exclude_unset=True)
     branch_capture = None
+    if resource.model is CRMTicket and "expected_ticket_revision" in raw_payload:
+        expected = raw_payload.pop("expected_ticket_revision")
+        if not isinstance(expected, str) or set(raw_payload) != {"status"}:
+            raise HTTPException(422, "A ticket revision must accompany a status-only update")
+        db.refresh(record, with_for_update=True)
+        _assert_record_visible(db, resource, record_id, organization_id, current_user)
+        # Replaying a status already applied has no further side effects.
+        if record.status == raw_payload["status"]:
+            return _serialize(record)
+        revision = record.updated_at or record.created_at
+        if revision is None or revision.isoformat() != expected:
+            raise HTTPException(409, "This ticket changed since it was saved. Review the new status before updating it.")
     if resource.model in {CRMContact, CRMCompany}:
         from app.shared.branch_availability import capture_availability
         branch_capture = capture_availability(raw_payload, db, current_user, entity, "edit")
