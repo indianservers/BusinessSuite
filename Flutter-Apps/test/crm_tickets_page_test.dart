@@ -27,6 +27,20 @@ void main() {
             return response(ticket!);
           }
           if (request.path.endsWith('/42')) return response(ticket!);
+          if (request.path == '/crm/contacts') {
+            return response({
+              'items': [
+                {'id': 8, 'full_name': 'Warehouse contact'},
+              ],
+            });
+          }
+          if (request.path == '/crm/companies') {
+            return response({
+              'items': [
+                {'id': 12, 'name': 'Warehouse company'},
+              ],
+            });
+          }
           return response({
             'items': [?ticket],
             'pages': 1,
@@ -74,6 +88,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
+    for (final (label, name) in const [
+      ('Contact', 'Warehouse contact'),
+      ('Company', 'Warehouse company'),
+    ]) {
+      final field = find.text(label);
+      await tester.scrollUntilVisible(field, 120, scrollable: formScroll);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name));
+      await tester.pumpAndSettle();
+      expect(find.text(name), findsOneWidget);
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(save, 120, scrollable: formScroll);
@@ -92,6 +118,8 @@ void main() {
     expect(writes.first.data['ticket_number'], startsWith('TCK-'));
     expect(writes.last.data['subject'], 'Replacement approved');
     expect(writes.last.data['status'], 'Resolved');
+    expect(writes.last.data['contact_id'], 8);
+    expect(writes.last.data['company_id'], 12);
     final today = DateTime.now();
     expect(
       writes.last.data['due_date'],
@@ -109,6 +137,12 @@ void main() {
     await tester.tap(clear);
     await tester.pumpAndSettle();
     expect(find.text('No date set'), findsOneWidget);
+    final company = find.text('Company');
+    await tester.scrollUntilVisible(company, 120, scrollable: formScroll);
+    await tester.tap(company);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove link'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(save, 120, scrollable: formScroll);
     await tester.tap(save);
     await tester.pumpAndSettle();
@@ -116,5 +150,11 @@ void main() {
       requests.where((request) => request.method == 'PATCH').last.data,
       containsPair('due_date', null),
     );
+    final updated = requests
+        .where((request) => request.method == 'PATCH')
+        .last
+        .data;
+    expect(updated, containsPair('company_id', null));
+    expect(updated, isNot(contains('contact_id')));
   });
 }

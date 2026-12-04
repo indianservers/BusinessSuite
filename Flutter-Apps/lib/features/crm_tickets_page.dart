@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
+import 'crm_record_picker.dart';
 
 const _endpoint = '/crm/tickets';
 const _statuses = ['Open', 'In Progress', 'Resolved', 'Closed'];
@@ -280,10 +281,56 @@ class _TicketDetailsState extends State<_TicketDetails> {
   late final _detail = _load();
   final _form = GlobalKey<FormState>();
   final _values = <String, dynamic>{};
+  final _relatedNames = <String, String>{};
   bool _saving = false;
   String? _error;
   Object? get _id => widget.ticket?['id'];
   String get _path => _id == null ? _endpoint : '$_endpoint/$_id';
+
+  Future<void> _pickRelated(String entity, String endpoint) async {
+    final selection = await showDialog<Json>(
+      context: context,
+      builder: (_) => CrmRecordPicker(
+        api: widget.api,
+        headers: widget.headers,
+        entities: {entity: endpoint},
+      ),
+    );
+    if (!mounted ||
+        selection == null ||
+        _session != widget.api.sessionRevision) {
+      return;
+    }
+    setState(() {
+      _values['${entity}_id'] = selection['id'];
+      final name = selection['name'] as String?;
+      if (name == null) {
+        _relatedNames.remove(entity);
+      } else {
+        _relatedNames[entity] = name;
+      }
+    });
+  }
+
+  Widget _relatedTile(
+    Json row,
+    String entity,
+    String label,
+    String endpoint,
+    bool editable,
+  ) {
+    final field = '${entity}_id';
+    final edited = _values.containsKey(field);
+    final id = edited ? _values[field] : row[field];
+    final name = edited ? _relatedNames[entity] : row['${entity}_name'];
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(label),
+      subtitle: Text(id == null ? 'None linked' : '${name ?? '#$id'}'),
+      trailing: editable ? const Icon(Icons.link) : null,
+      onTap: editable ? () => _pickRelated(entity, endpoint) : null,
+    );
+  }
 
   Future<void> _pickDueDate(Object? current) async {
     final date = DateTime.tryParse('${current ?? ''}') ?? DateTime.now();
@@ -434,6 +481,20 @@ class _TicketDetailsState extends State<_TicketDetails> {
                             icon: const Icon(Icons.clear),
                           )
                         : const Icon(Icons.event_outlined),
+                  ),
+                  _relatedTile(
+                    row,
+                    'contact',
+                    'Contact',
+                    'contacts',
+                    canEdit && !_saving,
+                  ),
+                  _relatedTile(
+                    row,
+                    'company',
+                    'Company',
+                    'companies',
+                    canEdit && !_saving,
                   ),
                   if (_error != null) Text(_error!),
                   if (canEdit)

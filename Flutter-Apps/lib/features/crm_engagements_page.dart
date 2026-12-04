@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
+import 'crm_record_picker.dart';
 
 const _callDirections = ['Inbound', 'Outbound', 'Missed'];
 
@@ -666,8 +667,11 @@ class _EngagementFormState extends State<_EngagementForm> {
   Future<void> _linkRecord() async {
     final selection = await showDialog<Json>(
       context: context,
-      builder: (_) =>
-          _EngagementLinkDialog(api: widget.api, headers: widget.headers),
+      builder: (_) => CrmRecordPicker(
+        api: widget.api,
+        headers: widget.headers,
+        entities: _relatedEntities,
+      ),
     );
     if (!mounted ||
         _session != widget.api.sessionRevision ||
@@ -886,124 +890,6 @@ class _EngagementFormState extends State<_EngagementForm> {
         ),
       ),
     ),
-  );
-}
-
-class _EngagementLinkDialog extends StatefulWidget {
-  const _EngagementLinkDialog({required this.api, required this.headers});
-
-  final ApiClient api;
-  final Map<String, String> headers;
-
-  @override
-  State<_EngagementLinkDialog> createState() => _EngagementLinkDialogState();
-}
-
-class _EngagementLinkDialogState extends State<_EngagementLinkDialog> {
-  final _search = TextEditingController();
-  late final _session = widget.api.sessionRevision;
-  String _type = 'lead';
-  late var _choices = _load();
-
-  Future<List<Json>> _load() async {
-    final revision = _session;
-    final result =
-        await widget.api.request(
-              'GET',
-              '/crm/${_relatedEntities[_type]}',
-              query: {'search': _search.text.trim(), 'per_page': 50},
-              scopeHeaders: widget.headers,
-            )
-            as Json;
-    if (revision != widget.api.sessionRevision) {
-      throw ApiFailure('Your session ended. Sign in again.', 401);
-    }
-    return (result['items'] as List).cast<Json>();
-  }
-
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Link a CRM record'),
-    content: SizedBox(
-      width: 400,
-      height: 360,
-      child: Column(
-        children: [
-          DropdownButtonFormField<String>(
-            initialValue: _type,
-            decoration: const InputDecoration(labelText: 'Record type'),
-            items: [
-              for (final type in _relatedEntities.keys)
-                DropdownMenuItem(value: type, child: Text(type)),
-            ],
-            onChanged: (value) => setState(() {
-              _type = value!;
-              _search.clear();
-              _choices = _load();
-            }),
-          ),
-          TextField(
-            controller: _search,
-            onSubmitted: (_) => setState(() => _choices = _load()),
-            decoration: InputDecoration(
-              labelText: 'Find related record',
-              suffixIcon: IconButton(
-                tooltip: 'Search related records',
-                onPressed: () => setState(() => _choices = _load()),
-                icon: const Icon(Icons.search),
-              ),
-            ),
-          ),
-          Expanded(
-            child: FutureBuilder(
-              future: _choices,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snapshot.hasError) return Text('${snapshot.error}');
-                final rows = snapshot.requireData;
-                if (rows.isEmpty) {
-                  return const Center(child: Text('No matching records.'));
-                }
-                return ListView.builder(
-                  itemCount: rows.length,
-                  itemBuilder: (context, index) {
-                    final row = rows[index];
-                    final name =
-                        '${row['fullName'] ?? row['full_name'] ?? row['name'] ?? row['title'] ?? '#${row['id']}'}';
-                    return ListTile(
-                      title: Text(name),
-                      onTap: () => Navigator.pop(context, {
-                        'key': '${_type}_id',
-                        'id': row['id'],
-                        'name': name,
-                      }),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      TextButton(
-        onPressed: () => Navigator.pop(context, <String, dynamic>{}),
-        child: const Text('Remove link'),
-      ),
-    ],
   );
 }
 
