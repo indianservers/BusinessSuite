@@ -2,11 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/api_client.dart';
+import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 
 class SuiteNotificationsPage extends StatefulWidget {
-  const SuiteNotificationsPage({super.key, required this.api});
+  const SuiteNotificationsPage({
+    super.key,
+    required this.api,
+    this.cacheScope,
+    this.offline = false,
+  });
   final ApiClient api;
+  final String? cacheScope;
+  final bool offline;
 
   @override
   State<SuiteNotificationsPage> createState() => _SuiteNotificationsPageState();
@@ -15,29 +23,69 @@ class SuiteNotificationsPage extends StatefulWidget {
 class _SuiteNotificationsPageState extends State<SuiteNotificationsPage> {
   bool _unread = false;
   bool _saving = false;
+  bool _live = false;
+  late bool _offline = widget.offline;
+  late final _session = widget.api.sessionRevision;
   int _page = 1;
-  late Future<Json> _result = _load();
+  int _generation = 0;
+  late var _result = _load();
+  String? get _cachePrefix => widget.cacheScope == null
+      ? null
+      : '${widget.cacheScope}:/notifications/:';
 
-  Future<Json> _load() async =>
-      await widget.api.request(
-            'GET',
-            '/notifications/',
-            query: {'unread_only': _unread, 'page': _page},
-          )
-          as Json;
+  Future<({Json? record, bool live})> _load() async {
+    final generation = ++_generation;
+    final prefix = _cachePrefix;
+    final result = await loadCrmDetail(
+      api: widget.api,
+      path: '/notifications/',
+      scope: widget.cacheScope,
+      cacheKey: prefix == null ? null : '$prefix$_unread:$_page',
+      headers: const {},
+      offline: _offline,
+      query: {'unread_only': _unread, 'page': _page},
+      project: (record) => record,
+      shouldCache: () => generation == _generation,
+      clearDeniedSnapshots: prefix == null
+          ? null
+          : () => clearCrmDetailSnapshots(prefix),
+    );
+    if (mounted &&
+        generation == _generation &&
+        _session == widget.api.sessionRevision) {
+      setState(() => _live = result.live);
+    }
+    return result;
+  }
 
-  void _refresh({int? page, bool? unread}) => setState(() {
-    _page = page ?? _page;
-    _unread = unread ?? _unread;
-    _result = _load();
-  });
+  void _refresh({int? page, bool? unread, bool reconnect = false}) =>
+      setState(() {
+        _page = page ?? _page;
+        _unread = unread ?? _unread;
+        if (reconnect) _offline = false;
+        _live = false;
+        _result = _load();
+      });
 
   Future<bool> _mark(String path) async {
-    if (_saving) return false;
+    if (_saving || !_live || _session != widget.api.sessionRevision) {
+      return false;
+    }
     setState(() => _saving = true);
     try {
       await widget.api.request('PUT', path);
-      if (mounted) _refresh(page: 1);
+      if (mounted && _session == widget.api.sessionRevision) {
+        if (_cachePrefix case final String prefix) {
+          try {
+            await clearCrmDetailSnapshots(prefix);
+          } catch (_) {
+            // A failed local refresh must not change the server result.
+          }
+        }
+        if (mounted && _session == widget.api.sessionRevision) {
+          _refresh(page: 1);
+        }
+      }
       return true;
     } catch (error) {
       if (mounted) {
@@ -56,7 +104,7 @@ class _SuiteNotificationsPageState extends State<SuiteNotificationsPage> {
     if (item['is_read'] == false && id is int) {
       await _mark('/notifications/$id/read');
     }
-    if (!mounted) return;
+    if (!mounted || _session != widget.api.sessionRevision) return;
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -82,14 +130,14 @@ class _SuiteNotificationsPageState extends State<SuiteNotificationsPage> {
         IconButton(
           tooltip: 'Mark all as read',
           icon: const Icon(LucideIcons.checkCheck),
-          onPressed: _saving
+          onPressed: _saving || !_live
               ? null
               : () => _mark('/notifications/mark-all-read'),
         ),
         IconButton(
           tooltip: 'Refresh notifications',
           icon: const Icon(LucideIcons.refreshCw),
-          onPressed: _saving ? null : _refresh,
+          onPressed: _saving ? null : () => _refresh(reconnect: true),
         ),
       ],
     ),
@@ -109,9 +157,12 @@ class _SuiteNotificationsPageState extends State<SuiteNotificationsPage> {
           ),
         ),
         Expanded(
-          child: FutureBuilder<Json>(
+          child: FutureBuilder(
             future: _result,
             builder: (context, snapshot) {
+              if (_session != widget.api.sessionRevision) {
+                return const SizedBox.shrink();
+              }
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
               }
@@ -122,20 +173,27 @@ class _SuiteNotificationsPageState extends State<SuiteNotificationsPage> {
                     children: [
                       Text('${snapshot.error}', textAlign: TextAlign.center),
                       TextButton(
-                        onPressed: _refresh,
+                        onPressed: () => _refresh(reconnect: true),
                         child: const Text('Retry'),
                       ),
                     ],
                   ),
                 );
               }
-              final data = snapshot.data ?? {};
+              final result = snapshot.requireData;
+              final data = result.record;
+              if (data == null) {
+                return const Center(
+                  child: Text('Connect to load notifications.'),
+                );
+              }
               final rows = (data['items'] as List? ?? [])
                   .whereType<Json>()
                   .toList();
               final pages = data['pages'] as int? ?? 1;
               return Column(
                 children: [
+                  if (!result.live) const Text('Saved notifications · offline'),
                   Expanded(
                     child: rows.isEmpty
                         ? Center(

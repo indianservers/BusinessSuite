@@ -882,19 +882,36 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
       actions: [
         IconButton(
           tooltip: 'Notifications',
-          icon: Badge(
-            isLabelVisible:
-                !widget.controller.offline && _unreadNotifications > 0,
-            label: Text(
-              _unreadNotifications > 99 ? '99+' : '$_unreadNotifications',
+          icon: ExcludeSemantics(
+            child: Badge(
+              isLabelVisible:
+                  !widget.controller.offline && _unreadNotifications > 0,
+              label: Text(
+                _unreadNotifications > 99 ? '99+' : '$_unreadNotifications',
+              ),
+              child: const Icon(LucideIcons.bell),
             ),
-            child: const Icon(LucideIcons.bell),
           ),
           onPressed: () async {
+            final revision = widget.controller.api.sessionRevision;
+            Json? access;
+            try {
+              access = await _access;
+            } catch (_) {
+              // The live notification inbox can load without launcher metadata.
+            }
+            if (!context.mounted ||
+                revision != widget.controller.api.sessionRevision) {
+              return;
+            }
+            final cacheScope = access == null ? null : _localScope(access);
             await Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) =>
-                    SuiteNotificationsPage(api: widget.controller.api),
+                builder: (_) => SuiteNotificationsPage(
+                  api: widget.controller.api,
+                  cacheScope: cacheScope,
+                  offline: widget.controller.offline,
+                ),
               ),
             );
             if (mounted) await _refreshUnread();
