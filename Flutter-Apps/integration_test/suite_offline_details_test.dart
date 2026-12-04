@@ -5273,6 +5273,65 @@ void main() {
     },
   );
 
+  testWidgets('Android reopens Customer 360 from a saved sales order', (
+    tester,
+  ) async {
+    const orderPath = '/srm/sales-orders/1';
+    const customerPath = '/record-360/company/19';
+    const headers = {'X-Suite-Branch': '6'};
+    final scope = 'customer-360-qa-${DateTime.now().microsecondsSinceEpoch}';
+    final requests = <String>[];
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        requests.add(request.path);
+        expectSync(request.headers['X-Suite-Branch'], '6');
+        if (request.path != orderPath) {
+          expectSync(request.queryParameters['source'], 'srm');
+        }
+        return switch (request.path) {
+          orderPath => response({'order_number': 'QA-ORDER-1', 'customer_id': 19}),
+          customerPath => response({'name': 'QA Customer 360', 'fields': {'industry': 'Wholesale'}}),
+          '$customerPath/work' => response({'items': [{'title': 'QA customer follow-up', 'source': 'crm_task'}]}),
+          '$customerPath/events' => response({'items': [{'title': 'QA customer note', 'body': 'Confirmed delivery window', 'source': 'crm'}]}),
+          _ => throw StateError(request.path),
+        };
+      }),
+    );
+
+    Future<Finder> visible(String text) async {
+      final finder = find.text(text).hitTestable();
+      final deadline = DateTime.now().add(const Duration(seconds: 15));
+      while (finder.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(finder, findsOneWidget);
+      return finder;
+    }
+
+    for (final offline in [false, true]) {
+      await tester.pumpWidget(MaterialApp(home: SalesOrderPage(
+        api: api, summary: const {'id': 1}, offline: offline,
+        cacheScope: scope, scopeHeaders: headers,
+      )));
+      await tester.tap(await visible('Open customer 360'));
+      await visible('Wholesale');
+      await tester.tap(await visible('Focus'));
+      await visible('QA customer follow-up');
+      await tester.tap(await visible('History'));
+      await tester.tap(await visible('QA customer note'));
+      await visible('Confirmed delivery window');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await flushCrmDetailWrite('$scope:$orderPath:6');
+      await flushCrmDetailWrite('$scope:$customerPath:6');
+      await flushCrmDetailWrite('$scope:$customerPath/work:6:srm:all:');
+      await flushCrmDetailWrite('$scope:$customerPath/events:6:srm:all:');
+    }
+    expect(requests, [orderPath, customerPath, '$customerPath/work', '$customerPath/events']);
+  });
+
   testWidgets('Android saves and reopens stock, sales, and CRM details offline', (
     tester,
   ) async {

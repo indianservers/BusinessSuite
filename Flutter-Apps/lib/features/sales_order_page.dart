@@ -10,6 +10,7 @@ import 'payment_requests_page.dart';
 import 'pms_project_overview_page.dart';
 import 'sales_billing_plan_page.dart';
 import 'sales_contract_page.dart';
+import 'sales_customer_360_page.dart';
 import 'sales_engagement_page.dart';
 
 class SalesOrderPage extends StatefulWidget {
@@ -56,6 +57,7 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
   static const _orderFields = [
     'order_number',
     'title',
+    'customer_id',
     'currency',
     'status',
     'expected_start_date',
@@ -338,6 +340,19 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             Text('${data['title'] ?? ''}'),
+            if (data['customer_id'] case final int customerId when customerId > 0)
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => SalesCustomer360Page(
+                    api: widget.api,
+                    customerId: customerId,
+                    scopeHeaders: widget.scopeHeaders,
+                    cacheScope: widget.cacheScope,
+                    offline: pending || snapshot.data == null,
+                  ),
+                )),
+                child: const Text('Open customer 360'),
+              ),
             if (_actionError != null) Text(_actionError!),
             if (!pending &&
                 snapshot.data != null &&
