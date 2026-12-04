@@ -32,6 +32,7 @@ class InventoryStockMovementPage extends StatefulWidget {
     this.cacheScope,
     this.offline = false,
     this.mode = InventoryMovementMode.standard,
+    this.pendingOnly = false,
   });
 
   final ApiClient api;
@@ -40,6 +41,7 @@ class InventoryStockMovementPage extends StatefulWidget {
   final String? cacheScope;
   final bool offline;
   final InventoryMovementMode mode;
+  final bool pendingOnly;
 
   @override
   State<InventoryStockMovementPage> createState() =>
@@ -98,6 +100,7 @@ class _InventoryStockMovementPageState
         return null;
       }
     }
+    if (widget.pendingOnly) return null;
     final scope = widget.cacheScope;
     final branch = widget.scopeHeaders['X-Suite-Branch'] ?? '';
     final cacheKey = scope == null ? null : '$scope:$_warehousesPath:$branch';
@@ -317,6 +320,9 @@ class _InventoryStockMovementPageState
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
           }
+          if (snapshot.hasError) {
+            return Center(child: Text('${snapshot.error}'));
+          }
           final data = snapshot.data;
           if (_uncertainAttempt case final attempt?) {
             return ListView(
@@ -359,6 +365,11 @@ class _InventoryStockMovementPageState
             );
           }
           if (data is! Json || data['items'] is! List) {
+            if (widget.pendingOnly) {
+              return const Center(
+                child: Text('This movement is no longer pending.'),
+              );
+            }
             if (widget.offline) {
               return const Center(
                 child: Text('Connect to load warehouse choices.'),
@@ -539,7 +550,8 @@ class _InventoryStockMovementPageState
                             InventoryMovementMode.transfer => 'Post transfer',
                             InventoryMovementMode.adjustment =>
                               'Post adjustment',
-                          InventoryMovementMode.opening => 'Save opening stock',
+                            InventoryMovementMode.opening =>
+                              'Save opening stock',
                             _ => 'Save movement',
                           },
                   ),

@@ -70,6 +70,7 @@ import 'power_environment_page.dart';
 import '../core/notes_offline_cache.dart';
 import 'workspace_page.dart';
 import 'inventory_stock_movement_page.dart';
+import 'inventory_pending_movements_page.dart';
 import 'inventory_movement_products_page.dart';
 import 'inventory_warehouse_form.dart';
 
@@ -3628,6 +3629,20 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             ),
           ),
         if (widget.path == '/employees/') _employeeServices(),
+        if (_inventory && widget.canCreateOrder && widget.cachePrefix != null)
+          IconButton(
+            tooltip: 'Pending Stock Movements',
+            icon: const Icon(LucideIcons.listChecks),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => InventoryPendingMovementsPage(
+                  api: widget.controller.api,
+                  receipts: InventoryStockReceipts(widget.cachePrefix!),
+                  offline: _offlineOnly || _usedSavedFallback,
+                ),
+              ),
+            ),
+          ),
         if (_inventory && widget.canCreateOrder && widget.cachePrefix != null)
           PopupMenuButton<InventoryMovementMode>(
             tooltip: 'Stock movements',

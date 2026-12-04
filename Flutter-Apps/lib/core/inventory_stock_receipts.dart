@@ -57,6 +57,30 @@ class InventoryStockReceipts {
   String key(String branch, int product) =>
       '$_prefix${Uri.encodeComponent('$branch:$product')}';
 
+  Future<List<({Json payload, String branch, String? error, bool queued})>>
+  pending() async {
+    final records = await storage.readAll();
+    return [
+      for (final entry in records.entries)
+        if (entry.key.startsWith(_prefix))
+          _pendingEntry(entry.key, entry.value),
+    ];
+  }
+
+  ({Json payload, String branch, String? error, bool queued}) _pendingEntry(
+    String key,
+    String value,
+  ) {
+    final entry = jsonDecode(value) as Json;
+    final identity = Uri.decodeComponent(key.substring(_prefix.length));
+    return (
+      payload: entry['payload'] as Json,
+      branch: identity.substring(0, identity.lastIndexOf(':')),
+      error: entry['error'] as String?,
+      queued: entry['queuedBranch'] is String,
+    );
+  }
+
   static Future<void> serialize(
     String key,
     Future<void> Function() action,
