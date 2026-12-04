@@ -28,6 +28,7 @@ import 'crm_guided_selling_form.dart';
 import 'crm_pipeline_page.dart';
 import 'inventory_batch_page.dart';
 import 'inventory_finance_report_page.dart';
+import 'inventory_ledger_mapping_page.dart';
 import 'inventory_procurement_page.dart';
 import 'inventory_price_list_form.dart';
 import 'inventory_bom_form.dart';
@@ -524,6 +525,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
             'canCreateInvoice': _canCreateInvoice(access),
             'canViewProfitability': _canViewProfitability(access),
             'canViewRevenueEvents': _canViewRevenueEvents(access),
+            'canViewInventoryLedgerMapping': _canViewInventoryLedgerMapping(access),
             'grants': {
               for (final key in [
                 'crm',
@@ -599,6 +601,25 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
   }
 
   bool _canCreateOrder(Json access) => _canWriteSales(access, 'create');
+
+  static const _inventoryAccountingWrite = {
+    'fam_admin',
+    'fam_inventory_accounting_manage',
+    'fam_inventory_post_accounting',
+    'fam_inventory_manage',
+  };
+
+  bool _canViewInventoryLedgerMapping(Json access) {
+    if (!_allowed(access, 'fam')) return false;
+    final controller = widget.controller;
+    if (controller.offline) return access['canViewInventoryLedgerMapping'] == true;
+    const permissions = {..._inventoryAccountingWrite, 'fam_inventory_accounting_view'};
+    final grant = (access['grants'] as Json?)?['fam'] as Json?;
+    return controller.user?.isSuperuser == true ||
+        (grant?['permissions'] as List?)?.any(permissions.contains) == true ||
+        (access['managed'] != true &&
+            controller.user?.permissions.any(permissions.contains) == true);
+  }
 
   bool _canViewProfitability(Json access) => _canReadSalesReport(
     access,
@@ -733,6 +754,10 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
         controller: controller,
         path: app.endpoint,
         canViewFinanceInventory: _allowed(access, 'fam'),
+        canViewInventoryLedgerMapping: _canViewInventoryLedgerMapping(access),
+        canEditInventoryLedgerMapping: _inventoryAccountingWrite.any(
+          (permission) => allowsFinanceAction(permission, 'edit'),
+        ),
         canCreateInventoryMaster: allowsFinanceAction('fam_inventory_manage', 'create'),
         canEditInventoryMaster: allowsFinanceAction('fam_inventory_manage', 'edit'),
         canRetireInventoryMaster: allowsFinanceAction('fam_inventory_manage', 'delete'),
@@ -1831,6 +1856,8 @@ class _SuiteRecords extends StatefulWidget {
     this.canExecuteAssignments = false,
     this.showInventory = false,
     this.canViewFinanceInventory = false,
+    this.canViewInventoryLedgerMapping = false,
+    this.canEditInventoryLedgerMapping = false,
     this.canCreateInventoryMaster = false,
     this.canEditInventoryMaster = false,
     this.canRetireInventoryMaster = false,
@@ -1884,6 +1911,7 @@ class _SuiteRecords extends StatefulWidget {
   final bool canExecuteAssignments;
   final bool showInventory;
   final bool canViewFinanceInventory;
+  final bool canViewInventoryLedgerMapping, canEditInventoryLedgerMapping;
   final bool canCreateInventoryMaster, canEditInventoryMaster;
   final bool canRetireInventoryMaster;
   final bool canPostVoucher;
@@ -4345,6 +4373,22 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               ),
             ),
           ),
+        if (widget.canViewInventoryLedgerMapping && widget.path == FinancePartyPage.endpoint)
+          IconButton(
+            tooltip: 'Inventory ledger mapping',
+            icon: const Icon(LucideIcons.bookOpen),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => InventoryLedgerMappingDirectory(
+                  api: widget.controller.api,
+                  headers: widget.scopeHeaders,
+                  cacheScope: widget.cachePrefix,
+                  offline: _offlineOnly || _usedSavedFallback,
+                  canEdit: widget.canEditInventoryLedgerMapping,
+                ),
+              ),
+            ),
+          ),
         if (widget.canViewFinanceInventory &&
             (_stockSummary || widget.path == FinancePartyPage.endpoint))
           PopupMenuButton<InventoryFinanceReport>(
@@ -4579,6 +4623,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   path: InventoryOfflineCreates.itemsEndpoint,
                   canExportSalesDocuments: widget.canExportSalesDocuments,
                   canViewFinanceInventory: widget.canViewFinanceInventory,
+                  canViewInventoryLedgerMapping: widget.canViewInventoryLedgerMapping,
+                  canEditInventoryLedgerMapping: widget.canEditInventoryLedgerMapping,
                   canCreateInventoryMaster: widget.canCreateInventoryMaster,
                   canEditInventoryMaster: widget.canEditInventoryMaster,
                   canRetireInventoryMaster: widget.canRetireInventoryMaster,
@@ -5641,6 +5687,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                                             canEditProduct:
                                                 _inventory &&
                                                 widget.canEditInventoryProducts,
+                                            canViewLedgerMapping: widget.canViewInventoryLedgerMapping,
+                                            canEditLedgerMapping: widget.canEditInventoryLedgerMapping,
                                             onStockChanged: _refreshStockLists,
                                             offline:
                                                 _offlineOnly ||
@@ -5792,6 +5840,8 @@ class InventoryProductPage extends StatefulWidget {
     this.scopeHeaders = const {},
     this.canRecordStock = false,
     this.canEditProduct = false,
+    this.canViewLedgerMapping = false,
+    this.canEditLedgerMapping = false,
     this.onStockChanged,
   });
   final ApiClient api;
@@ -5801,6 +5851,7 @@ class InventoryProductPage extends StatefulWidget {
   final Map<String, String> scopeHeaders;
   final bool canRecordStock;
   final bool canEditProduct;
+  final bool canViewLedgerMapping, canEditLedgerMapping;
   final ValueChanged<Set<int>>? onStockChanged;
 
   @override
@@ -6111,6 +6162,24 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             if (pending) const LinearProgressIndicator(),
+            if (widget.canViewLedgerMapping && !pending)
+              ListTile(
+                title: const Text('Finance ledger mapping'),
+                leading: const Icon(LucideIcons.bookOpen),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => InventoryLedgerMappingDirectory(
+                      api: widget.api,
+                      headers: widget.scopeHeaders,
+                      cacheScope: widget.cacheScope,
+                      offline: _offline || snapshot.data == null,
+                      canEdit: widget.canEditLedgerMapping,
+                      salesProduct: '${data['item_name'] ?? data['name'] ?? 'Product'}',
+                    ),
+                  ),
+                ),
+              ),
             if (_editorQueue != null && !pending)
               FutureBuilder<Json?>(
                 future: _savedEdit,

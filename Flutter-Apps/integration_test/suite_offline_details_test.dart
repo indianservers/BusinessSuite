@@ -55,6 +55,130 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android edits Finance stock item ledger mapping and reopens it offline', (tester) async {
+    const identity = {'id': 951, 'email': 'ledger-mapping@example.test'};
+    final mapping = <String, dynamic>{
+      'item_id': 21,
+      'item_name': 'Finance packing carton',
+      'sku': 'FIN-CARTON',
+      'inventory_ledger_id': 51,
+      'valuation_method': 'weighted_average',
+      'hsn_code': '4819',
+    };
+    var connected = true;
+    final requests = <RequestOptions>[];
+    final writes = <RequestOptions>[];
+    final api = ApiClient(
+      baseUrl: 'https://ledger-map-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        requests.add(request);
+        if (!connected) throw StateError('Unexpected offline request ${request.path}');
+        if (request.method == 'PUT' && request.path == '/fam/inventory/items/21/ledger-mapping') {
+          writes.add(request);
+          mapping.addAll(request.data as Json);
+        }
+        return switch (request.path) {
+          '/access/me' => response({
+            'companyId': 35,
+            'managed': true,
+            'grants': {
+              'fam': {
+                'enabled': true,
+                'permissions': ['fam_inventory_accounting_manage'],
+                'actions': ['view', 'edit'],
+              },
+              'srm': {'enabled': true, 'permissions': ['srm_view']},
+            },
+          }),
+          '/access/launcher-preferences' => response({'favorites': []}),
+          '/notifications/unread-count' => response({'unread': 0}),
+          '/fam/parties' => response({'items': [], 'total': 0}),
+          '/fam/inventory/items' => response({
+            'items': [{'id': 21, 'item_name': 'Finance packing carton', 'sku': 'FIN-CARTON'}],
+          }),
+          '/fam/inventory/items/21/ledger-mapping' => response(mapping),
+          '/srm/sales-orders' => response([]),
+          '/srm/inventory/items' => response([
+            {'id': 43, 'item_name': 'Sales carton', 'sku': 'SALES-CARTON'},
+          ]),
+          '/srm/inventory/items/43' => response({
+            'id': 43, 'item_name': 'Sales carton', 'sku': 'SALES-CARTON',
+          }),
+          '/fam/ledgers' => response([
+            {'id': 51, 'ledger_name': 'Existing stock ledger', 'ledger_code': '100'},
+            {'id': 52, 'ledger_name': 'Packaging inventory ledger', 'ledger_code': '102', 'active': true},
+            {'id': 53, 'ledger_name': 'Retired stock ledger', 'active': false},
+          ]),
+          _ => throw StateError('Unexpected request ${request.path}'),
+        };
+      }),
+    );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<AppController> open({bool offline = false}) async {
+      final controller = AppController(api, suiteLogin: true)
+        ..user = SessionUser.fromJson(identity)
+        ..loading = false
+        ..offline = offline;
+      await tester.pumpWidget(BusinessSuiteApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tap(find.text('Finance & Accounting'));
+      await tap(find.byTooltip('Inventory ledger mapping'));
+      await tap(find.text('Finance packing carton'));
+      return controller;
+    }
+
+    final online = await open();
+    expect(find.text('Existing stock ledger · 100'), findsOneWidget);
+    await tap(find.text('Inventory ledger'));
+    expect(find.text('Retired stock ledger'), findsNothing);
+    await tap(find.text('Packaging inventory ledger'));
+    final hsn = find.widgetWithText(TextFormField, 'HSN code');
+    await tester.scrollUntilVisible(hsn.hitTestable(), 300, scrollable: find.byType(Scrollable).first);
+    await tester.enterText(hsn, '4823');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    final save = find.text('Save mapping');
+    await tester.scrollUntilVisible(save.hitTestable(), 300, scrollable: find.byType(Scrollable).first);
+    await tap(save);
+    expect(writes.single.data, {'inventory_ledger_id': 52, 'hsn_code': '4823'});
+    expect(find.text('Inventory ledger mapping saved.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(BusinessSuiteApp(controller: online));
+    await tester.pumpAndSettle();
+    await tap(find.text('Sales & POS'));
+    await tap(find.byTooltip('Inventory'));
+    await tap(find.text('Sales carton'));
+    await tap(find.text('Finance ledger mapping'));
+    expect(find.text('Finance ledger mapping for Sales carton'), findsOneWidget);
+    await tap(find.text('Finance packing carton'));
+    expect(find.text('Packaging inventory ledger · 102'), findsOneWidget);
+    expect(writes, hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    connected = false;
+    final count = requests.length;
+    final offline = await open(offline: true);
+    expect(find.text('Saved ledger mapping · Read-only'), findsOneWidget);
+    expect(find.text('Packaging inventory ledger · 102'), findsOneWidget);
+    await tester.scrollUntilVisible(hsn.hitTestable(), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('4823'), findsOneWidget);
+    expect(tester.widget<TextFormField>(hsn).enabled, false);
+    expect(requests, hasLength(count));
+    await tester.pumpWidget(const SizedBox.shrink());
+    online.dispose();
+    offline.dispose();
+  });
+
   testWidgets('Android opens the Sales dashboard with scoped offline reports', (tester) async {
     const identity = {'id': 945, 'email': 'dashboard@example.test'};
     var connected = true;
