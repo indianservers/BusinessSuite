@@ -11,6 +11,7 @@ import 'package:business_suite_mobile/core/models.dart';
 import 'package:business_suite_mobile/core/notes_offline_cache.dart';
 import 'package:business_suite_mobile/core/sales_order_drafts.dart';
 import 'package:business_suite_mobile/core/suite_read_cache.dart';
+import 'package:business_suite_mobile/features/crm_engagements_page.dart';
 import 'package:business_suite_mobile/features/crm_lead_page.dart';
 import 'package:business_suite_mobile/features/sales_contract_page.dart';
 import 'package:business_suite_mobile/features/sales_billing_plan_page.dart';
@@ -49,6 +50,109 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final engagementKinds = ValueVariant(CrmEngagementKind.values.toSet());
+
+  testWidgets('Android reopens CRM activities and linked records offline', (
+    tester,
+  ) async {
+    final kind = engagementKinds.currentValue!;
+    final scope = 'crm-activity-${DateTime.now().microsecondsSinceEpoch}';
+    const branch = '6';
+    const linkedPath = '/crm/leads/42';
+    const activityTitle = 'Warehouse activity';
+    const leadName = 'Warehouse lead';
+    late String listCacheKey;
+    final requests = <RequestOptions>[];
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()
+        ..httpClientAdapter = FakeAdapter((request) async {
+          requests.add(request);
+          if (request.path == '/crm/engagements/permissions') {
+            return response({kind.name: {'view': true, 'manage': true}});
+          }
+          if (request.path == linkedPath) {
+            return response({'id': 42, 'full_name': leadName});
+          }
+          final query = Uri.encodeComponent(jsonEncode(request.queryParameters));
+          listCacheKey = '$scope:${kind.endpoint}:$branch:$query';
+          return response({
+            'items': [
+              {'id': 7, 'title': activityTitle, 'lead_id': 42},
+            ],
+            'pages': 1,
+          });
+        }),
+    );
+
+    Future<void> openActivities({
+      required bool offline,
+      String selected = branch,
+    }) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CrmEngagementsPage(
+            api: api,
+            kind: kind,
+            cacheScope: scope,
+            headers: {'X-Suite-Branch': selected},
+            offline: offline,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> waitFor(Finder finder) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 8));
+      while (finder.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(
+        finder,
+        findsOneWidget,
+        reason:
+            'Requests: ${requests.map((request) => request.path).toList()}. Visible text: '
+            '${tester.widgetList<Text>(find.byType(Text)).map((text) => text.data).join(', ')}',
+      );
+    }
+
+    Future<void> openLead() async {
+      await waitFor(find.text(activityTitle));
+      await tester.tap(find.text(activityTitle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lead'));
+      await tester.pumpAndSettle();
+      await waitFor(find.text(leadName));
+    }
+
+    await openActivities(offline: false);
+    await openLead();
+    await flushCrmDetailWrite(listCacheKey);
+    await flushCrmDetailWrite('$scope:$linkedPath:$branch');
+    expect(requests.map((request) => request.path), [
+      kind.endpoint,
+      '/crm/engagements/permissions',
+      linkedPath,
+    ]);
+    expect(
+      requests.map((request) => request.headers['X-Suite-Branch']),
+      everyElement(branch),
+    );
+
+    await openActivities(offline: true);
+    await waitFor(find.text('Saved activities · offline'));
+    await openLead();
+    expect(find.text('Saved record'), findsOneWidget);
+
+    await openActivities(offline: true, selected: '7');
+    expect(find.text(activityTitle), findsNothing);
+    await waitFor(find.text('Connect to load activities.'));
+    expect(requests, hasLength(3));
+  }, variant: engagementKinds);
+
   final stockConnections = ValueVariant({
     'offline', 'interrupted', 'delivery', 'transfer', 'adjustment', 'opening',
     'stock-out', 'purchase-receipt', 'stock-in',
