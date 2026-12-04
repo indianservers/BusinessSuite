@@ -6322,6 +6322,16 @@ void main() {
             '/crm/lead-management/leads' ||
             '/fam/parties' ||
             '/project-management/notes' => response([]),
+            '/crm/tickets' => response({
+              'items': [
+                {
+                  'id': 17,
+                  'subject': 'Customer warranty request',
+                  'status': 'Open',
+                },
+              ],
+              'pages': 1,
+            }),
             '/fam/inventory/reports' => response({
               'total': 1,
               if (request.queryParameters['report'] == 'expiry') ...{
@@ -7463,6 +7473,11 @@ void main() {
             matching: find.text('VyaparaCRM'),
           );
           expect(tester.getSize(title).width, greaterThan(100));
+          await tester.tap(find.byTooltip('Support Tickets'));
+          await tester.pumpAndSettle();
+          expect(find.text('Customer warranty request'), findsOneWidget);
+          expect(calls.last.path, '/crm/tickets');
+          await back();
           await tester.tap(find.byTooltip('CRM tasks'));
           await tester.pumpAndSettle();
           expect(

@@ -3,16 +3,19 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api_client.dart';
+import 'crm_detail_snapshot.dart';
 import 'models.dart';
+import 'suite_read_cache.dart';
 
 class CrmTicketDrafts {
-  CrmTicketDrafts(String scope)
-    : _prefix = 'crm_ticket_draft_${Uri.encodeComponent(scope)}:';
+  CrmTicketDrafts(this._scope)
+    : _prefix = 'crm_ticket_draft_${Uri.encodeComponent(_scope)}:';
 
   static const endpoint = '/crm/tickets';
   static const _storage = FlutterSecureStorage();
   static final _running = <String, Future<void>>{};
   final String _prefix;
+  final String _scope;
 
   Future<void> save(Json ticket, Map<String, String> headers) => _storage.write(
     key: '$_prefix${ticket['ticket_number']}',
@@ -186,7 +189,7 @@ class CrmTicketDrafts {
     final ticket = entry['ticket'] as Json;
     try {
       if (entry['record_id'] case final int id) {
-        await api.request(
+        final confirmed = await api.request(
           'PATCH',
           '$endpoint/$id',
           data: {
@@ -195,6 +198,24 @@ class CrmTicketDrafts {
           },
           scopeHeaders: headers,
         );
+        if (confirmed is Json &&
+            confirmed['id'] == id &&
+            revision == api.sessionRevision) {
+          final branch = headers['X-Suite-Branch'] ?? '';
+          final detailKey = '$_scope:$endpoint/$id:$branch';
+          try {
+            await flushCrmDetailWrite(detailKey);
+            if (revision == api.sessionRevision) {
+              await SuiteReadCache.mergeConfirmedTicket(
+                listPrefix: '$_scope:$endpoint:$branch:',
+                detailScope: detailKey,
+                ticket: confirmed,
+              );
+            }
+          } catch (_) {
+            // A cache failure cannot undo a confirmed server edit.
+          }
+        }
       } else {
         try {
           await api.request(

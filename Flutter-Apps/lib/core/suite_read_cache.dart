@@ -243,6 +243,85 @@ class SuiteReadCache {
     });
   }
 
+  static Future<void> mergeConfirmedTicket({
+    required String listPrefix,
+    required String detailScope,
+    required Json ticket,
+  }) async {
+    final id = ticket['id'];
+    final confirmedAt = DateTime.tryParse(
+      '${ticket['updated_at'] ?? ticket['created_at'] ?? ''}',
+    );
+    if (id is! int || confirmedAt == null) return;
+    bool isNewer(Json row) {
+      final current = DateTime.tryParse(
+        '${row['updated_at'] ?? row['created_at'] ?? ''}',
+      );
+      return current?.isAfter(confirmedAt) ?? false;
+    }
+
+    await (await _open()).transaction((tx) async {
+      final snapshots = await tx.query(
+        'snapshots',
+        columns: ['scope', 'rows'],
+        where: 'substr(scope, 1, length(?)) = ? OR scope = ?',
+        whereArgs: [listPrefix, listPrefix, detailScope],
+      );
+      var writeDetail = true;
+      for (final snapshot in snapshots) {
+        final key = snapshot['scope'] as String;
+        final rows = (jsonDecode(snapshot['rows'] as String) as List)
+            .cast<Json>();
+        if (key == detailScope) {
+          writeDetail = rows.isEmpty || !isNewer(rows.first);
+          continue;
+        }
+        if (rows.length != 1 || rows.first['items'] is! List) continue;
+        final items = (rows.first['items'] as List).cast<Json>();
+        final index = items.indexWhere((row) => row['id'] == id);
+        if (index < 0 || isNewer(items[index])) continue;
+        final query =
+            jsonDecode(Uri.decodeComponent(key.substring(listPrefix.length)))
+                as Json;
+        final status = query['status'];
+        final term = '${query['search'] ?? ''}'.toLowerCase();
+        final matches =
+            (status == null || status == ticket['status']) &&
+            (term.isEmpty ||
+                [
+                  'ticket_number',
+                  'subject',
+                  'description',
+                  'priority',
+                  'status',
+                  'category',
+                  'source',
+                ].any(
+                  (field) =>
+                      '${ticket[field] ?? ''}'.toLowerCase().contains(term),
+                ));
+        if (matches) {
+          items[index] = ticket;
+        } else {
+          items.removeAt(index);
+        }
+        await tx.update(
+          'snapshots',
+          {'rows': jsonEncode(rows), 'invalidated': 1},
+          where: 'scope = ?',
+          whereArgs: [key],
+        );
+      }
+      if (writeDetail) {
+        await tx.insert('snapshots', {
+          'scope': detailScope,
+          'saved_at': DateTime.now().millisecondsSinceEpoch,
+          'rows': jsonEncode([ticket]),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
   static Future<List<Json>?> readPages(String scope) async {
     final entries = await (await _open()).query(
       'snapshots',

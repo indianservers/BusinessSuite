@@ -5,6 +5,7 @@ import 'package:business_suite_mobile/app_controller.dart';
 import 'package:business_suite_mobile/core/api_client.dart';
 import 'package:business_suite_mobile/core/crm_detail_snapshot.dart';
 import 'package:business_suite_mobile/core/crm_offline_edits.dart';
+import 'package:business_suite_mobile/core/crm_ticket_drafts.dart';
 import 'package:business_suite_mobile/core/inventory_offline_creates.dart';
 import 'package:business_suite_mobile/core/inventory_stock_receipts.dart';
 import 'package:business_suite_mobile/core/models.dart';
@@ -51,6 +52,97 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Android reopens a synced ticket offline with the confirmed data', (
+    tester,
+  ) async {
+    const branch = '6';
+    const endpoint = CrmTicketDrafts.endpoint;
+    final scope = 'confirmed-ticket-${DateTime.now().microsecondsSinceEpoch}';
+    String listKey(String branch, {String? status, String search = ''}) =>
+        '$scope:$endpoint:$branch:${Uri.encodeComponent(jsonEncode({
+          'page': 1,
+          'per_page': 25,
+          'search': search,
+          'status': ?status,
+        }))}';
+    const initial = {
+      'id': 81,
+      'subject': 'Original warranty request',
+      'status': 'Open',
+      'created_at': '2026-11-25T09:00:00Z',
+    };
+    const changes = {
+      'subject': 'Confirmed warranty request',
+      'status': 'Resolved',
+    };
+    final confirmed = {
+      ...initial,
+      ...changes,
+      'updated_at': '2026-11-25T10:00:00Z',
+    };
+    for (final key in [
+      listKey(branch),
+      listKey(branch, status: 'Open'),
+      listKey('7'),
+    ]) {
+      await SuiteReadCache.write(key, [
+        {'items': [initial], 'pages': 1},
+      ]);
+    }
+    final newerKey = listKey(branch, search: 'warranty');
+    final newer = {
+      ...confirmed,
+      'subject': 'Newer warranty request',
+      'updated_at': '2026-11-25T11:00:00Z',
+    };
+    await SuiteReadCache.write(newerKey, [
+      {'items': [newer], 'pages': 1},
+    ]);
+    final detailsKey = '$scope:$endpoint/81:$branch';
+    await SuiteReadCache.write(detailsKey, [initial]);
+    final requests = <RequestOptions>[];
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()
+        ..httpClientAdapter = FakeAdapter((request) async {
+          requests.add(request);
+          return response(confirmed);
+        }),
+    );
+    const headers = {'X-Suite-Branch': branch};
+    final drafts = CrmTicketDrafts(scope);
+    await drafts.saveEdit(api, initial, changes, headers);
+    await drafts.sync(api, branch: branch);
+    expect(requests.single.method, 'PATCH');
+    expect((await SuiteReadCache.read(detailsKey))!.single, confirmed);
+    expect(
+      (await SuiteReadCache.read(listKey(branch, status: 'Open')))!.single['items'],
+      isEmpty,
+    );
+    expect((await SuiteReadCache.read(listKey('7')))!.single['items'], [initial]);
+    expect((await SuiteReadCache.read(newerKey))!.single['items'], [newer]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CrmTicketsPage(
+          api: api,
+          headers: headers,
+          cacheScope: scope,
+          offline: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final subject = find.text('Confirmed warranty request');
+    expect(subject, findsOneWidget);
+    await tester.tap(subject);
+    await tester.pumpAndSettle();
+    expect(subject, findsOneWidget);
+    expect(find.text('Resolved'), findsOneWidget);
+    expect(requests, hasLength(1));
+  });
 
   testWidgets('Android retries an interrupted ticket with the original number', (
     tester,
