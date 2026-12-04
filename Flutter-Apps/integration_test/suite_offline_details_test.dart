@@ -86,6 +86,29 @@ void main() {
                 {'amount': '35.00', 'currency': 'USD'},
               ],
               'lead_sources': [{'name': 'Website', 'count': 8}],
+              'context': {'business_date': '2026-12-04', 'from_date': '2026-10-01', 'to_date': '2026-12-04'},
+            },
+          }),
+          '/crm/dashboard/records' => response({
+            'resources': {
+              'pipeline-stages': {'items': [
+                {'id': 2, 'name': 'Prospecting'},
+                {'id': 3, 'name': 'Won', 'is_won': true},
+              ]},
+              'deals': {'total': 3, 'items': [
+                {'id': 16, 'name': 'Carton expansion', 'stage_id': 2, 'currency': 'INR',
+                 'amount': '500.00', 'expected_close_date': '2026-11-30'},
+                {'id': 17, 'name': 'Already signed', 'stage_id': 3, 'expected_close_date': '2026-11-30'},
+                {'id': 18, 'name': 'Future quarter deal', 'stage_id': 2, 'expected_close_date': '2027-01-10'},
+              ]},
+              'tasks': {'items': [
+                {'id': 64, 'title': 'Check packing quote', 'due_date': '2026-12-03', 'status': 'Open'},
+                {'id': 65, 'title': 'Completed call', 'due_date': '2026-12-04', 'status': 'Done'},
+                {'id': 66, 'title': 'Tomorrow’s call', 'due_date': '2026-12-05', 'status': 'Open'},
+              ]},
+              'activities': {'items': [
+                {'id': 23, 'subject': 'Confirm delivery appointment', 'due_date': '2026-12-04', 'status': 'Pending'},
+              ]},
             },
           }),
           '/crm/statistics/records' when request.queryParameters['kind'] == 'overdue' => response({
@@ -132,6 +155,26 @@ void main() {
       await tap(find.text('This quarter').last);
     }
 
+    Future<void> showPanels() async {
+      final pipeline = find.text('Pipeline stages');
+      await tester.scrollUntilVisible(pipeline.hitTestable(), 260);
+      await tap(pipeline);
+      await tap(find.text('Prospecting'));
+      expect(find.text('Carton expansion'), findsOneWidget);
+      expect(find.text('Already signed'), findsNothing);
+      expect(find.text('Future quarter deal'), findsNothing);
+      await tap(pipeline);
+      final commitments = find.text('Today’s commitments');
+      await tester.scrollUntilVisible(commitments.hitTestable(), 260);
+      await tap(commitments);
+      expect(find.text('Check packing quote'), findsOneWidget);
+      expect(find.text('Confirm delivery appointment'), findsOneWidget);
+      expect(find.text('Completed call'), findsNothing);
+      expect(find.text('Tomorrow’s call'), findsNothing);
+      await tap(commitments);
+      await tester.scrollUntilVisible(find.text('New leads').hitTestable(), -350);
+    }
+
     final first = await open();
     expect(find.text('12'), findsOneWidget);
     expect(find.text('INR 900.00 · USD 35.00'), findsOneWidget);
@@ -149,6 +192,12 @@ void main() {
     await tap(find.text('Check packing quote'));
     expect(find.text('Review before the follow-up call.'), findsOneWidget);
     expect(requests.last.path, '/crm/tasks/64');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await showPanels();
+    expect(requests.where((request) => request.path == '/crm/dashboard/records'), hasLength(1));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
 
@@ -157,6 +206,7 @@ void main() {
     final reopened = await open(offline: true);
     expect(find.text('Saved CRM statistics'), findsOneWidget);
     await showQuarter();
+    await showPanels();
     await tap(find.text('New leads'));
     expect(find.text('Saved CRM records'), findsOneWidget);
     await tap(find.text('Next'));

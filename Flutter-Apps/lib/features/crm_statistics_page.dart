@@ -7,6 +7,7 @@ import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 import 'crm_deal_page.dart';
+import 'crm_dashboard_work_panels.dart';
 import 'crm_lead_page.dart';
 
 typedef _Result = ({Json? record, bool live});
@@ -183,6 +184,24 @@ class _CrmStatisticsPageState extends State<CrmStatisticsPage> {
                   title: const Text('Weighted pipeline'),
                   subtitle: Text(_currencies(stats['weighted_by_currency'])),
                 ),
+              CrmDashboardWorkPanels(
+                api: widget.api,
+                headers: widget.headers,
+                scope: widget.scope,
+                offline: offline,
+                period: stats['context'] as Json? ?? {},
+                openTask: (row, taskOffline) => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => _LegacyTaskDetails(
+                      api: widget.api,
+                      headers: widget.headers,
+                      scope: widget.scope,
+                      row: row,
+                      offline: taskOffline,
+                    ),
+                  ),
+                ),
+              ),
               if (_rows(stats['lead_sources']).isNotEmpty) ...[
                 const Divider(),
                 const ListTile(title: Text('Lead sources')),
