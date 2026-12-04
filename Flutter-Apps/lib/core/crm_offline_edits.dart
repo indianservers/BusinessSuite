@@ -37,6 +37,10 @@ class CrmOfflineEdits {
         status: status,
         updatedAt: updatedAt,
         workspacePrefix: '$scope:pms:overview:',
+        details: {
+          for (final key in ['title', 'description', 'priority'])
+            if (record[key] is String) key: record[key],
+        },
       );
     },
   );
@@ -103,6 +107,13 @@ class CrmOfflineEdits {
     String status,
     String updatedAt,
     String branch,
+  ) => enqueueTaskEdit(id, {'status': status}, updatedAt, branch);
+
+  Future<void> enqueueTaskEdit(
+    int id,
+    Json changes,
+    String updatedAt,
+    String branch,
   ) => _serialized(() async {
     final rows = await _read();
     if (rows.containsKey('task:$id')) {
@@ -111,7 +122,7 @@ class CrmOfflineEdits {
     rows['task:$id'] = {
       'operation': const Uuid().v4(),
       'branch': branch,
-      'body': {'status': status, 'expected_updated_at': updatedAt},
+      'body': {...changes, 'expected_updated_at': updatedAt},
     };
     await _storage.write(key: _key, value: jsonEncode(rows));
   });

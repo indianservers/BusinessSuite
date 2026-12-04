@@ -78,8 +78,8 @@ void main() {
         },
       ],
     };
+    final task = {...(overview['tasks'] as List<Json>).single};
     var connected = true;
-    var changed = false;
     var accessRevoked = false;
     final statusWrites = <RequestOptions>[];
     Completer<void>? overviewGate;
@@ -90,12 +90,9 @@ void main() {
       if (request.method == 'PATCH' &&
           request.path == '/project-management/tasks/73') {
         statusWrites.add(request);
-        changed = true;
-        return response({
-          ...(overview['tasks'] as List<Json>).single,
-          'status': 'Done',
-          'updated_at': '2026-12-04T08:01:00Z',
-        });
+        task.addAll(request.data as Json);
+        task['updated_at'] = '2026-12-04T08:01:00Z';
+        return response(task);
       }
       if (request.path.endsWith('/overview')) await overviewGate?.future;
       if (accessRevoked && request.path.endsWith('/overview')) {
@@ -110,9 +107,7 @@ void main() {
         '/project-management/workspaces' => response([workspace]),
         '/project-management/workspaces/71/overview' => response({
           ...overview,
-          if (changed) 'tasks': [
-            {...(overview['tasks'] as List<Json>).single, 'status': 'Done'},
-          ],
+          'tasks': [task],
         }),
         '/notifications/unread-count' => response({'unread': 0}),
         '/access/launcher-preferences' => response({'favorites': []}),
@@ -181,26 +176,45 @@ void main() {
     expect(find.byType(FloatingActionButton), findsNothing);
     await tap(find.text('Review launch checklist'));
     expect(find.text('Confirm the launch checklist with the team.'), findsOneWidget);
+    await tap(find.text('Edit task details'));
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Task title'),
+      'Launch checklist approved',
+    );
+    final description = find.widgetWithText(TextFormField, 'Description');
+    await tester.ensureVisible(description);
+    await tester.enterText(description, 'Approved from Android offline.');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Priority'));
+    await tap(find.text('Critical').last);
     await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Status'));
     await tap(find.text('Done').last);
-    await tap(find.text('Save status for sync'));
-    expect(find.text('Status awaiting sync: Done'), findsOneWidget);
+    await tap(find.text('Save task for sync'));
+    expect(find.text('Task changes awaiting sync'), findsOneWidget);
     expect(requests, hasLength(previousRequests));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tap(find.text('Review launch checklist'));
-    expect(find.text('Status awaiting sync: Done'), findsOneWidget);
+    expect(find.text('Title: Launch checklist approved'), findsOneWidget);
+    expect(find.text('Description: Approved from Android offline.'), findsOneWidget);
+    expect(find.text('Priority: Critical'), findsOneWidget);
+    expect(find.text('Status: Done'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     connected = true;
     await tap(find.byTooltip('Refresh workspaces'));
     expect(statusWrites.single.data, {
       'status': 'Done',
+      'title': 'Launch checklist approved',
+      'description': 'Approved from Android offline.',
+      'priority': 'Critical',
       'expected_updated_at': '2026-12-04T08:00:00Z',
     });
     expect(statusWrites.single.headers['X-Offline-Operation'], isNotEmpty);
     expect(find.text('Saved workspace'), findsNothing);
-    expect(find.text('STUDIO-1 · Done · High'), findsOneWidget);
+    expect(find.text('Launch checklist approved'), findsOneWidget);
+    expect(find.text('STUDIO-1 · Done · Critical'), findsOneWidget);
     accessRevoked = true;
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

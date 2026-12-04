@@ -324,6 +324,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
     }
     if (!mounted || c.selected?.id != workspaceId) return;
     var status = task.status;
+    var title = task.title;
+    var description = task.description;
+    var priority = task.priority;
+    var editDetails = false;
     var saving = false;
     String? error;
     await showModalBottomSheet<void>(
@@ -341,6 +345,14 @@ class _WorkspacePageState extends State<WorkspacePage> {
               !c.loading &&
               pending == null &&
               (!_savedWorkspace || (queue != null && task.updatedAt != null));
+          final changes = <String, dynamic>{
+            if (status != task.status) 'status': status,
+            if (title != task.title && title.trim() != task.title)
+              'title': title.trim(),
+            if (description != task.description) 'description': description,
+            if (priority != task.priority) 'priority': priority,
+          };
+          final pendingBody = pending?['body'] as Json?;
           return PopScope(
             canPop: !saving,
             child: Padding(
@@ -373,6 +385,54 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     const SizedBox(height: 16),
                     Text('Priority: ${task.priority}'),
                     if (task.dueDate != null) Text('Due: ${task.dueDate}'),
+                    if (editable && !editDetails)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: saving
+                              ? null
+                              : () => update(() => editDetails = true),
+                          child: const Text('Edit task details'),
+                        ),
+                      ),
+                    if (editDetails && pending == null) ...[
+                      TextFormField(
+                        initialValue: title,
+                        enabled: editable && !saving,
+                        decoration: const InputDecoration(
+                          labelText: 'Task title',
+                        ),
+                        onChanged: (value) => update(() => title = value),
+                      ),
+                      TextFormField(
+                        initialValue: description,
+                        enabled: editable && !saving,
+                        minLines: 2,
+                        maxLines: 4,
+                        decoration: const InputDecoration(
+                          labelText: 'Description',
+                        ),
+                        onChanged: (value) => update(() => description = value),
+                      ),
+                      DropdownButtonFormField<String>(
+                        initialValue: priority,
+                        decoration: const InputDecoration(
+                          labelText: 'Priority',
+                        ),
+                        items:
+                            {task.priority, 'Low', 'Medium', 'High', 'Critical'}
+                                .map(
+                                  (value) => DropdownMenuItem(
+                                    value: value,
+                                    child: Text(value),
+                                  ),
+                                )
+                                .toList(),
+                        onChanged: editable && !saving
+                            ? (value) => update(() => priority = value!)
+                            : null,
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     DropdownButtonFormField<String>(
                       initialValue: status,
@@ -400,7 +460,20 @@ class _WorkspacePageState extends State<WorkspacePage> {
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                           pending?['error'] as String? ??
-                              'Status awaiting sync: ${(pending?['body'] as Json?)?['status']}',
+                              'Task changes awaiting sync',
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final (field, label) in [
+                              ('title', 'Title'),
+                              ('description', 'Description'),
+                              ('priority', 'Priority'),
+                              ('status', 'Status'),
+                            ])
+                              if (pendingBody?.containsKey(field) == true)
+                                Text('$label: ${pendingBody![field]}'),
+                          ],
                         ),
                         trailing: pending?['error'] == null
                             ? null
@@ -418,7 +491,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                                             update(() {
                                               saving = false;
                                               error =
-                                                  'Could not clear the saved status change.';
+                                                  'Could not clear the saved task change.';
                                             });
                                         }
                                       },
@@ -444,7 +517,11 @@ class _WorkspacePageState extends State<WorkspacePage> {
                       ),
                     const SizedBox(height: 20),
                     FilledButton(
-                      onPressed: !editable || saving || status == task.status
+                      onPressed:
+                          !editable ||
+                              saving ||
+                              changes.isEmpty ||
+                              title.trim().isEmpty
                           ? null
                           : () async {
                               update(() {
@@ -453,31 +530,28 @@ class _WorkspacePageState extends State<WorkspacePage> {
                               });
                               if (_savedWorkspace) {
                                 try {
-                                  await queue!.enqueueTaskStatus(
+                                  await queue!.enqueueTaskEdit(
                                     task.id,
-                                    status,
+                                    changes,
                                     task.updatedAt!,
                                     '',
                                   );
                                   if (sheetContext.mounted)
                                     update(() {
-                                      pending = {
-                                        'body': {'status': status},
-                                      };
+                                      pending = {'body': changes};
                                       saving = false;
                                     });
                                 } catch (_) {
                                   if (sheetContext.mounted)
                                     update(() {
                                       saving = false;
-                                      error =
-                                          'Could not save the status change.';
+                                      error = 'Could not save the task change.';
                                     });
                                 }
                                 return;
                               }
                               final ok = await c.mutate(
-                                () => c.repository.setStatus(task.id, status),
+                                () => c.repository.updateTask(task, changes),
                               );
                               if (!sheetContext.mounted) return;
                               if (ok) {
@@ -493,8 +567,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
                         saving
                             ? 'Saving…'
                             : _savedWorkspace
-                            ? 'Save status for sync'
-                            : 'Save status',
+                            ? (editDetails
+                                  ? 'Save task for sync'
+                                  : 'Save status for sync')
+                            : (editDetails ? 'Save task' : 'Save status'),
                       ),
                     ),
                     const SizedBox(height: 12),

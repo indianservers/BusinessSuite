@@ -207,6 +207,7 @@ class SuiteReadCache {
     required String status,
     required String updatedAt,
     String? workspacePrefix,
+    Json details = const {},
   }) async {
     final confirmedAt = DateTime.tryParse(updatedAt);
     if (confirmedAt == null) return;
@@ -240,6 +241,7 @@ class SuiteReadCache {
           if (previous != null && previous.isAfter(confirmedAt)) continue;
           row['status'] = status;
           row['updated_at'] = updatedAt;
+          row.addAll(details);
           changed = true;
         }
         if (changed) {

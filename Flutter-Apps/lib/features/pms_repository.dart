@@ -40,8 +40,15 @@ class PmsRepository {
       'status': 'To Do',
     },
   );
-  Future<void> setStatus(int taskId, String status) =>
-      api.request('PATCH', '$base/tasks/$taskId', data: {'status': status});
+  Future<void> updateTask(WorkTask task, Json changes) => api.request(
+    'PATCH',
+    '$base/tasks/${task.id}',
+    data: {
+      ...changes,
+      if (task.updatedAt case final String version)
+        'expected_updated_at': version,
+    },
+  );
   Future<WorkTask> task(int id) async =>
       WorkTask.fromJson(await api.request('GET', '$base/tasks/$id') as Json);
   Future<List<Json>> members(int workspaceId) async =>
