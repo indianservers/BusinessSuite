@@ -11,6 +11,12 @@ const _endpoint = '/crm/tickets';
 const _statuses = ['Open', 'In Progress', 'Resolved', 'Closed'];
 const _priorities = ['Low', 'Normal', 'Medium', 'High', 'Urgent'];
 
+String? _formatDueDate(BuildContext context, Object? value) {
+  final date = DateTime.tryParse('${value ?? ''}');
+  if (date == null) return null;
+  return MaterialLocalizations.of(context).formatMediumDate(date);
+}
+
 class CrmTicketsPage extends StatefulWidget {
   const CrmTicketsPage({
     super.key,
@@ -185,6 +191,9 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
                                     row['ticket_number'],
                                     row['priority'],
                                     row['status'],
+                                    if (_formatDueDate(context, row['due_date'])
+                                        case final String due)
+                                      'Due $due',
                                   ].nonNulls.join(' · '),
                                 ),
                                 trailing: const Icon(Icons.chevron_right),
@@ -257,6 +266,28 @@ class _TicketDetailsState extends State<_TicketDetails> {
   Object? get _id => widget.ticket?['id'];
   String get _path => _id == null ? _endpoint : '$_endpoint/$_id';
 
+  Future<void> _pickDueDate(Object? current) async {
+    final date = DateTime.tryParse('${current ?? ''}') ?? DateTime.now();
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: DateTime(date.year, date.month, date.day),
+      firstDate: DateTime(date.year < 1900 ? date.year : 1900),
+      lastDate: DateTime(date.year > 2200 ? date.year : 2200, 12, 31),
+    );
+    if (!mounted ||
+        selected == null ||
+        _session != widget.api.sessionRevision) {
+      return;
+    }
+    setState(() {
+      _values['due_date'] = DateTime.utc(
+        selected.year,
+        selected.month,
+        selected.day,
+      ).toIso8601String();
+    });
+  }
+
   Future<({Json? record, bool live})> _load() async {
     if (_id == null) return (record: const <String, dynamic>{}, live: true);
     return loadCrmDetail(
@@ -319,53 +350,80 @@ class _TicketDetailsState extends State<_TicketDetails> {
           final result = snapshot.requireData;
           final row = result.record ?? widget.ticket ?? const {};
           final canEdit = result.live && widget.canEdit;
+          final due = _values.containsKey('due_date')
+              ? _values['due_date']
+              : row['due_date'];
           return Form(
             key: _form,
-            child: ListView(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
-              children: [
-                if (_id != null) Text('${row['ticket_number'] ?? ''}'),
-                for (final (key, label, limit) in const [
-                  ('subject', 'Subject', 220),
-                  ('description', 'Description', null),
-                  ('category', 'Category', 100),
-                ])
-                  TextFormField(
-                    initialValue: '${row[key] ?? ''}',
-                    decoration: InputDecoration(labelText: label),
-                    maxLength: canEdit ? limit : null,
-                    maxLines: key == 'description' ? 4 : 1,
-                    readOnly: !canEdit || _saving,
-                    validator: (value) =>
-                        key == 'subject' && value!.trim().isEmpty
-                        ? 'Enter a subject'
-                        : null,
-                    onSaved: (value) => _values[key] = value!.trim(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_id != null) Text('${row['ticket_number'] ?? ''}'),
+                  for (final (key, label, limit) in const [
+                    ('subject', 'Subject', 220),
+                    ('description', 'Description', null),
+                    ('category', 'Category', 100),
+                    ('source', 'Source', 40),
+                  ])
+                    TextFormField(
+                      initialValue:
+                          '${row[key] ?? (key == 'source' && _id == null ? 'Manual' : '')}',
+                      decoration: InputDecoration(labelText: label),
+                      maxLength: canEdit ? limit : null,
+                      maxLines: key == 'description' ? 4 : 1,
+                      readOnly: !canEdit || _saving,
+                      validator: (value) =>
+                          key == 'subject' && value!.trim().isEmpty
+                          ? 'Enter a subject'
+                          : null,
+                      onSaved: (value) => _values[key] = value!.trim(),
+                    ),
+                  for (final (key, label, choices, fallback) in const [
+                    ('priority', 'Priority', _priorities, 'Medium'),
+                    ('status', 'Status', _statuses, 'Open'),
+                  ])
+                    DropdownButtonFormField<String>(
+                      initialValue: '${row[key] ?? fallback}',
+                      decoration: InputDecoration(labelText: label),
+                      items: [
+                        for (final choice in {
+                          ...choices,
+                          '${row[key] ?? fallback}',
+                        })
+                          DropdownMenuItem(value: choice, child: Text(choice)),
+                      ],
+                      onChanged: canEdit && !_saving ? (_) {} : null,
+                      onSaved: (value) => _values[key] = value,
+                    ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Next follow-up'),
+                    subtitle: Text(
+                      _formatDueDate(context, due) ?? 'No date set',
+                    ),
+                    onTap: canEdit && !_saving ? () => _pickDueDate(due) : null,
+                    trailing: canEdit && due != null
+                        ? IconButton(
+                            tooltip: 'Clear follow-up date',
+                            onPressed: _saving
+                                ? null
+                                : () => setState(
+                                    () => _values['due_date'] = null,
+                                  ),
+                            icon: const Icon(Icons.clear),
+                          )
+                        : const Icon(Icons.event_outlined),
                   ),
-                for (final (key, label, choices, fallback) in const [
-                  ('priority', 'Priority', _priorities, 'Medium'),
-                  ('status', 'Status', _statuses, 'Open'),
-                ])
-                  DropdownButtonFormField<String>(
-                    initialValue: '${row[key] ?? fallback}',
-                    decoration: InputDecoration(labelText: label),
-                    items: [
-                      for (final choice in {
-                        ...choices,
-                        '${row[key] ?? fallback}',
-                      })
-                        DropdownMenuItem(value: choice, child: Text(choice)),
-                    ],
-                    onChanged: canEdit && !_saving ? (_) {} : null,
-                    onSaved: (value) => _values[key] = value,
-                  ),
-                if (_error != null) Text(_error!),
-                if (canEdit)
-                  FilledButton(
-                    onPressed: _saving ? null : _save,
-                    child: Text(_saving ? 'Saving…' : 'Save ticket'),
-                  ),
-              ],
+                  if (_error != null) Text(_error!),
+                  if (canEdit)
+                    FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: Text(_saving ? 'Saving…' : 'Save ticket'),
+                    ),
+                ],
+              ),
             ),
           );
         },

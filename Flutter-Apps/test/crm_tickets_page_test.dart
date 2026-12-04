@@ -51,10 +51,12 @@ void main() {
     final subject = find.widgetWithText(TextFormField, 'Subject');
     await tester.enterText(subject, 'Replacement required');
     final save = find.text('Save ticket');
-    final formScroll = find.descendant(
-      of: find.byType(ListView),
-      matching: find.byType(Scrollable),
-    ).first;
+    final formScroll = find
+        .descendant(
+          of: find.byType(SingleChildScrollView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
     await tester.scrollUntilVisible(save, 200, scrollable: formScroll);
     await tester.tap(save);
     await tester.pumpAndSettle();
@@ -65,6 +67,17 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Resolved').last);
+    await tester.pumpAndSettle();
+    final due = find.text('Next follow-up');
+    await tester.scrollUntilVisible(due, 120, scrollable: formScroll);
+    await tester.tap(due);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(save, 120, scrollable: formScroll);
+    await Scrollable.ensureVisible(tester.element(save), alignment: 0.5);
     await tester.pumpAndSettle();
     await tester.tap(save);
     await tester.pumpAndSettle();
@@ -79,10 +92,29 @@ void main() {
     expect(writes.first.data['ticket_number'], startsWith('TCK-'));
     expect(writes.last.data['subject'], 'Replacement approved');
     expect(writes.last.data['status'], 'Resolved');
+    final today = DateTime.now();
+    expect(
+      writes.last.data['due_date'],
+      DateTime.utc(today.year, today.month, today.day).toIso8601String(),
+    );
     expect(
       requests.map((request) => request.headers['X-Suite-Branch']),
       everyElement('6'),
     );
     expect(find.text('Replacement approved'), findsOneWidget);
+    await tester.tap(find.text('Replacement approved'));
+    await tester.pumpAndSettle();
+    final clear = find.byTooltip('Clear follow-up date');
+    await tester.scrollUntilVisible(clear, 120, scrollable: formScroll);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(find.text('No date set'), findsOneWidget);
+    await tester.scrollUntilVisible(save, 120, scrollable: formScroll);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(
+      requests.where((request) => request.method == 'PATCH').last.data,
+      containsPair('due_date', null),
+    );
   });
 }
