@@ -2,11 +2,70 @@ import 'package:business_suite_mobile/core/api_client.dart';
 import 'package:business_suite_mobile/features/crm_tickets_page.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
+  testWidgets('An offline ticket survives reopening and reconciles a replay', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final posts = <Map<String, dynamic>>[];
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()
+        ..httpClientAdapter = FakeAdapter((request) async {
+          if (request.method == 'POST') {
+            posts.add(request.data as Map<String, dynamic>);
+            return response({'detail': 'Duplicate ticket number'}, 409);
+          }
+          return response({
+            'items': [
+              {'id': 42, ...posts.single},
+            ],
+          });
+        }),
+    );
+    Future<void> reopen() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CrmTicketsPage(
+            api: api,
+            headers: const {'X-Suite-Branch': '6'},
+            cacheScope: 'ticket-queue-test',
+            offline: true,
+            canCreate: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await reopen();
+    await tester.tap(find.text('Create ticket offline'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Subject'),
+      'Saved without a connection',
+    );
+    final save = find.text('Save ticket');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(posts, isEmpty);
+    await reopen();
+    expect(find.text('1 pending ticket'), findsOneWidget);
+    await tester.tap(find.text('Sync tickets'));
+    await tester.pumpAndSettle();
+    expect(posts.single['subject'], 'Saved without a connection');
+    expect(find.text('1 pending ticket'), findsNothing);
+    expect(find.text('Saved without a connection'), findsOneWidget);
+  });
+
   testWidgets('Tickets create and update through the branch-scoped CRM API', (
     tester,
   ) async {

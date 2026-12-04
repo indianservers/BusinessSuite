@@ -9,6 +9,7 @@ import '../app_controller.dart';
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/crm_offline_edits.dart';
+import '../core/crm_ticket_drafts.dart';
 import '../core/inventory_manufacturing_snapshot.dart';
 import '../core/inventory_offline_creates.dart';
 import '../core/inventory_stock_receipts.dart';
@@ -356,6 +357,12 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           revision == controller.api.sessionRevision) {
         await edits.sync(controller.api);
       }
+      if (_canWriteCrm(access, 'create', _ticketPermissions) &&
+          mounted &&
+          identical(_access, accessFuture) &&
+          revision == controller.api.sessionRevision) {
+        await CrmTicketDrafts(scope).sync(controller.api, allBranches: true);
+      }
       if (_allowed(access, 'srm') &&
           mounted &&
           identical(_access, accessFuture) &&
@@ -512,8 +519,17 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
             : controller.user?.permissions.any(permissions.contains) == true);
   }
 
-  bool _canWriteCrm(Json access, String action, Set<String> permissions) {
-    if (!_allowed(access, 'crm') || widget.controller.offline) return false;
+  static const _ticketPermissions = {'crm_manage', 'crm_admin'};
+
+  bool _canWriteCrm(
+    Json access,
+    String action,
+    Set<String> permissions, {
+    bool allowOffline = false,
+  }) {
+    if (!_allowed(access, 'crm') || (!allowOffline && widget.controller.offline)) {
+      return false;
+    }
     final user = widget.controller.user;
     if (user?.isSuperuser == true) return true;
     if (access['managed'] != true) {
@@ -683,10 +699,12 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
               'crm_manage',
               'crm_admin',
             }),
-        canCreateTickets: _canWriteCrm(access, 'create', const {
-          'crm_manage',
-          'crm_admin',
-        }),
+        canCreateTickets: _canWriteCrm(
+          access,
+          'create',
+          _ticketPermissions,
+          allowOffline: true,
+        ),
         canEditTickets: _canWriteCrm(access, 'edit', const {
           'crm_manage',
           'crm_admin',

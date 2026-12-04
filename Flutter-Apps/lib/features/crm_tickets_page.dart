@@ -5,10 +5,11 @@ import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
+import '../core/crm_ticket_drafts.dart';
 import '../core/models.dart';
 import 'crm_record_picker.dart';
 
-const _endpoint = '/crm/tickets';
+const _endpoint = CrmTicketDrafts.endpoint;
 const _statuses = ['Open', 'In Progress', 'Resolved', 'Closed'];
 const _priorities = ['Low', 'Normal', 'Medium', 'High', 'Urgent'];
 
@@ -44,6 +45,12 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
   late final _session = widget.api.sessionRevision;
   late bool _offline = widget.offline;
   late var _tickets = _load();
+  late final _drafts = widget.cacheScope == null
+      ? null
+      : CrmTicketDrafts(widget.cacheScope!);
+  String? get _branch => widget.headers['X-Suite-Branch'];
+  late var _pending = _drafts?.entries(_branch);
+  bool _syncing = false;
   int _page = 1;
   String _search = '';
   String _status = '';
@@ -91,7 +98,28 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
     _page = page;
     _savedWhileRefreshing = null;
     _tickets = _load();
+    _pending = _drafts?.entries(_branch);
   });
+
+  Future<void> _refresh() async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    try {
+      if (widget.canCreate) await _drafts?.sync(widget.api, branch: _branch);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    } finally {
+      if (mounted && _session == widget.api.sessionRevision) {
+        _syncing = false;
+        _offline = false;
+        _reload(_page);
+      }
+    }
+  }
 
   Future<void> _open({Json? ticket, required bool live}) async {
     final saved = await Navigator.of(context).push<bool>(
@@ -102,7 +130,8 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
           cacheScope: widget.cacheScope,
           ticket: ticket,
           offline: !live,
-          canEdit: live && (ticket == null ? widget.canCreate : widget.canEdit),
+          canEdit: ticket == null ? widget.canCreate : live && widget.canEdit,
+          drafts: _drafts,
         ),
       ),
     );
@@ -119,14 +148,12 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
         IconButton(
           tooltip: 'Refresh tickets',
           icon: const Icon(Icons.refresh),
-          onPressed: () {
-            _offline = false;
-            _reload(_page);
-          },
+          onPressed: _syncing ? null : _refresh,
         ),
       ],
     ),
     body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.all(16),
@@ -159,6 +186,37 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
             ],
           ),
         ),
+        FutureBuilder(
+          future: _pending,
+          builder: (context, snapshot) {
+            final entries = snapshot.data ?? const <Json>[];
+            if (entries.isEmpty || _session != widget.api.sessionRevision) {
+              return const SizedBox.shrink();
+            }
+            final failed = entries
+                .where((entry) => entry['error'] != null)
+                .length;
+            return ListTile(
+              title: Text(
+                entries.length == 1
+                    ? '1 pending ticket'
+                    : '${entries.length} pending tickets',
+              ),
+              subtitle: failed == 0
+                  ? null
+                  : Text(
+                      '${entries.firstWhere((entry) => entry['error'] != null)['error']}',
+                    ),
+              trailing: SizedBox(
+                width: 120,
+                child: TextButton(
+                  onPressed: _syncing || !widget.canCreate ? null : _refresh,
+                  child: Text(_syncing ? 'Syncing…' : 'Sync tickets'),
+                ),
+              ),
+            );
+          },
+        ),
         Expanded(
           child: FutureBuilder(
             future: _tickets,
@@ -182,10 +240,14 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
               final pages = result.record?['pages'] as int? ?? 1;
               return Column(
                 children: [
-                  if (result.live && widget.canCreate)
+                  if (!refreshing &&
+                      widget.canCreate &&
+                      (result.live || _drafts != null))
                     FilledButton(
-                      onPressed: () => _open(live: true),
-                      child: const Text('Create ticket'),
+                      onPressed: () => _open(live: result.live),
+                      child: Text(
+                        result.live ? 'Create ticket' : 'Create ticket offline',
+                      ),
                     ),
                   if (refreshing)
                     const Text('Saved tickets · refreshing')
@@ -262,6 +324,7 @@ class _TicketDetails extends StatefulWidget {
     required this.ticket,
     required this.offline,
     required this.canEdit,
+    required this.drafts,
   });
 
   final ApiClient api;
@@ -270,6 +333,7 @@ class _TicketDetails extends StatefulWidget {
   final Json? ticket;
   final bool offline;
   final bool canEdit;
+  final CrmTicketDrafts? drafts;
 
   @override
   State<_TicketDetails> createState() => _TicketDetailsState();
@@ -378,12 +442,27 @@ class _TicketDetailsState extends State<_TicketDetails> {
       _error = null;
     });
     try {
-      await widget.api.request(
-        _id == null ? 'POST' : 'PATCH',
-        _path,
-        scopeHeaders: widget.headers,
-        data: {if (_id == null) 'ticket_number': _number, ..._values},
-      );
+      final data = {if (_id == null) 'ticket_number': _number, ..._values};
+      if (_id == null && widget.offline && widget.drafts != null) {
+        await widget.drafts!.save(data, widget.headers);
+      } else {
+        try {
+          await widget.api.request(
+            _id == null ? 'POST' : 'PATCH',
+            _path,
+            scopeHeaders: widget.headers,
+            data: data,
+          );
+        } on ApiFailure catch (error) {
+          if (_id != null ||
+              widget.drafts == null ||
+              !error.connectionFailure ||
+              _session != widget.api.sessionRevision) {
+            rethrow;
+          }
+          await widget.drafts!.save(data, widget.headers);
+        }
+      }
       if (mounted && _session == widget.api.sessionRevision) {
         Navigator.pop(context, true);
       }
@@ -487,14 +566,14 @@ class _TicketDetailsState extends State<_TicketDetails> {
                     'contact',
                     'Contact',
                     'contacts',
-                    canEdit && !_saving,
+                    canEdit && !_saving && !widget.offline,
                   ),
                   _relatedTile(
                     row,
                     'company',
                     'Company',
                     'companies',
-                    canEdit && !_saving,
+                    canEdit && !_saving && !widget.offline,
                   ),
                   if (_error != null) Text(_error!),
                   if (canEdit)
