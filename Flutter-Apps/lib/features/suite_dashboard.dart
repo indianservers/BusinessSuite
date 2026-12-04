@@ -39,6 +39,7 @@ import 'inventory_tracking_form.dart';
 import 'crm_customer_page.dart';
 import 'crm_quotation_page.dart';
 import 'crm_task_page.dart';
+import 'crm_statistics_page.dart';
 import 'crm_deal_page.dart';
 import 'crm_follow_ups_page.dart';
 import 'crm_engagements_page.dart';
@@ -3544,6 +3545,21 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   scopeHeaders: widget.scopeHeaders,
                   crm: true,
                   cacheScope: widget.cachePrefix,
+                  offline: _offlineOnly || _usedSavedFallback,
+                ),
+              ),
+            ),
+          ),
+        if (_isCrm)
+          IconButton(
+            tooltip: 'CRM Dashboard',
+            icon: const Icon(LucideIcons.chartNoAxesColumnIncreasing),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => CrmStatisticsPage(
+                  api: widget.controller.api,
+                  headers: widget.scopeHeaders,
+                  scope: widget.cachePrefix,
                   offline: _offlineOnly || _usedSavedFallback,
                 ),
               ),

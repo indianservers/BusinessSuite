@@ -55,6 +55,118 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android opens CRM dashboard metrics and cached worklists', (tester) async {
+    const identity = {'id': 976, 'email': 'crm-dashboard@example.test'};
+    var online = true;
+    final requests = <RequestOptions>[];
+    final api = ApiClient(
+      baseUrl: 'https://crm-statistics-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        requests.add(request);
+        if (!online) throw StateError('Unexpected offline request ${request.path}');
+        return switch (request.path) {
+          '/access/me' => response({
+            'companyId': 35,
+            'grants': {'crm': {'enabled': true, 'permissions': ['crm_view']}},
+          }),
+          '/access/launcher-preferences' => response({'favorites': []}),
+          '/notifications/unread-count' => response({'unread': 0}),
+          '/crm/lead-management/leads' => response({'items': [], 'total': 0}),
+          '/crm/dashboard' => response({
+            'period_statistics': {
+              'leads_created': request.queryParameters['period'] == 'quarter' ? 26 : 12,
+              'open_deals': 7,
+              'overdue_followups': 3,
+              'won_deals': 4,
+              'lost_deals': 1,
+              'win_rate': 80,
+              'pipeline_by_currency': [
+                {'amount': '900.00', 'currency': 'INR'},
+                {'amount': '35.00', 'currency': 'USD'},
+              ],
+              'lead_sources': [{'name': 'Website', 'count': 8}],
+            },
+          }),
+          '/crm/statistics/records' when request.queryParameters['kind'] == 'overdue' => response({
+            'items': [{'entity': 'tasks', 'id': 64, 'name': 'Check packing quote', 'status': 'Open'}],
+            'total': 1, 'page': 1, 'pages': 1,
+          }),
+          '/crm/statistics/records' => response({
+            'items': [
+              request.queryParameters['page'] == 1
+                  ? {'entity': 'leads', 'id': 42, 'name': 'Nila Shah', 'status': 'New'}
+                  : {'entity': 'leads', 'id': 63, 'name': 'Harsha Rao', 'status': 'Qualified'},
+            ],
+            'total': 26, 'page': request.queryParameters['page'], 'pages': 2,
+          }),
+          '/crm/tasks/64' => response({
+            'title': 'Check packing quote', 'description': 'Review before the follow-up call.',
+          }),
+          _ => throw StateError('Unexpected request ${request.path}'),
+        };
+      }),
+    );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<AppController> open({bool offline = false}) async {
+      final controller = AppController(api, suiteLogin: true)
+        ..user = SessionUser.fromJson(identity)
+        ..loading = false
+        ..offline = offline;
+      await tester.pumpWidget(BusinessSuiteApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tap(find.text('VyaparaCRM'));
+      await tap(find.byTooltip('CRM Dashboard'));
+      return controller;
+    }
+
+    Future<void> showQuarter() async {
+      await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Dashboard range'));
+      await tap(find.text('This quarter').last);
+    }
+
+    final first = await open();
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('INR 900.00 · USD 35.00'), findsOneWidget);
+    await showQuarter();
+    expect(find.text('26'), findsOneWidget);
+    expect(requests.last.queryParameters, {'period': 'quarter', 'statistics_only': true});
+    await tap(find.text('New leads'));
+    expect(find.text('Nila Shah'), findsOneWidget);
+    await tap(find.text('Next'));
+    expect(find.text('Harsha Rao'), findsOneWidget);
+    expect(requests.last.queryParameters, {'kind': 'leads', 'period': 'quarter', 'page': 2, 'page_size': 25});
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(find.text('Overdue follow-ups'));
+    await tap(find.text('Check packing quote'));
+    expect(find.text('Review before the follow-up call.'), findsOneWidget);
+    expect(requests.last.path, '/crm/tasks/64');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    online = false;
+    final count = requests.length;
+    final reopened = await open(offline: true);
+    expect(find.text('Saved CRM statistics'), findsOneWidget);
+    await showQuarter();
+    await tap(find.text('New leads'));
+    expect(find.text('Saved CRM records'), findsOneWidget);
+    await tap(find.text('Next'));
+    expect(find.text('Harsha Rao'), findsOneWidget);
+    expect(requests, hasLength(count));
+    await tester.pumpWidget(const SizedBox.shrink());
+    first.dispose();
+    reopened.dispose();
+  });
+
   testWidgets('Android edits Finance stock item ledger mapping and reopens it offline', (tester) async {
     const identity = {'id': 951, 'email': 'ledger-mapping@example.test'};
     final mapping = <String, dynamic>{
