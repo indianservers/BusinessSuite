@@ -1,8 +1,9 @@
 """Shared CRM/Sales service commitments, with transactional reminders and history."""
 from datetime import datetime, timedelta, timezone
 from typing import ClassVar, Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, UploadFile, File
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON, UniqueConstraint, Boolean, or_
 from app.db.base_class import Base
@@ -314,8 +315,23 @@ def options(db=Depends(get_db), user=Depends(get_current_user)):
     return {'customers': customers, 'employees': users, 'teams': teams}
 
 @router.post('', status_code=201)
-def add(data: CreateFollowUp, db=Depends(get_db), user=Depends(get_current_user)):
+def add(data: CreateFollowUp, db=Depends(get_db), user=Depends(get_current_user),
+        operation: UUID | None = Header(None, alias='X-Offline-Operation')):
     access(user, True, db)
+    if isinstance(operation, UUID):
+        from app.shared.offline_operations import perform_offline_operation
+
+        def check_replay(result):
+            row = visible(db, user).filter(FollowUp.id == result['id']).first()
+            if row is None:
+                raise HTTPException(404, 'Follow-up not found')
+            followup_customer(db, row.customer_id, user)
+
+        return perform_offline_operation(
+            db, user, operation, ('create_followup', tenant(user)),
+            data.model_dump(mode='json'),
+            lambda: output(db, create(db, user, data)), check_replay,
+        )
     row = create(db, user, data)
     db.commit()
     return output(db, row)

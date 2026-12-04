@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -958,6 +959,8 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
   String? _error;
   bool _saving = false;
   bool _uncertain = false;
+  String? _operation;
+  bool get _canEditFields => !_saving && !_uncertain;
 
   Future<List<Json>> _load() async {
     final result =
@@ -982,7 +985,6 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
 
   bool get _canSave =>
       !_saving &&
-      !_uncertain &&
       _customer != null &&
       _due != null &&
       _title.text.trim().isNotEmpty;
@@ -997,7 +999,10 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
       await widget.api.request(
         'POST',
         '/follow-ups',
-        scopeHeaders: widget.headers,
+        scopeHeaders: {
+          ...widget.headers,
+          'X-Offline-Operation': _operation ??= const Uuid().v4(),
+        },
         data: {
           'title': _title.text.trim(),
           'customer_id': _customer!['id'],
@@ -1015,9 +1020,12 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
     } on ApiFailure catch (error) {
       if (mounted && widget.revision == widget.api.sessionRevision) {
         setState(() {
-          _uncertain = error.connectionFailure || (error.status ?? 0) >= 500;
-          _error = _uncertain
-              ? 'Save could not be confirmed. Refresh Follow-ups before trying again.'
+          final lostConfirmation =
+              error.connectionFailure || (error.status ?? 0) >= 500;
+          _uncertain = _uncertain || lostConfirmation;
+          if (!_uncertain) _operation = null;
+          _error = lostConfirmation
+              ? 'Save could not be confirmed. Retry to check the same follow-up.'
               : error.message;
         });
       }
@@ -1034,7 +1042,7 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
   ) => DropdownButtonFormField<String>(
     initialValue: value,
     decoration: InputDecoration(labelText: label),
-    onChanged: _saving ? null : (value) => setState(() => select(value!)),
+    onChanged: _canEditFields ? (value) => setState(() => select(value!)) : null,
     items: [
       for (final option in options)
         DropdownMenuItem(value: option, child: Text(option)),
@@ -1080,7 +1088,7 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
                     TextField(
                       controller: controller,
                       focusNode: focus,
-                      enabled: !_saving,
+                      enabled: _canEditFields,
                       onChanged: (_) => setState(() => _customer = null),
                       onSubmitted: (_) => submitted(),
                       decoration: const InputDecoration(labelText: 'Customer'),
@@ -1091,7 +1099,7 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
           ),
           TextField(
             controller: _title,
-            enabled: !_saving,
+            enabled: _canEditFields,
             onChanged: (_) => setState(() {}),
             maxLength: 220,
             decoration: const InputDecoration(
@@ -1099,7 +1107,7 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
             ),
           ),
           OutlinedButton(
-            onPressed: _saving
+            onPressed: !_canEditFields
                 ? null
                 : () async {
                     final due = await _pickDue(context, _due ?? DateTime.now());
@@ -1125,7 +1133,7 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
           ], (value) => _method = value),
           TextField(
             controller: _notes,
-            enabled: !_saving,
+            enabled: _canEditFields,
             maxLength: 10000,
             decoration: const InputDecoration(labelText: 'Notes'),
           ),
@@ -1140,7 +1148,11 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
       ),
       FilledButton(
         onPressed: _canSave ? _save : null,
-        child: Text(_saving ? 'Saving…' : 'Schedule follow-up'),
+        child: Text(switch ((_saving, _uncertain)) {
+          (true, _) => 'Saving…',
+          (false, true) => 'Retry save',
+          _ => 'Schedule follow-up',
+        }),
       ),
     ],
   );

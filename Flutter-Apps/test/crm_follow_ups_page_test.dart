@@ -17,6 +17,8 @@ void main() {
     tester,
   ) async {
     Map<String, dynamic>? created;
+    String? operation;
+    var saveAttempts = 0;
     var reads = 0;
     final api = ApiClient(
       baseUrl: 'https://example.test/api/v1',
@@ -28,7 +30,15 @@ void main() {
             reads++;
             return response({'name': 'Paper supplier', 'can_schedule_follow_up': true});
           case ('POST', '/follow-ups'):
-            created = request.data as Map<String, dynamic>;
+            saveAttempts++;
+            final key = request.headers['X-Offline-Operation'] as String;
+            if (saveAttempts == 1) {
+              created = request.data as Map<String, dynamic>;
+              operation = key;
+              return response({'detail': 'Confirmation lost'}, 503);
+            }
+            expect(key, operation);
+            expect(request.data, created);
             return response({'id': 52}, 201);
           case ('GET', '/record-360/company/19/work'):
             return response({'items': [{'title': 'Confirm the delivery window', 'source': 'service_followup'}]});
@@ -59,6 +69,13 @@ void main() {
     await tap('OK');
     await tap('OK');
     await tap('Schedule follow-up');
+    expect(saveAttempts, 1);
+    expect(
+      tester.widget<TextField>(find.widgetWithText(TextField, 'Purpose / next action')).enabled,
+      isFalse,
+    );
+    await tap('Retry save');
+    expect(saveAttempts, 2);
     expect(created, containsPair('customer_id', 19));
     expect(created, containsPair('title', 'Confirm the delivery window'));
     expect(reads, 2);

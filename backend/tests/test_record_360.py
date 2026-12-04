@@ -74,6 +74,27 @@ def test_customer_identity_projects_and_work_are_not_name_matched(db):
     assert record_work('company', other.id, 'crm', 1, 25, db, user)['items'] == []
 
 
+def test_customer_followup_retry_reuses_one_record(client, db):
+    from uuid import uuid4
+    from app.shared.follow_ups import FollowUp
+
+    _, headers, company, *_ = seeded(db)
+    headers = {**headers, 'X-Offline-Operation': str(uuid4())}
+    payload = {
+        'customer_id': company.id, 'title': 'Confirm the delivery window',
+        'required': True, 'type': 'date', 'due_at': '2027-01-04T09:00:00Z',
+    }
+    path = '/api/v1/follow-ups'
+    first = client.post(path, headers=headers, json=payload)
+    assert first.status_code == 201, first.text
+    retry = client.post(path, headers=headers, json=payload)
+    assert retry.status_code == 201, retry.text
+    assert retry.json() == first.json()
+    changed = client.post(path, headers=headers, json={**payload, 'title': 'Different request'})
+    assert changed.status_code == 409
+    assert db.query(FollowUp).filter_by(customer_id=company.id).count() == 1
+
+
 def test_lead_without_customer_and_exact_context(db):
     user, _, company, other, *_ = seeded(db)
     lead = CRMLead(organization_id=1, first_name='Solo', full_name='Solo lead', owner_user_id=user.id)
