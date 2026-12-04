@@ -222,6 +222,31 @@ class CrmOfflineEdits {
     await _storage.write(key: _key, value: jsonEncode(rows));
   });
 
+  Future<void> enqueueCalendarCompletion({
+    required int id,
+    required String title,
+    required String revision,
+    required DateTime completedAt,
+    required String branch,
+  }) => _serialized(() async {
+    final rows = await _read();
+    final key = '${_calendarTaskPrefix}reschedule:$branch:$id';
+    if (rows.containsKey(key)) {
+      throw StateError('This task already has a pending calendar change.');
+    }
+    rows[key] = {
+      'body': {
+        'status': 'Completed',
+        'completed_at': completedAt.toUtc().toIso8601String(),
+        'expected_completion_revision': revision,
+      },
+      'branch': branch,
+      'record_id': id,
+      'title': title,
+    };
+    await _storage.write(key: _key, value: jsonEncode(rows));
+  });
+
   Future<void> discardCalendarConflict(String key, String branch) =>
       _serialized(() async {
         final rows = await _read();

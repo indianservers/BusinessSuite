@@ -54,12 +54,13 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  final rescheduleKinds = ValueVariant({'task', 'call', 'meeting'});
-  testWidgets('Android keeps an offline calendar reschedule when the server conflicts', (
+  final calendarChanges = ValueVariant({'task', 'call', 'meeting', 'completion'});
+  testWidgets('Android syncs offline calendar changes and preserves conflicts', (
     tester,
   ) async {
     const branch = '6';
-    final kind = rescheduleKinds.currentValue!;
+    final completing = calendarChanges.currentValue == 'completion';
+    final kind = completing ? 'task' : calendarChanges.currentValue!;
     final task = kind == 'task';
     final source = '${kind}s';
     final revisionField = task ? 'expected_task_revision' : 'expected_activity_revision';
@@ -92,6 +93,10 @@ void main() {
       transport: Dio()
         ..httpClientAdapter = FakeAdapter((request) async {
           requests.add(request);
+          if (request.method == 'PATCH' && completing) {
+            ticket['status'] = 'Completed';
+            return response(ticket);
+          }
           if (request.method == 'PATCH') {
             return response({'detail': 'Schedule changed on the web'}, 409);
           }
@@ -115,24 +120,37 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Review renewal date'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Reschedule $kind offline'));
+    await tester.tap(find.text(completing ? 'Mark complete offline' : 'Reschedule $kind offline'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('26').hitTestable().first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
+    if (!completing) {
+      await tester.tap(find.text('26').hitTestable().first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+    }
     expect(requests, isEmpty);
 
     final pending = find.text(task ? '1 pending calendar task' : '1 pending calendar item');
     await tester.tap(pending);
     await tester.pumpAndSettle();
+    if (completing) {
+      expect(find.text('Completion waiting to sync'), findsOneWidget);
+    }
     await tester.tap(find.text(task ? 'Sync calendar tasks' : 'Sync calendar items'));
     await tester.pumpAndSettle();
     final update = requests.singleWhere((request) => request.method == 'PATCH');
     expect(update.path, '/crm/$source/81');
     expect(update.headers['X-Suite-Branch'], branch);
+    if (completing) {
+      expect(update.data['expected_completion_revision'], revision);
+      expect(update.data['status'], 'Completed');
+      expect(DateTime.parse(update.data['completed_at'] as String).isUtc, isTrue);
+      expect(pending, findsNothing);
+      expect(find.textContaining(' · Completed'), findsOneWidget);
+      return;
+    }
     expect(update.data[revisionField], revision);
     expect(
       DateTime.parse(update.data[dateField] as String).toLocal(),
@@ -149,7 +167,7 @@ void main() {
     await tester.tap(find.text('Discard'));
     await tester.pumpAndSettle();
     expect(pending, findsNothing);
-  }, variant: rescheduleKinds);
+  }, variant: calendarChanges);
 
   final calendarDraftKinds = ValueVariant({'task', 'call', 'meeting'});
   testWidgets('Android syncs a saved CRM calendar item with its original key', (

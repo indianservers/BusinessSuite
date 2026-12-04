@@ -465,14 +465,14 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                 onPressed: () => Navigator.pop(context, _CalendarAction.edit),
                 child: Text(kind.editLabel),
               ),
-            if (editable &&
+            if ((editable || queueable) &&
                 kind == _CalendarItemKind.tasks &&
                 '${event['status']}'.toLowerCase() != 'completed')
               OutlinedButton.icon(
                 onPressed: () =>
                     Navigator.pop(context, _CalendarAction.complete),
                 icon: const Icon(Icons.check_circle_outline),
-                label: const Text('Mark complete'),
+                label: Text(live ? 'Mark complete' : 'Mark complete offline'),
               ),
             if (queueable)
               FilledButton(
@@ -491,7 +491,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
       return;
     }
     if (action == _CalendarAction.complete && id is int) {
-      await _completeTask(id);
+      await _completeTask(id, event, live: live);
       return;
     }
     if (editable) {
@@ -529,17 +529,36 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     }
   }
 
-  Future<void> _completeTask(int id) async {
+  Future<void> _completeTask(int id, Json event, {required bool live}) async {
     if (_openingEditor) return;
     setState(() => _openingEditor = true);
     try {
+      final completedAt = DateTime.now().toUtc();
+      final revision = event['taskRevision'];
+      if (!live) {
+        if (_drafts == null || revision is! String) return;
+        await _drafts.enqueueCalendarCompletion(
+          id: id,
+          title: '${event['title']}',
+          revision: revision,
+          completedAt: completedAt,
+          branch: _branch,
+        );
+        if (mounted && _session == widget.api.sessionRevision) {
+          setState(() {
+            _pendingTasks = _drafts.calendarTaskDrafts(_branch);
+          });
+        }
+        return;
+      }
       await widget.api.request(
         'PATCH',
         '/crm/tasks/$id',
         scopeHeaders: widget.headers,
         data: {
           'status': 'Completed',
-          'completed_at': DateTime.now().toUtc().toIso8601String(),
+          'completed_at': completedAt.toIso8601String(),
+          if (revision is String) 'expected_completion_revision': revision,
         },
       );
       if (mounted && _session == widget.api.sessionRevision) {
@@ -547,11 +566,11 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
           _events = _load();
         });
       }
-    } on ApiFailure catch (error) {
+    } catch (error) {
       if (mounted && _session == widget.api.sessionRevision) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ).showSnackBar(SnackBar(content: Text('$error')));
       }
     } finally {
       if (mounted) setState(() => _openingEditor = false);
@@ -871,7 +890,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                           '${draft['title'] ?? draft['body']['title'] ?? draft['body']['phone_number']}',
                         ),
                         subtitle: Text(
-                          '${draft['error'] ?? 'Waiting to sync'}',
+                          '${draft['error'] ?? (draft['body']['status'] == 'Completed' ? 'Completion waiting to sync' : 'Waiting to sync')}',
                         ),
                         onTap: canCorrect
                             ? () => _openEditor(

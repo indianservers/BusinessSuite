@@ -122,6 +122,24 @@ def test_calendar_can_retry_a_crm_task_create_and_read_it_in_the_feed(client, he
     assert stale.status_code == 409, stale.text
     current = client.get(f'{ROOT}/tasks/{record_id}', headers=headers)
     assert current.json()['due_date'] == result.json()['due_date']
+    completion = {
+        'status': 'Completed',
+        'completed_at': '2026-11-08T11:00:00Z',
+        'expected_completion_revision': records[0]['taskRevision'],
+    }
+    stale_completion = client.patch(f'{ROOT}/tasks/{record_id}', headers=headers, json=completion)
+    assert stale_completion.status_code == 409, stale_completion.text
+    completion['expected_completion_revision'] = current.json()['updated_at']
+    invalid_completion = client.patch(f'{ROOT}/tasks/{record_id}', headers=headers, json={
+        **completion, 'completed_at': '',
+    })
+    assert invalid_completion.status_code == 422, invalid_completion.text
+    completed = client.patch(f'{ROOT}/tasks/{record_id}', headers=headers, json=completion)
+    replay = client.patch(f'{ROOT}/tasks/{record_id}', headers=headers, json=completion)
+    assert completed.status_code == replay.status_code == 200, (completed.text, replay.text)
+    assert completed.json()['status'] == 'Completed'
+    assert completed.json()['completed_at'] is not None
+    assert completed.json()['updated_at'] == replay.json()['updated_at']
 
 
 @pytest.mark.parametrize("kind", ["calls", "meetings"])

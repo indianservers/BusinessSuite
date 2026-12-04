@@ -9403,6 +9403,21 @@ def update_record(
     before = {key: getattr(record, key) for key in _columns(resource.model) if key in IMPORTANT_UPDATE_FIELDS}
     raw_payload = payload.model_dump(exclude_unset=True)
     branch_capture = None
+    if resource.model is CRMTask and "expected_completion_revision" in raw_payload:
+        expected = raw_payload.pop("expected_completion_revision")
+        if (not isinstance(expected, str) or raw_payload.keys() != {"status", "completed_at"}
+                or raw_payload["status"] != "Completed" or not isinstance(raw_payload["completed_at"], str)):
+            raise HTTPException(422, "A completion revision must accompany a task completion")
+        from ..engagements import utc
+
+        raw_payload["completed_at"] = utc(raw_payload["completed_at"])
+        db.refresh(record, with_for_update=True)
+        _assert_record_visible(db, resource, record_id, organization_id, current_user)
+        if record.status == "Completed" and record.completed_at is not None:
+            return _serialize(record)
+        revision = record.updated_at or record.created_at
+        if revision is None or revision.isoformat() != expected:
+            raise HTTPException(409, "This task changed on the server. Review it before marking it complete.")
     schedule_fields = {
         CRMTask: ("expected_task_revision", {"due_date"}),
         CRMCallLog: ("expected_activity_revision", {"call_time"}),
