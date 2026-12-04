@@ -404,7 +404,11 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     }
   }
 
-  Future<void> _showEvent(Json event, {required bool live}) async {
+  Future<void> _showEvent(
+    Json event, {
+    required bool live,
+    required String? pendingCompletion,
+  }) async {
     final kind = switch (event['source']) {
       'calls' => _CalendarItemKind.calls,
       'meetings' => _CalendarItemKind.meetings,
@@ -460,6 +464,11 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
             ])
               if (event[key] != null && '${event[key]}'.isNotEmpty)
                 ListTile(title: Text(label), subtitle: Text('${event[key]}')),
+            if (pendingCompletion != null)
+              ListTile(
+                leading: const Icon(Icons.sync),
+                title: Text(pendingCompletion),
+              ),
             if (editable)
               FilledButton(
                 onPressed: () => Navigator.pop(context, _CalendarAction.edit),
@@ -467,6 +476,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
               ),
             if ((editable || queueable) &&
                 kind == _CalendarItemKind.tasks &&
+                pendingCompletion == null &&
                 '${event['status']}'.toLowerCase() != 'completed')
               OutlinedButton.icon(
                 onPressed: () =>
@@ -615,8 +625,21 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     }
   }
 
-  Widget _list(Json? record, {required bool live, required bool refreshing}) {
+  Widget _list(
+    Json? record, {
+    required bool live,
+    required bool refreshing,
+    required List<Json> drafts,
+  }) {
     final events = (record?['items'] as List? ?? []).cast<Json>();
+    final pendingCompletions = {
+      for (final draft in drafts)
+        if (draft['record_id'] case final int id
+            when draft['body']['status'] == 'Completed')
+          id: draft['error'] == null
+              ? 'Completion pending'
+              : 'Completion needs review',
+    };
     final ownerIds = {
       if (_ownerId > 0) _ownerId,
       if (widget.userId case final int id when id > 0) id,
@@ -756,6 +779,9 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
               }
               final rowIndex = index - (hasGrid ? 1 : 0);
               final row = rows[rowIndex];
+              final pendingCompletion = row['source'] == 'tasks'
+                  ? pendingCompletions[row['recordId']]
+                  : null;
               final tile = ListTile(
                 leading: Icon(_icon(row['type'])),
                 title: Text('${row['title']}'),
@@ -764,10 +790,15 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                     _time(row['start']),
                     row['category'],
                     row['status'],
+                    pendingCompletion,
                   ].nonNulls.join(' · '),
                 ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => _showEvent(row, live: live),
+                onTap: () => _showEvent(
+                  row,
+                  live: live,
+                  pendingCompletion: pendingCompletion,
+                ),
               );
               if (_view != _CalendarView.day) return tile;
               final time = DateTime.tryParse(
@@ -940,22 +971,36 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
         ),
         Expanded(
           child: FutureBuilder(
-            future: _events,
-            builder: (context, snapshot) {
-              if (_session != widget.api.sessionRevision) {
-                return const SizedBox.shrink();
-              }
-              if (snapshot.connectionState != ConnectionState.done) {
-                return _cached == null
-                    ? const Center(child: CircularProgressIndicator())
-                    : _list(_cached, live: false, refreshing: true);
-              }
-              if (snapshot.hasError) {
-                return Center(child: Text('${snapshot.error}'));
-              }
-              final result = snapshot.requireData;
-              return _list(result.record, live: result.live, refreshing: false);
-            },
+            future: _pendingTasks,
+            builder: (context, pending) => FutureBuilder(
+              future: _events,
+              builder: (context, snapshot) {
+                if (_session != widget.api.sessionRevision) {
+                  return const SizedBox.shrink();
+                }
+                final drafts = pending.data ?? const <Json>[];
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return _cached == null
+                      ? const Center(child: CircularProgressIndicator())
+                      : _list(
+                          _cached,
+                          live: false,
+                          refreshing: true,
+                          drafts: drafts,
+                        );
+                }
+                if (snapshot.hasError) {
+                  return Center(child: Text('${snapshot.error}'));
+                }
+                final result = snapshot.requireData;
+                return _list(
+                  result.record,
+                  live: result.live,
+                  refreshing: false,
+                  drafts: drafts,
+                );
+              },
+            ),
           ),
         ),
       ],

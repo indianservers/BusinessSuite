@@ -54,12 +54,15 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  final calendarChanges = ValueVariant({'task', 'call', 'meeting', 'completion'});
+  final calendarChanges = ValueVariant({
+    'task', 'call', 'meeting', 'completion', 'completion conflict',
+  });
   testWidgets('Android syncs offline calendar changes and preserves conflicts', (
     tester,
   ) async {
     const branch = '6';
-    final completing = calendarChanges.currentValue == 'completion';
+    final completing = calendarChanges.currentValue!.startsWith('completion');
+    final completionConflict = calendarChanges.currentValue == 'completion conflict';
     final kind = completing ? 'task' : calendarChanges.currentValue!;
     final task = kind == 'task';
     final source = '${kind}s';
@@ -93,12 +96,12 @@ void main() {
       transport: Dio()
         ..httpClientAdapter = FakeAdapter((request) async {
           requests.add(request);
-          if (request.method == 'PATCH' && completing) {
+          if (request.method == 'PATCH' && completing && !completionConflict) {
             ticket['status'] = 'Completed';
             return response(ticket);
           }
           if (request.method == 'PATCH') {
-            return response({'detail': 'Schedule changed on the web'}, 409);
+            return response({'detail': 'Calendar item changed on the web'}, 409);
           }
           if (request.path == '/crm/engagements/permissions') {
             return response({source: {'manage': true}});
@@ -131,6 +134,15 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(requests, isEmpty);
+    if (completing) {
+      expect(find.textContaining(' · Completion pending'), findsOneWidget);
+      await tester.tap(find.text('Review renewal date'));
+      await tester.pumpAndSettle();
+      expect(find.text('Completion pending'), findsOneWidget);
+      expect(find.text('Mark complete offline'), findsNothing);
+      await tester.state<NavigatorState>(find.byType(Navigator).last).maybePop();
+      await tester.pumpAndSettle();
+    }
 
     final pending = find.text(task ? '1 pending calendar task' : '1 pending calendar item');
     await tester.tap(pending);
@@ -147,26 +159,30 @@ void main() {
       expect(update.data['expected_completion_revision'], revision);
       expect(update.data['status'], 'Completed');
       expect(DateTime.parse(update.data['completed_at'] as String).isUtc, isTrue);
-      expect(pending, findsNothing);
-      expect(find.textContaining(' · Completed'), findsOneWidget);
-      return;
+      if (!completionConflict) {
+        expect(pending, findsNothing);
+        expect(find.textContaining(' · Completed'), findsOneWidget);
+        expect(find.textContaining('Completion pending'), findsNothing);
+        return;
+      }
+      expect(find.textContaining(' · Completion needs review'), findsOneWidget);
+    } else {
+      expect(update.data[revisionField], revision);
+      expect(DateTime.parse(update.data[dateField] as String).toLocal(),
+          DateTime(2026, 11, 26, 10));
     }
-    expect(update.data[revisionField], revision);
-    expect(
-      DateTime.parse(update.data[dateField] as String).toLocal(),
-      DateTime(2026, 11, 26, 10),
-    );
     if (kind == 'meeting') {
       expect(DateTime.parse(update.data['end_time'] as String).toLocal(),
           DateTime(2026, 11, 26, 11, 30));
     }
     expect(pending, findsOneWidget);
-    expect(find.text('Schedule changed on the web'), findsOneWidget);
+    expect(find.text('Calendar item changed on the web'), findsOneWidget);
     await tester.tap(find.byTooltip('Discard conflicting change'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Discard'));
     await tester.pumpAndSettle();
     expect(pending, findsNothing);
+    expect(find.textContaining('Completion needs review'), findsNothing);
   }, variant: calendarChanges);
 
   final calendarDraftKinds = ValueVariant({'task', 'call', 'meeting'});
