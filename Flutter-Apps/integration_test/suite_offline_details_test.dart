@@ -49,11 +49,80 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Android launcher shows seven applications and opens Settings', (
+    tester,
+  ) async {
+    const grants = [
+      'srm',
+      'power_apps',
+      'hrms',
+      'crm',
+      'project_management',
+      'fam',
+    ];
+    final api = ApiClient(
+      baseUrl: 'https://launcher.example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        return switch (request.path) {
+          '/access/me' => response({
+            'companyId': 82,
+            'companyName': 'Launcher QA',
+            'grants': {for (final key in grants) key: {'enabled': true}},
+          }),
+          '/access/launcher-preferences' => response({'favorites': []}),
+          '/notifications/unread-count' => response({'unread': 0}),
+          '/access/settings' => response({
+            'companyName': 'Launcher QA',
+            'options': [{'id': 'account', 'title': 'Account security'}],
+          }),
+          _ => throw StateError('Unexpected request ${request.path}'),
+        };
+      }),
+    );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
+    final controller = AppController(api, suiteLogin: true)
+      ..user = SessionUser.fromJson({'id': 992, 'email': 'launcher@example.test'})
+      ..loading = false;
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(BusinessSuiteApp(controller: controller));
+    await tester.pumpAndSettle();
+    expect(find.text('Your applications (7)'), findsOneWidget);
+    for (final entry in {
+      'Appointments': LucideIcons.calendarDays,
+      'Power Apps': LucideIcons.zap,
+      'AI HRMS': LucideIcons.users,
+      'VyaparaCRM': LucideIcons.users,
+      'KaryaFlow PMS': LucideIcons.listChecks,
+      'Sales & POS': LucideIcons.shoppingCart,
+      'Finance & Accounting': LucideIcons.chartNoAxesColumnIncreasing,
+    }.entries) {
+      final tile = find.widgetWithText(Card, entry.key);
+      await tester.scrollUntilVisible(
+        tile,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.descendant(of: tile, matching: find.byIcon(entry.value)),
+        findsOneWidget,
+      );
+    }
+    expect(find.byTooltip('Notifications'), findsOneWidget);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text(api.dio.options.baseUrl), findsOneWidget);
+    expect(find.text('Account security'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('Android creates CRM sales targets and reads saved performance offline', (tester) async {
     const identity = {'id': 984, 'email': 'targets@example.test'};
