@@ -9,6 +9,7 @@ import '../core/models.dart';
 import 'crm_deal_page.dart';
 import 'crm_dashboard_work_panels.dart';
 import 'crm_forecast_page.dart';
+import 'crm_sales_performance_page.dart';
 import 'crm_sales_targets_page.dart';
 import 'crm_lead_page.dart';
 
@@ -98,6 +99,20 @@ class _CrmStatisticsPageState extends State<CrmStatisticsPage> {
     appBar: AppBar(
       title: const Text('CRM Dashboard'),
       actions: [
+        IconButton(
+          tooltip: 'Sales Performance',
+          icon: const Icon(LucideIcons.chartNoAxesColumnIncreasing),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => CrmSalesPerformancePage(
+                api: widget.api,
+                headers: widget.headers,
+                scope: widget.scope,
+                offline: _offline,
+              ),
+            ),
+          ),
+        ),
         IconButton(
           tooltip: 'Sales Targets',
           icon: const Icon(LucideIcons.flag),

@@ -204,6 +204,12 @@ void main() {
           '/crm/lead-management/leads' => response({'items': [], 'total': 0}),
           '/crm/dashboard' => response({'period_statistics': {'leads_created': 7}}),
           '/crm/targets' when !targetsAvailable => response({}, 503),
+          '/crm/sales-performance' => response({
+            'summary': {'pipelineAmount': 2200, 'weightedAmount': 1400},
+            'items': [
+              {'ownerId': 984, 'owner': 'QA Owner', 'conversionRate': 50, 'dealCount': 4},
+            ],
+          }),
           '/crm/targets' => response({'items': [if (target != null) target]}),
           '/crm/targets/performance' => response({
             'items': [
@@ -266,6 +272,12 @@ void main() {
     await tap(find.text('user #984'));
     expect(find.text('USD 800.00'), findsOneWidget);
     expect(find.text('USD 650.00'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.byTooltip('Sales Performance'));
+    expect(find.text('2200'), findsOneWidget);
+    await tap(find.text('QA Owner'));
+    expect(find.text('50%'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
 
@@ -278,8 +290,15 @@ void main() {
     await tap(find.text('Target Performance'));
     await tap(find.text('user #984'));
     expect(find.text('USD 700.00'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.byTooltip('Sales Performance'));
+    expect(find.text('Saved sales performance'), findsOneWidget);
+    expect(find.text('QA Owner'), findsOneWidget);
     expect(requests, hasLength(count));
-    await tap(find.text('Targets'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.byTooltip('Sales Targets'));
     online = true;
     targetsAvailable = false;
     await tap(find.byTooltip('Refresh sales targets'));
