@@ -3,8 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:business_suite_mobile/main.dart' as app;
 import 'package:business_suite_mobile/app_controller.dart';
+import 'package:business_suite_mobile/core/api_client.dart';
 import 'package:business_suite_mobile/features/contract_form.dart';
 import 'package:business_suite_mobile/features/pms_catalog.dart';
+
+import '../test/api_client_test.dart' show MemoryStore;
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -23,11 +26,16 @@ void main() {
       'run_id': run,
       'operations': checks,
     };
-    app.main();
-    await tester.pumpAndSettle(const Duration(milliseconds: 100));
-    AppController c() => tester
-        .widget<app.BusinessSuiteApp>(find.byType(app.BusinessSuiteApp))
-        .controller;
+    final controller = AppController(
+      ApiClient(
+        baseUrl: const String.fromEnvironment('API_BASE_URL'),
+        store: MemoryStore(),
+      ),
+      suiteLogin: true,
+    );
+    await controller.start();
+    await tester.pumpWidget(app.BusinessSuiteApp(controller: controller));
+    AppController c() => controller;
     c().api.onResponse = (method, path, status) =>
         calls.add({'method': method, 'path': path, 'status': status});
     Future<void> until(bool Function() condition, String label) async {
@@ -126,6 +134,7 @@ void main() {
       await tester.enterText(find.byType(TextFormField).at(0), email);
       await tester.enterText(find.byType(TextFormField).at(1), password);
       await tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await tap(find.text('KaryaFlow PMS'));
       await visible(find.byTooltip('PMS features'));
     }
 

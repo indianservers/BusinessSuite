@@ -249,6 +249,14 @@ build the distributable APK. Evidence and remaining validation limits are in
 [qa/pms-v2/REPORT.md](qa/pms-v2/REPORT.md). Contract inventory is in
 [qa/pms-coverage.json](qa/pms-coverage.json).
 
+To run the extended suite locally, start the disposable backend described below.
+Use its seeded administrator and a new run identifier for each run. The test
+signs in on the Business Suite dashboard and opens KaryaFlow PMS from there.
+
+```powershell
+./scripts/flutter.ps1 test integration_test/pms_features_device_test.dart -d YOUR_EMULATOR_ID --dart-define=ALLOW_INSECURE_HTTP=true --dart-define=API_BASE_URL=http://10.0.2.2:1559/api/v1 --dart-define=QA_ADMIN_EMAIL=notes-admin@example.com --dart-define=QA_ADMIN_PASSWORD=NotesQA@123 --dart-define=QA_RUN_ID=R01
+```
+
 ### Notes round trip on Android and web
 
 From the repository root, start the isolated Notes backend with a disposable
