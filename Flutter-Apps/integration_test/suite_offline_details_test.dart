@@ -68,6 +68,7 @@ void main() {
       'fam',
     ];
     var settingsRequests = 0;
+    var settingsAvailable = true;
     final api = ApiClient(
       baseUrl: 'https://launcher.example.test/api/v1',
       store: MemoryStore(),
@@ -81,6 +82,7 @@ void main() {
           }),
           '/access/launcher-preferences' => response({'favorites': []}),
           '/notifications/unread-count' => response({'unread': 0}),
+          '/access/settings' when !settingsAvailable => response({}, 503),
           '/access/settings' => response({
             'companyName': 'Launcher QA',
             'options': [{'id': 'account', 'title': 'Account security'}],
@@ -132,6 +134,21 @@ void main() {
     expect(find.text('Saved workspace settings'), findsOneWidget);
     expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Account security')).onTap, isNull);
     expect(settingsRequests, 1);
+    settingsAvailable = false;
+    final refresh = find.byTooltip('Refresh workspace settings');
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(settingsRequests, 2);
+    expect(find.text('Saved workspace settings'), findsOneWidget);
+    settingsAvailable = true;
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(settingsRequests, 3);
+    expect(find.text('Saved workspace settings'), findsNothing);
+    expect(
+      tester.widget<ListTile>(find.widgetWithText(ListTile, 'Account security')).onTap,
+      isNotNull,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

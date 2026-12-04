@@ -1324,6 +1324,10 @@ class _SuiteSettingsState extends State<_SuiteSettings> {
         },
       );
 
+  void _refreshDirectory() => setState(() {
+    _directory = _load(offline: false);
+  });
+
   void _openOption(Json option) {
     final id = option['id'];
     if (id is! String || id.isEmpty) return;
@@ -1386,9 +1390,7 @@ class _SuiteSettingsState extends State<_SuiteSettings> {
                     ? 'No saved workspace settings'
                     : 'Could not load workspace settings'),
                 trailing: TextButton(
-                  onPressed: () => setState(() {
-                    _directory = _load(offline: false);
-                  }),
+                  onPressed: _refreshDirectory,
                   child: const Text('Retry'),
                 ),
               );
@@ -1404,7 +1406,15 @@ class _SuiteSettingsState extends State<_SuiteSettings> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (!live) const ListTile(title: Text('Saved workspace settings')),
+                if (!live)
+                  ListTile(
+                    title: const Text('Saved workspace settings'),
+                    trailing: IconButton(
+                      tooltip: 'Refresh workspace settings',
+                      onPressed: _refreshDirectory,
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ),
                 ListTile(
                   leading: const Icon(LucideIcons.building2),
                   title: Text('${data['companyName'] ?? 'Workspace settings'}'),
