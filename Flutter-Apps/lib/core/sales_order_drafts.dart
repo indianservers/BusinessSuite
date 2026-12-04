@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api_client.dart';
+import 'inventory_offline_creates.dart';
 import 'inventory_manufacturing_snapshot.dart';
 import 'models.dart';
 import 'suite_read_cache.dart';
@@ -100,6 +101,9 @@ class SalesOrderDrafts {
   static String productPickerCacheKey(String scope) =>
       '$scope:$productsEndpoint:order-branch-picker';
 
+  Future<List<Json>> writableBranches(ApiClient api, {required bool offline}) =>
+      InventoryOfflineCreates(_scope).writableBranches(api, offline: offline);
+
   Future<List<Json>> products(
     ApiClient api,
     String search, {
@@ -107,6 +111,8 @@ class SalesOrderDrafts {
     String? branch,
   }) async {
     final revision = api.sessionRevision;
+    final defaultKey = productPickerCacheKey(_scope);
+    final key = branch == null ? defaultKey : '$defaultKey:$branch';
     if (!offline) {
       try {
         final data =
@@ -132,7 +138,6 @@ class SalesOrderDrafts {
         final rows = (data['items'] as List).whereType<Json>().toList();
         if (data['order_branch_id'] case final int destination) {
           final savedAt = DateTime.now().millisecondsSinceEpoch;
-          final key = productPickerCacheKey(_scope);
           try {
             final previous = await SuiteReadCache.read(key);
             if (previous?.any((row) => row['order_branch_id'] != destination) ??
@@ -164,8 +169,11 @@ class SalesOrderDrafts {
         if (const {401, 403}.contains(error.status) &&
             revision == api.sessionRevision) {
           try {
-            await SuiteReadCache.clear(productPickerCacheKey(_scope));
-            await SuiteReadCache.clear('$_scope:$productsEndpoint');
+            if (branch != null && error.status == 403) {
+              await SuiteReadCache.clear(key);
+            } else {
+              await SuiteReadCache.clearPrefix(defaultKey);
+            }
           } catch (_) {}
         }
         if (!error.connectionFailure || revision != api.sessionRevision) {
@@ -173,9 +181,10 @@ class SalesOrderDrafts {
         }
       }
     }
-    final snapshot = await SuiteReadCache.snapshot(
-      productPickerCacheKey(_scope),
-    );
+    final snapshots = await Future.wait([
+      SuiteReadCache.snapshot(key),
+      if (key != defaultKey) SuiteReadCache.snapshot(defaultKey),
+    ]);
     if (revision != api.sessionRevision) {
       throw ApiFailure('Your session ended. Sign in again.', 401);
     }
@@ -184,7 +193,7 @@ class SalesOrderDrafts {
         .subtract(const Duration(days: 1))
         .millisecondsSinceEpoch;
     final saved = <int, (int, Json)>{};
-    if (snapshot != null) {
+    for (final snapshot in snapshots.nonNulls) {
       for (final row in snapshot.rows) {
         if (row['order_branch_id'] is! int ||
             (branch != null && '${row['order_branch_id']}' != branch)) {
@@ -223,8 +232,11 @@ class SalesOrderDrafts {
     ApiClient api,
     String search, {
     required bool offline,
+    String? branch,
   }) async {
-    final cacheKey = '$_key:customers';
+    final cacheKey = branch == null
+        ? '$_key:customers'
+        : '$_key:customers:$branch';
     final revision = api.sessionRevision;
     if (!offline) {
       try {
@@ -233,7 +245,10 @@ class SalesOrderDrafts {
                   'GET',
                   customersEndpoint,
                   query: {if (search.isNotEmpty) 'q': search},
-                  scopeHeaders: {'X-Suite-Organization': _company},
+                  scopeHeaders: {
+                    'X-Suite-Organization': _company,
+                    'X-Suite-Branch': ?branch,
+                  },
                 )
                 as Json;
         if (revision != api.sessionRevision) {

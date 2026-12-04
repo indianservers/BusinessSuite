@@ -3641,6 +3641,11 @@ void main() {
         requests++;
         expectSync(request.path, SalesOrderDrafts.productsEndpoint);
         expectSync(request.queryParameters['for_sales_order'], true);
+        if (request.headers['X-Suite-Branch'] == '7') {
+          return response({'order_branch_id': 7, 'items': [
+            {'id': 10, 'item_name': 'Branch seven cable', 'sku': 'SKU-10'},
+          ]});
+        }
         return response({
           'order_branch_id': 6,
           'items': [
@@ -3678,6 +3683,9 @@ void main() {
     );
     expect(requests, 1);
     expect(await reopened.products(api, 'cable', offline: true, branch: '7'), isEmpty);
+    await reopened.products(api, 'cable', offline: false, branch: '7');
+    expect((await reopened.products(api, 'cable', offline: true, branch: '7')).single['id'], 10);
+    expect((await reopened.products(api, 'cable', offline: true)).single['id'], 9);
   });
 
   testWidgets('Android creates an offline sales order from saved inventory', (
@@ -3687,7 +3695,8 @@ void main() {
     final id = DateTime.now().microsecondsSinceEpoch;
     final scope = '["$base",$id,7]';
     final drafts = SalesOrderDrafts(scope);
-    await SuiteReadCache.write(SalesOrderDrafts.productPickerCacheKey(scope), [
+    final pickerCache = SalesOrderDrafts.productPickerCacheKey(scope);
+    await SuiteReadCache.write(pickerCache, [
       {
         'id': 8,
         'item_name': 'Saved inventory cable',
@@ -3696,10 +3705,25 @@ void main() {
         'order_branch_id': 6,
       },
     ]);
+    await SuiteReadCache.write('$pickerCache:8', [
+      {
+        'id': 18,
+        'item_name': 'East branch carton',
+        'sku': 'SKU-18',
+        'sales_rate': 25,
+        'order_branch_id': 8,
+      },
+    ]);
     final submitted = <RequestOptions>[];
     var connected = false;
     final dio = Dio()
       ..httpClientAdapter = FakeAdapter((request) async {
+        if (request.path == '/branches/context') {
+          return response({'branches': [
+            {'id': 6, 'name': 'West branch', 'is_active': true, 'can_write': true},
+            {'id': 8, 'name': 'East branch', 'is_active': true, 'can_write': true},
+          ]});
+        }
         if (!connected) {
           throw DioException(
             requestOptions: request,
@@ -3728,6 +3752,7 @@ void main() {
       'refresh_token': 'device-qa',
     });
     final identity = {'id': id, 'email': 'qa@example.test'};
+    await drafts.writableBranches(api, offline: false);
     await api.rememberSuite(identity, {
       'companyId': 7,
       'canCreateOrder': true,
@@ -3772,6 +3797,23 @@ void main() {
     await waitFor(find.text('Saved inventory cable'));
     await tester.tap(find.text('Saved inventory cable'));
     await tester.pumpAndSettle();
+    final destination = find.text('Destination branch').hitTestable();
+    await tester.scrollUntilVisible(
+      destination,
+      -120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(destination);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('East branch'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved inventory cable'), findsNothing);
+    await tester.scrollUntilVisible(picker, 120, scrollable: find.byType(Scrollable).first);
+    await tester.tap(picker);
+    await waitFor(find.text('East branch carton'));
+    expect(find.text('Saved inventory cable'), findsNothing);
+    await tester.tap(find.text('East branch carton'));
+    await tester.pumpAndSettle();
     final save = find.text('Save order draft').hitTestable();
     await tester.scrollUntilVisible(
       save,
@@ -3783,7 +3825,7 @@ void main() {
     final orderActions = find.byTooltip('Sales order actions').hitTestable();
     await waitFor(orderActions);
     final saved = (await drafts.entries()).single;
-    expect(saved['payload']['lines'][0]['product_id'], 8);
+    expect(saved['payload']['lines'][0]['product_id'], 18);
     expect(submitted, isEmpty);
     await tester.tap(orderActions);
     await tester.pumpAndSettle();
@@ -3794,7 +3836,7 @@ void main() {
     await waitFor(find.text('No saved order drafts'));
     expect(submitted, hasLength(1));
     expect(submitted.single.headers['X-Offline-Operation'], saved['operation']);
-    expect(submitted.single.headers['X-Suite-Branch'], '6');
+    expect(submitted.single.headers['X-Suite-Branch'], '8');
     expect(submitted.single.data, saved['payload']);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

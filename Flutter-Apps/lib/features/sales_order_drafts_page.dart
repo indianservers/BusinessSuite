@@ -50,6 +50,7 @@ class _NewSalesOrderPageState extends State<NewSalesOrderPage> {
   bool _saving = false;
   String? _error;
   late String? _branch = widget.rejectedDraft?['branch'] as String?;
+  String? _branchName;
   late Json? _customer = _previous['customer_id'] is int
       ? {
           'id': _previous['customer_id'],
@@ -72,9 +73,82 @@ class _NewSalesOrderPageState extends State<NewSalesOrderPage> {
         api: widget.api,
         drafts: widget.drafts,
         offline: widget.offline,
+        orderBranch: _branch,
       ),
     );
     if (mounted && customer != null) setState(() => _customer = customer);
+  }
+
+  Future<void> _chooseBranch(SalesOrderDrafts drafts) async {
+    final session = widget.api.sessionRevision;
+    final linked =
+        _customer != null || _lines.any((line) => line['product_id'] != null);
+    final branches = drafts.writableBranches(
+      widget.api,
+      offline: widget.offline,
+    );
+    final selected = await showDialog<Json>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Choose order branch'),
+        content: SizedBox(
+          width: 360,
+          child: FutureBuilder(
+            future: branches,
+            builder: (context, snapshot) {
+              if (session != widget.api.sessionRevision) {
+                return const Text('Sign in again to choose a branch.');
+              }
+              if (snapshot.hasError) return Text('${snapshot.error}');
+              if (!snapshot.hasData) return const LinearProgressIndicator();
+              final rows = snapshot.requireData;
+              return SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (rows.isEmpty)
+                      const Text('No writable branches available.'),
+                    if (linked)
+                      const Text(
+                        'Changing branch clears the selected customer and products.',
+                      ),
+                    for (final row in rows)
+                      ListTile(
+                        title: Text('${row['name']}'),
+                        selected: '${row['id']}' == _branch,
+                        onTap: () => Navigator.pop(context, row),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || selected == null || session != widget.api.sessionRevision) {
+      return;
+    }
+    final branch = '${selected['id']}';
+    setState(() {
+      _branchName = '${selected['name']}';
+      if (branch == _branch) return;
+      _branch = branch;
+      _error = null;
+      _customer = null;
+      for (var index = 0; index < _lines.length; index++) {
+        final line = _lines[index];
+        if (line['product_id'] != null) {
+          _lines[index] = {'quantity': line['quantity'] ?? '1'};
+        }
+      }
+    });
   }
 
   Future<void> _chooseProduct(int index) async {
@@ -257,6 +331,17 @@ class _NewSalesOrderPageState extends State<NewSalesOrderPage> {
         padding: const EdgeInsets.all(16),
         children: [
           _field(_details, 'title', 'Order title', maxLength: 220),
+          if (widget.drafts case final drafts?)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Destination branch'),
+              subtitle: Text(
+                _branchName ??
+                    (_branch == null ? 'Default branch' : 'Branch #$_branch'),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _saving ? null : () => _chooseBranch(drafts),
+            ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(_customer?['name'] as String? ?? 'Choose customer'),
@@ -455,7 +540,12 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
               offline: widget.offline,
               branch: widget.orderBranch,
             )
-          : await drafts.customers(widget.api, search, offline: widget.offline);
+          : await drafts.customers(
+              widget.api,
+              search,
+              offline: widget.offline,
+              branch: widget.orderBranch,
+            );
       return (rows: rows.where(_selectable).toList(), next: false);
     }
     final revision = widget.api.sessionRevision;

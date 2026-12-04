@@ -2270,7 +2270,10 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     if (drafts == null || _orderProductsPrepared) return;
     _orderProductsPrepared = true;
     try {
-      await drafts.products(widget.controller.api, '', offline: false);
+      await Future.wait([
+        drafts.products(widget.controller.api, '', offline: false),
+        drafts.writableBranches(widget.controller.api, offline: false),
+      ]);
     } catch (_) {
       _orderProductsPrepared = false;
     }
@@ -2503,7 +2506,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           } else {
             await SuiteReadCache.clear(cacheKey);
             if (_inventory && widget.cachePrefix != null) {
-              await SuiteReadCache.clear(
+              await SuiteReadCache.clearPrefix(
                 SalesOrderDrafts.productPickerCacheKey(widget.cachePrefix!),
               );
             }
