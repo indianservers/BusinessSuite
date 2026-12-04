@@ -5,9 +5,22 @@ import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
+import 'crm_calendar_task_form.dart';
 import 'crm_engagements_page.dart';
 
 enum _CalendarView { agenda, week, month }
+
+enum _CalendarItemKind {
+  tasks('Create task', 'Edit task', null),
+  meetings('Schedule meeting', 'Edit meeting', CrmEngagementKind.meetings),
+  calls('Log call', 'Edit call', CrmEngagementKind.calls);
+
+  const _CalendarItemKind(this.createLabel, this.editLabel, this.engagement);
+
+  final String createLabel;
+  final String editLabel;
+  final CrmEngagementKind? engagement;
+}
 
 class CrmCalendarPage extends StatefulWidget {
   const CrmCalendarPage({
@@ -57,7 +70,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
   String _status = '';
   bool _mine = false;
   bool _openingEditor = false;
-  Set<CrmEngagementKind>? _manageable;
+  Set<_CalendarItemKind>? _manageable;
   Future<void>? _checkingPermissions;
 
   DateTime _shift(DateTime day, int days) =>
@@ -137,7 +150,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
       if (mounted && _session == widget.api.sessionRevision) {
         setState(() {
           _manageable = {
-            for (final kind in CrmEngagementKind.values)
+            for (final kind in _CalendarItemKind.values)
               if ((data[kind.name] as Json?)?['manage'] == true) kind,
           };
         });
@@ -291,7 +304,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     _ => Icons.event_note,
   };
 
-  Future<void> _openEditor(CrmEngagementKind kind, {int? id}) async {
+  Future<void> _openEditor(_CalendarItemKind kind, {int? id}) async {
     if (_openingEditor || _session != widget.api.sessionRevision) return;
     final day = _day;
     setState(() => _openingEditor = true);
@@ -300,21 +313,30 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
           ? null
           : await widget.api.request(
                   'GET',
-                  '${kind.endpoint}/$id',
+                  '/crm/${kind.name}/$id',
                   scopeHeaders: widget.headers,
                 )
                 as Json;
       if (!mounted || _session != widget.api.sessionRevision) return;
+      final initial = DateTime(day.year, day.month, day.day, 10);
+      final engagement = kind.engagement;
       final saved = await Navigator.of(context).push<bool>(
         MaterialPageRoute(
-          builder: (_) => CrmEngagementForm(
-            api: widget.api,
-            cacheScope: widget.cacheScope,
-            kind: kind,
-            headers: widget.headers,
-            record: record,
-            initialStart: DateTime(day.year, day.month, day.day, 10),
-          ),
+          builder: (_) => engagement == null
+              ? CrmCalendarTaskForm(
+                  api: widget.api,
+                  headers: widget.headers,
+                  initialDue: initial,
+                  record: record,
+                )
+              : CrmEngagementForm(
+                  api: widget.api,
+                  cacheScope: widget.cacheScope,
+                  kind: engagement,
+                  headers: widget.headers,
+                  record: record,
+                  initialStart: initial,
+                ),
         ),
       );
       if (saved == true && mounted && _session == widget.api.sessionRevision) {
@@ -333,8 +355,9 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
 
   Future<void> _showEvent(Json event, {required bool live}) async {
     final kind = switch (event['source']) {
-      'calls' => CrmEngagementKind.calls,
-      'meetings' => CrmEngagementKind.meetings,
+      'calls' => _CalendarItemKind.calls,
+      'meetings' => _CalendarItemKind.meetings,
+      'tasks' => _CalendarItemKind.tasks,
       _ => null,
     };
     final id = event['recordId'];
@@ -376,11 +399,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
             if (editable)
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: Text(
-                  kind == CrmEngagementKind.meetings
-                      ? 'Edit meeting'
-                      : 'Edit call',
-                ),
+                child: Text(kind.editLabel),
               ),
           ],
         ),
@@ -413,7 +432,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     }
     final hasGrid = _view != _CalendarView.agenda;
     final rows = hasGrid ? byDay[_day] ?? const <Json>[] : filtered;
-    final manageable = _manageable ?? const <CrmEngagementKind>{};
+    final manageable = _manageable ?? const <_CalendarItemKind>{};
     return Column(
       children: [
         if (!live && record != null)
@@ -421,21 +440,13 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
             refreshing ? 'Saved agenda · refreshing' : 'Saved agenda · offline',
           ),
         if (live && widget.allowCreate && manageable.isNotEmpty)
-          PopupMenuButton<CrmEngagementKind>(
+          PopupMenuButton<_CalendarItemKind>(
             tooltip: 'Create calendar item',
             enabled: !_openingEditor,
             onSelected: _openEditor,
             itemBuilder: (context) => [
-              if (manageable.contains(CrmEngagementKind.meetings))
-                const PopupMenuItem(
-                  value: CrmEngagementKind.meetings,
-                  child: Text('Schedule meeting'),
-                ),
-              if (manageable.contains(CrmEngagementKind.calls))
-                const PopupMenuItem(
-                  value: CrmEngagementKind.calls,
-                  child: Text('Log call'),
-                ),
+              for (final kind in manageable)
+                PopupMenuItem(value: kind, child: Text(kind.createLabel)),
             ],
             child: const Padding(
               padding: EdgeInsets.all(8),

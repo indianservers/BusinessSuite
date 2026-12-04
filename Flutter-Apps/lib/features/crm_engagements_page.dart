@@ -31,7 +31,7 @@ const _relatedEntities = {
   'deal': 'deals',
 };
 
-Future<DateTime?> _pickEngagementTime(
+Future<DateTime?> pickCrmActivityTime(
   BuildContext context,
   DateTime current,
 ) async {
@@ -660,7 +660,7 @@ class _EngagementFormState extends State<CrmEngagementForm> {
 
   Future<void> _pickTime(bool end) async {
     final current = end ? _end : _start;
-    final value = await _pickEngagementTime(context, current);
+    final value = await pickCrmActivityTime(context, current);
     if (!mounted || value == null) return;
     setState(() {
       if (end) {
@@ -976,7 +976,7 @@ class _EngagementFollowUpDialogState extends State<_EngagementFollowUpDialog> {
               onPressed: _saving
                   ? null
                   : () async {
-                      final due = await _pickEngagementTime(
+                      final due = await pickCrmActivityTime(
                         context,
                         _due ?? DateTime.now(),
                       );

@@ -105,7 +105,7 @@ def apply_engagement_view(query, model, view, timezone_name="UTC", now=None, *, 
 @router.get("/permissions")
 def permissions(user=Depends(RequirePermission("crm_view", "crm_manage", "crm_admin", "crm_activities_view", "crm_activities_manage"))):
     result = {}
-    for entity in ("meetings", "calls"):
+    for entity in ("meetings", "calls", "tasks"):
         result[entity] = {}
         for action in ("view", "manage"):
             try:

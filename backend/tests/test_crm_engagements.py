@@ -50,6 +50,35 @@ def test_queued_ticket_status_checks_revision_and_accepts_replay(client, headers
     assert current.json()['status'] == 'Resolved'
 
 
+def test_calendar_can_retry_a_crm_task_create_and_read_it_in_the_feed(client, headers):
+    permissions = client.get(ROOT + '/engagements/permissions', headers=headers)
+    assert permissions.status_code == 200, permissions.text
+    assert permissions.json()['tasks']['manage'] is True
+    data = {
+        'title': 'Review the renewal',
+        'due_date': '2026-11-07T10:00:00Z',
+        'import_key': 'calendar-task-create-once',
+    }
+    first = client.post(ROOT + '/tasks', headers=headers, json=data)
+    retry = client.post(ROOT + '/tasks', headers=headers, json=data)
+    assert first.status_code == retry.status_code == 201, (first.text, retry.text)
+    record_id = first.json()['id']
+    assert retry.json()['id'] == record_id
+    edit = client.patch(f'{ROOT}/tasks/{record_id}', headers=headers, json={
+        'title': 'Review the signed renewal',
+    })
+    assert edit.status_code == 200, edit.text
+    calendar = client.get(ROOT + '/calendar', headers=headers, params={
+        'startDate': '2026-11-07T00:00:00Z',
+        'endDate': '2026-11-07T23:59:59Z',
+        'type': 'task',
+    })
+    assert calendar.status_code == 200, calendar.text
+    records = [row for row in calendar.json()['items'] if row['recordId'] == record_id]
+    assert len(records) == 1
+    assert records[0]['title'] == 'Review the signed renewal'
+
+
 def test_meeting_intervals_validated_on_create_and_partial_update(client, headers):
     assert meeting(client,headers,end_time='2026-11-07T08:00:00Z').status_code == 422
     assert meeting(client,headers,end_time='2026-11-07T09:00:00Z').status_code == 422
