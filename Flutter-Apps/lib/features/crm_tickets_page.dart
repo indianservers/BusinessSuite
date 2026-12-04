@@ -404,13 +404,19 @@ class _TicketDetailsState extends State<_TicketDetails> {
   Object? get _id => widget.ticket?['id'];
   String get _path => _id == null ? _endpoint : '$_endpoint/$_id';
 
-  Future<void> _pickRelated(String entity, String endpoint) async {
+  Future<void> _pickRelated(
+    String entity,
+    String endpoint,
+    bool offline,
+  ) async {
     final selection = await showDialog<Json>(
       context: context,
       builder: (_) => CrmRecordPicker(
         api: widget.api,
         headers: widget.headers,
         entities: {entity: endpoint},
+        cacheScope: widget.cacheScope,
+        offline: offline,
       ),
     );
     if (!mounted ||
@@ -435,7 +441,7 @@ class _TicketDetailsState extends State<_TicketDetails> {
     String label,
     String endpoint,
     bool editable,
-    bool allowLookup,
+    bool offline,
   ) {
     final field = '${entity}_id';
     final edited = _values.containsKey(field);
@@ -445,17 +451,16 @@ class _TicketDetailsState extends State<_TicketDetails> {
       contentPadding: EdgeInsets.zero,
       title: Text(label),
       subtitle: Text(id == null ? 'None linked' : '${name ?? '#$id'}'),
-      trailing:
-          editable && (widget.pending != null || !allowLookup) && id != null
+      trailing: editable && (widget.pending != null || offline) && id != null
           ? IconButton(
               tooltip: 'Clear $label',
               onPressed: () => setState(() => _values[field] = null),
               icon: const Icon(Icons.clear),
             )
-          : allowLookup
+          : editable
           ? const Icon(Icons.link)
           : null,
-      onTap: allowLookup ? () => _pickRelated(entity, endpoint) : null,
+      onTap: editable ? () => _pickRelated(entity, endpoint, offline) : null,
     );
   }
 
@@ -632,8 +637,7 @@ class _TicketDetailsState extends State<_TicketDetails> {
               row['id'] is int &&
               (row['updated_at'] ?? row['created_at']) is String;
           final canEdit = widget.canEdit && (result.live || canQueueEdit);
-          final allowLookup =
-              canEdit && !_saving && result.live && !widget.offline;
+          final offlineLookup = widget.offline || !result.live;
           final due = _values.containsKey('due_date')
               ? _values['due_date']
               : row['due_date'];
@@ -719,7 +723,7 @@ class _TicketDetailsState extends State<_TicketDetails> {
                     'Contact',
                     'contacts',
                     canEdit && !_saving,
-                    allowLookup,
+                    offlineLookup,
                   ),
                   _relatedTile(
                     row,
@@ -727,7 +731,7 @@ class _TicketDetailsState extends State<_TicketDetails> {
                     'Company',
                     'companies',
                     canEdit && !_saving,
-                    allowLookup,
+                    offlineLookup,
                   ),
                   if (_error != null) Text(_error!),
                   if (canEdit)

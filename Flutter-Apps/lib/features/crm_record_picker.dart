@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
+import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 
 class CrmRecordPicker extends StatefulWidget {
@@ -9,11 +10,15 @@ class CrmRecordPicker extends StatefulWidget {
     required this.api,
     required this.headers,
     required this.entities,
+    this.cacheScope,
+    this.offline = false,
   });
 
   final ApiClient api;
   final Map<String, String> headers;
   final Map<String, String> entities;
+  final String? cacheScope;
+  final bool offline;
 
   @override
   State<CrmRecordPicker> createState() => _CrmRecordPickerState();
@@ -25,26 +30,74 @@ class _CrmRecordPickerState extends State<CrmRecordPicker> {
   late String _type = widget.entities.keys.first;
   late var _choices = _load();
 
-  Future<List<Json>> _load() async {
+  String _name(Json row) =>
+      '${row['fullName'] ?? row['full_name'] ?? row['name'] ?? row['title'] ?? '#${row['id']}'}';
+
+  Future<({List<Json> rows, bool live})> _load() async {
     final revision = _session;
-    final result =
-        await widget.api.request(
-              'GET',
-              '/crm/${widget.entities[_type]}',
-              query: {'search': _search.text.trim(), 'per_page': 50},
-              scopeHeaders: widget.headers,
-            )
-            as Json;
+    final path = '/crm/${widget.entities[_type]}';
+    final search = _search.text.trim();
+    final scope = widget.cacheScope;
+    final branch = widget.headers['X-Suite-Branch'] ?? '';
+    final prefix = scope == null ? null : '$scope:$path:$branch:picker:';
+    Future<({Json? record, bool live})> findRecords(
+      String term,
+      bool offline,
+    ) => loadCrmDetail(
+      api: widget.api,
+      path: path,
+      scope: scope,
+      headers: widget.headers,
+      offline: offline,
+      query: {'search': term, 'per_page': 50},
+      cacheKey: prefix == null ? null : '$prefix${Uri.encodeComponent(term)}',
+      clearDeniedSnapshots: prefix == null
+          ? null
+          : () => clearCrmDetailSnapshots(prefix),
+      project: (record) => {
+        'items': [
+          for (final row in (record['items'] as List).cast<Json>())
+            {'id': row['id'], 'name': _name(row)},
+        ],
+      },
+    );
+    var result = await findRecords(search, widget.offline);
+    var filterLocally = false;
+    if (!result.live &&
+        result.record == null &&
+        search.isNotEmpty &&
+        prefix != null) {
+      result = await findRecords('', true);
+      filterLocally = true;
+    }
     if (revision != widget.api.sessionRevision) {
       throw ApiFailure('Your session ended. Sign in again.', 401);
     }
-    return (result['items'] as List).cast<Json>();
+    final rows = (result.record?['items'] as List? ?? []).cast<Json>();
+    return (
+      rows: filterLocally
+          ? rows
+                .where(
+                  (row) =>
+                      _name(row).toLowerCase().contains(search.toLowerCase()),
+                )
+                .toList()
+          : rows,
+      live: result.live,
+    );
   }
 
   @override
   void dispose() {
     _search.dispose();
     super.dispose();
+  }
+
+  void _searchRecords() {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _choices = _load();
+    });
   }
 
   @override
@@ -71,12 +124,13 @@ class _CrmRecordPickerState extends State<CrmRecordPicker> {
             ),
           TextField(
             controller: _search,
-            onSubmitted: (_) => setState(() => _choices = _load()),
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _searchRecords(),
             decoration: InputDecoration(
               labelText: 'Find related record',
               suffixIcon: IconButton(
                 tooltip: 'Search related records',
-                onPressed: () => setState(() => _choices = _load()),
+                onPressed: _searchRecords,
                 icon: const Icon(Icons.search),
               ),
             ),
@@ -89,18 +143,28 @@ class _CrmRecordPickerState extends State<CrmRecordPicker> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (snapshot.hasError) return Text('${snapshot.error}');
-                final rows = snapshot.requireData;
+                if (_session != widget.api.sessionRevision) {
+                  return const SizedBox.shrink();
+                }
+                final result = snapshot.requireData;
+                final rows = result.rows;
                 if (rows.isEmpty) {
-                  return const Center(child: Text('No matching records.'));
+                  return Center(
+                    child: Text(
+                      result.live
+                          ? 'No matching records.'
+                          : 'No matching saved records.',
+                    ),
+                  );
                 }
                 return ListView.builder(
                   itemCount: rows.length,
                   itemBuilder: (context, index) {
                     final row = rows[index];
-                    final name =
-                        '${row['fullName'] ?? row['full_name'] ?? row['name'] ?? row['title'] ?? '#${row['id']}'}';
+                    final name = _name(row);
                     return ListTile(
                       title: Text(name),
+                      subtitle: result.live ? null : const Text('Saved record'),
                       onTap: () => Navigator.pop(context, {
                         'key': '${_type}_id',
                         'id': row['id'],

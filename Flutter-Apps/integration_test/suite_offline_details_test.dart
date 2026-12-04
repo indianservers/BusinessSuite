@@ -172,6 +172,13 @@ void main() {
     await SuiteReadCache.write('$scope:$endpoint/81:$branch', [
       {...ticket, 'description': 'Saved warranty claim details'},
     ]);
+    await SuiteReadCache.write('$scope:/crm/contacts:$branch:picker:', [
+      {
+        'items': [
+          {'id': 96, 'name': 'Saved warehouse contact'},
+        ],
+      },
+    ]);
 
     final refresh = Completer<ResponseBody>();
     final requests = <RequestOptions>[];
@@ -239,6 +246,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Resolved').last);
     await tester.pumpAndSettle();
+    final contact = find.text('Contact');
+    await tester.ensureVisible(contact);
+    await tester.tap(contact);
+    await tester.pumpAndSettle();
+    final search = find.widgetWithText(TextField, 'Find related record');
+    await tester.enterText(search, 'warehouse');
+    await tester.tap(find.byTooltip('Search related records'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Saved warehouse contact'));
+    await tester.pumpAndSettle();
     final save = find.text('Save changes offline');
     await tester.ensureVisible(save);
     await tester.tap(save);
@@ -253,11 +270,13 @@ void main() {
     expect(update.data, {
       'status': 'Resolved',
       'description': 'Updated warranty details offline',
+      'contact_id': 96,
       'expected_ticket_revision': ticket['created_at'],
     });
     expect(find.text('1 pending ticket'), findsOneWidget);
     expect(find.text('Ticket changed on the web'), findsOneWidget);
     expect(find.textContaining('Closed'), findsOneWidget);
+    expect(requests.where((request) => request.path == '/crm/contacts'), isEmpty);
   });
 
   final engagementKinds = ValueVariant(CrmEngagementKind.values.toSet());

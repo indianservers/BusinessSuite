@@ -193,6 +193,7 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => _EngagementForm(
+          cacheScope: widget.cacheScope,
           api: widget.api,
           kind: widget.kind,
           headers: widget.headers,
@@ -611,6 +612,7 @@ class _RelatedActivityRecord extends StatelessWidget {
 
 class _EngagementForm extends StatefulWidget {
   const _EngagementForm({
+    required this.cacheScope,
     required this.api,
     required this.kind,
     required this.headers,
@@ -621,6 +623,7 @@ class _EngagementForm extends StatefulWidget {
   final CrmEngagementKind kind;
   final Map<String, String> headers;
   final Json? record;
+  final String? cacheScope;
 
   @override
   State<_EngagementForm> createState() => _EngagementFormState();
@@ -671,6 +674,7 @@ class _EngagementFormState extends State<_EngagementForm> {
         api: widget.api,
         headers: widget.headers,
         entities: _relatedEntities,
+        cacheScope: widget.cacheScope,
       ),
     );
     if (!mounted ||
