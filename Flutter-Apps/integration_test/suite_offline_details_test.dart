@@ -5541,6 +5541,21 @@ void main() {
                 find.widgetWithText(TextFormField, 'Name'),
                 'Box',
               );
+              final symbol = find.widgetWithText(TextFormField, 'Symbol');
+              await tester.enterText(symbol, '123456789012345678901');
+              FocusManager.instance.primaryFocus?.unfocus();
+              await tester.pumpAndSettle();
+              await tester.tap(find.text('Save'));
+              await tester.pumpAndSettle();
+              expect(find.text('Use 20 characters or fewer'), findsOneWidget);
+              expect(find.text('New unit'), findsOneWidget);
+              expect(writes.where((request) => request.method == 'POST'), isEmpty);
+              await tester.tap(find.text('Cancel'));
+              await tester.pumpAndSettle();
+              await tester.tap(find.byTooltip(action));
+              await tester.pumpAndSettle();
+              await tester.enterText(find.widgetWithText(TextFormField, 'Code'), 'BOX');
+              await tester.enterText(find.widgetWithText(TextFormField, 'Name'), 'Box');
             }
             FocusManager.instance.primaryFocus?.unfocus();
             await tester.pumpAndSettle();

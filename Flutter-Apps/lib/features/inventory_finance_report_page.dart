@@ -719,6 +719,9 @@ class _InventoryFinanceReportPageState
                         enabled: !saving,
                         decoration: const InputDecoration(labelText: 'Symbol'),
                         onChanged: (value) => symbol = value.trim(),
+                        validator: (_) => symbol.runes.length > 20
+                            ? 'Use 20 characters or fewer'
+                            : null,
                       ),
                       SwitchListTile(
                         title: const Text('Allow decimals'),
