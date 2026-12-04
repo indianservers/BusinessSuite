@@ -68,9 +68,9 @@ void main() {
       'fam',
     ];
     var settingsRequests = 0;
-    var settingsAvailable = true;
+    var settingsStatus = 200;
     final api = ApiClient(
-      baseUrl: 'https://launcher.example.test/api/v1',
+      baseUrl: 'https://launcher-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
       store: MemoryStore(),
       transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
         if (request.path == '/access/settings') settingsRequests++;
@@ -82,7 +82,8 @@ void main() {
           }),
           '/access/launcher-preferences' => response({'favorites': []}),
           '/notifications/unread-count' => response({'unread': 0}),
-          '/access/settings' when !settingsAvailable => response({}, 503),
+          '/access/settings' when settingsStatus != 200 =>
+            response({}, settingsStatus),
           '/access/settings' => response({
             'companyName': 'Launcher QA',
             'options': [{'id': 'account', 'title': 'Account security'}],
@@ -134,13 +135,13 @@ void main() {
     expect(find.text('Saved workspace settings'), findsOneWidget);
     expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Account security')).onTap, isNull);
     expect(settingsRequests, 1);
-    settingsAvailable = false;
+    settingsStatus = 503;
     final refresh = find.byTooltip('Refresh workspace settings');
     await tester.tap(refresh);
     await tester.pumpAndSettle();
     expect(settingsRequests, 2);
     expect(find.text('Saved workspace settings'), findsOneWidget);
-    settingsAvailable = true;
+    settingsStatus = 200;
     await tester.tap(refresh);
     await tester.pumpAndSettle();
     expect(settingsRequests, 3);
@@ -149,6 +150,23 @@ void main() {
       tester.widget<ListTile>(find.widgetWithText(ListTile, 'Account security')).onTap,
       isNotNull,
     );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved workspace settings'), findsOneWidget);
+    settingsStatus = 403;
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load workspace settings'), findsOneWidget);
+    expect(find.text('Account security'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('No saved workspace settings'), findsOneWidget);
+    expect(find.text('Account security'), findsNothing);
+    expect(settingsRequests, 4);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
