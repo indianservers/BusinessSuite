@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
+import '../core/inventory_ledger_mapping_drafts.dart';
 import '../core/models.dart';
 import '../core/suite_read_cache.dart';
 import 'inventory_sales_product_links_page.dart';
 
 typedef _Catalog = ({String path, String name, String code});
 typedef _Result = ({Json? record, bool live});
+typedef _MappingResult = ({Json? record, bool live, Json? pending});
 
 const _items = (path: '/fam/inventory/items', name: 'item_name', code: 'sku');
 const _ledgers = (
@@ -128,6 +130,7 @@ class _MappingChoices extends StatefulWidget {
     required this.onSelected,
     this.subtitle,
     this.clear,
+    this.allowSavedSelection = false,
   });
   final String title;
   final String? subtitle;
@@ -135,6 +138,7 @@ class _MappingChoices extends StatefulWidget {
   final bool offline;
   final void Function(Json row, bool live) onSelected;
   final VoidCallback? clear;
+  final bool allowSavedSelection;
 
   @override
   State<_MappingChoices> createState() => _MappingChoicesState();
@@ -186,7 +190,8 @@ class _MappingChoicesState extends State<_MappingChoices> {
                     setState(() => _search = value.trim().toLowerCase()),
               ),
             ),
-            if (widget.clear != null && data?.live == true)
+            if (widget.clear != null &&
+                (data?.live == true || widget.allowSavedSelection))
               ListTile(title: const Text('Not assigned'), onTap: widget.clear),
             Expanded(
               child: ListView(
@@ -199,7 +204,10 @@ class _MappingChoicesState extends State<_MappingChoices> {
                       subtitle: row['code'] == null
                           ? null
                           : Text('${row['code']}'),
-                      onTap: widget.clear == null || data?.live == true
+                      onTap:
+                          widget.clear == null ||
+                              data?.live == true ||
+                              widget.allowSavedSelection
                           ? () => widget.onSelected(row, data?.live == true)
                           : null,
                     ),
@@ -245,8 +253,12 @@ class _InventoryLedgerMappingPageState
   final _changes = <String, dynamic>{};
   String? _error;
   bool _saving = false;
+  late final _drafts = widget.scope == null
+      ? null
+      : InventoryLedgerMappingDrafts(widget.scope!);
+  String? get _branch => widget.headers['X-Suite-Branch'];
 
-  Future<_Result> _load(bool offline) => loadCrmDetail(
+  Future<_Result> _readMapping(bool offline) => loadCrmDetail(
     api: widget.api,
     path: _path,
     scope: widget.scope,
@@ -254,6 +266,33 @@ class _InventoryLedgerMappingPageState
     offline: offline,
     project: (record) => record,
   );
+
+  Future<_MappingResult> _load(bool offline, {bool sync = false}) async {
+    final revision = widget.api.sessionRevision;
+    var mapping = await _readMapping(offline);
+    Json? pending;
+    try {
+      pending = await _drafts?.pending(widget.item, _branch);
+      if (sync &&
+          mapping.live &&
+          widget.canEdit &&
+          revision == widget.api.sessionRevision &&
+          pending != null &&
+          pending['error'] == null) {
+        await _drafts!.sync(widget.api, item: widget.item, branch: _branch);
+        pending = await _drafts.pending(widget.item, _branch);
+        if (pending == null && revision == widget.api.sessionRevision) {
+          mapping = await _readMapping(false);
+        }
+      }
+    } catch (_) {
+      // The saved or online mapping remains readable.
+    }
+    if (revision != widget.api.sessionRevision) {
+      throw ApiFailure('Your session ended. Sign in again.', 401);
+    }
+    return (record: mapping.record, live: mapping.live, pending: pending);
+  }
 
   Future<_Result> _catalog(_Catalog reference, bool offline) => _loadCatalog(
     widget.api,
@@ -268,6 +307,7 @@ class _InventoryLedgerMappingPageState
     String label,
     _Catalog reference,
     Json record,
+    bool live,
   ) async {
     final revision = widget.api.sessionRevision;
     final selection = await Navigator.of(context).push<({int? id})>(
@@ -275,7 +315,8 @@ class _InventoryLedgerMappingPageState
         builder: (context) => _MappingChoices(
           title: label,
           load: (offline) => _catalog(reference, offline),
-          offline: false,
+          offline: !live,
+          allowSavedSelection: !live,
           onSelected: (row, _) =>
               Navigator.pop(context, (id: row['id'] as int?)),
           clear: () => Navigator.pop(context, (id: null)),
@@ -298,14 +339,32 @@ class _InventoryLedgerMappingPageState
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _save(Json record, bool live) async {
     final revision = widget.api.sessionRevision;
-    final payload = {..._changes};
+    final payload = {
+      ..._changes,
+      if (record['version'] case final String version)
+        'expected_version': version,
+    };
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
+      if (!live) {
+        await _drafts!.enqueue(widget.item, _branch, payload);
+        final pending = await _drafts.pending(widget.item, _branch);
+        if (!mounted || revision != widget.api.sessionRevision) return;
+        setState(() {
+          _changes.clear();
+          _mapping = Future.value((
+            record: record,
+            live: false,
+            pending: pending,
+          ));
+        });
+        return;
+      }
       final updated =
           await widget.api.request(
                 'PUT',
@@ -327,13 +386,17 @@ class _InventoryLedgerMappingPageState
       if (!mounted || revision != widget.api.sessionRevision) return;
       setState(() {
         _changes.clear();
-        _mapping = Future.value((record: updated, live: true));
+        _mapping = Future.value((record: updated, live: true, pending: null));
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Inventory ledger mapping saved.')),
       );
     } on ApiFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
+    } on StateError catch (error) {
+      if (mounted) setState(() => _error = '${error.message}');
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not save the mapping edit.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -368,7 +431,9 @@ class _InventoryLedgerMappingPageState
           title: Text(label),
           subtitle: Text(detail),
           trailing: editable ? const Icon(Icons.chevron_right) : null,
-          onTap: editable ? () => _choose(key, label, catalog, record) : null,
+          onTap: editable
+              ? () => _choose(key, label, catalog, record, live)
+              : null,
         );
       },
     );
@@ -386,12 +451,12 @@ class _InventoryLedgerMappingPageState
               ? null
               : () => setState(() {
                   _choices.clear();
-                  _mapping = _load(false);
+                  _mapping = _load(false, sync: true);
                 }),
         ),
       ],
     ),
-    body: FutureBuilder<_Result>(
+    body: FutureBuilder<_MappingResult>(
       future: _mapping,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
@@ -403,7 +468,11 @@ class _InventoryLedgerMappingPageState
         if (record == null)
           return const Center(child: Text('No saved ledger mapping.'));
         final live = data!.live;
-        final editable = live && widget.canEdit && !_saving;
+        final pending = data.pending;
+        final canSave =
+            widget.canEdit &&
+            (live || (_drafts != null && record['version'] is String));
+        final editable = canSave && pending == null && !_saving;
         final weightedAverage =
             (_changes['valuation_method'] ?? record['valuation_method']) ==
             'weighted_average';
@@ -436,7 +505,55 @@ class _InventoryLedgerMappingPageState
                     ),
             ),
             if (!live)
-              const ListTile(title: Text('Saved ledger mapping · Read-only')),
+              ListTile(
+                title: Text(
+                  canSave
+                      ? 'Saved ledger mapping'
+                      : 'Saved ledger mapping · Read-only',
+                ),
+              ),
+            if (pending != null)
+              ListTile(
+                title: Text(
+                  pending['error'] as String? ?? 'Mapping edit awaiting sync',
+                ),
+                subtitle: Text(
+                  (pending['payload'] as Json).entries
+                      .where((entry) => entry.key != 'expected_version')
+                      .map(
+                        (entry) =>
+                            '${_fields[entry.key]?.$1 ?? (entry.key == 'hsn_code' ? 'HSN code' : 'Valuation method')}: ${entry.value ?? 'Not assigned'}',
+                      )
+                      .join('\n'),
+                ),
+                trailing: pending['error'] == null
+                    ? null
+                    : TextButton(
+                        onPressed: _saving
+                            ? null
+                            : () async {
+                                setState(() => _saving = true);
+                                try {
+                                  await _drafts!.discardRejected(
+                                    pending['operation'] as String,
+                                  );
+                                  if (mounted)
+                                    setState(() {
+                                      _mapping = _load(!live);
+                                    });
+                                } catch (_) {
+                                  if (mounted)
+                                    setState(
+                                      () => _error =
+                                          'Could not discard the saved mapping edit.',
+                                    );
+                                } finally {
+                                  if (mounted) setState(() => _saving = false);
+                                }
+                              },
+                        child: const Text('Discard'),
+                      ),
+              ),
             for (final field in _fields.entries)
               _reference(
                 key: field.key,
@@ -455,7 +572,7 @@ class _InventoryLedgerMappingPageState
               editable: false,
             ),
             TextFormField(
-              key: ValueKey(record['hsn_code']),
+              key: ValueKey((record['hsn_code'], pending?['operation'])),
               enabled: editable,
               initialValue: '${record['hsn_code'] ?? ''}',
               maxLength: 30,
@@ -492,12 +609,18 @@ class _InventoryLedgerMappingPageState
                   : null,
             ),
             if (_error case final String error) ListTile(title: Text(error)),
-            if (widget.canEdit && live)
+            if (canSave && pending == null)
               FilledButton(
                 onPressed: editable && _changes.isNotEmpty && weightedAverage
-                    ? _save
+                    ? () => _save(record, live)
                     : null,
-                child: Text(_saving ? 'Saving…' : 'Save mapping'),
+                child: Text(
+                  _saving
+                      ? 'Saving…'
+                      : live
+                      ? 'Save mapping'
+                      : 'Save mapping for sync',
+                ),
               ),
           ],
         );

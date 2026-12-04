@@ -7,14 +7,16 @@ from app.apps.fam.transaction_locks import router as transaction_locks_router, c
 import csv
 import hashlib
 import io
+import json
 import os
 import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
@@ -3525,16 +3527,46 @@ def get_inventory_item(id: int, db: Session = Depends(get_db), current_user: Use
 def get_inventory_item_ledger_mapping(id: int, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission(*FAM_INVENTORY_ACCOUNTING_VIEW_PERMISSIONS))):
     company_id = bootstrap(db, current_user)
     item = inventory_item_or_404(db, company_id, id)
+    return _inventory_ledger_mapping_payload(item)
+
+
+def _inventory_ledger_mapping_payload(item: FAMStockItem) -> dict:
     keys = ["inventory_ledger_id", "purchase_ledger_id", "sales_ledger_id", "cogs_ledger_id", "adjustment_gain_ledger_id", "adjustment_loss_ledger_id", "grni_ledger_id", "gst_rate_id", "hsn_code", "valuation_method", "cost_center_id", "branch_id", "default_warehouse_id"]
-    return {"item_id": item.id, "sku": item.sku, "item_name": item.item_name, **{key: getattr(item, key) for key in keys}}
+    mapping = {key: getattr(item, key) for key in keys}
+    version = hashlib.sha256(json.dumps(mapping, sort_keys=True).encode()).hexdigest()
+    return {"item_id": item.id, "sku": item.sku, "item_name": item.item_name, **mapping, "version": version}
 
 
 @router.put("/inventory/items/{id}/ledger-mapping")
-def update_inventory_item_ledger_mapping(id: int, payload: InventoryLedgerMappingPayload, request: Request, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission(*FAM_INVENTORY_ACCOUNTING_MANAGE_PERMISSIONS))):
+def update_inventory_item_ledger_mapping(
+    id: int,
+    payload: InventoryLedgerMappingPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RequirePermission(*FAM_INVENTORY_ACCOUNTING_MANAGE_PERMISSIONS)),
+    operation: UUID | None = Header(None, alias="X-Offline-Operation"),
+):
     company_id = bootstrap(db, current_user)
-    item = inventory_item_or_404(db, company_id, id)
-    old = get_inventory_item_ledger_mapping(id, db, current_user)
     changes = payload.model_dump(exclude_unset=True)
+    if isinstance(operation, UUID):
+        from app.shared.offline_operations import perform_offline_operation
+        return perform_offline_operation(
+            db, current_user, operation, ("inventory_ledger_mapping", id), changes,
+            lambda: _update_inventory_ledger_mapping(db, company_id, id, changes, request, current_user),
+            lambda _: inventory_item_or_404(db, company_id, id),
+        )
+    updated = _update_inventory_ledger_mapping(db, company_id, id, changes, request, current_user)
+    db.commit()
+    return updated
+
+
+def _update_inventory_ledger_mapping(db, company_id, id, payload, request, current_user):
+    item = inventory_item_or_404(db, company_id, id)
+    db.refresh(item, with_for_update=True)
+    old = _inventory_ledger_mapping_payload(item)
+    changes = dict(payload)
+    if "expected_version" in changes and changes.pop("expected_version") != old["version"]:
+        raise HTTPException(409, "The ledger mapping changed. Review the current mapping before saving again.")
     if "branch_id" in changes and changes["branch_id"] != item.branch_id:
         raise HTTPException(status_code=403, detail="Use branch transfer to change item ownership")
     for key, value in changes.items():
@@ -3545,9 +3577,9 @@ def update_inventory_item_ledger_mapping(id: int, payload: InventoryLedgerMappin
             raise HTTPException(status_code=422, detail=f"{key.replace('_', ' ').removesuffix(' id').capitalize()} is unavailable for this company")
     for key, value in changes.items():
         setattr(item, key, value)
-    inventory_audit(db, request, current_user, company_id, "item_ledger_mapping", item.id, "UPDATE", old, get_inventory_item_ledger_mapping(id, db, current_user))
-    db.commit()
-    return get_inventory_item_ledger_mapping(id, db, current_user)
+    updated = _inventory_ledger_mapping_payload(item)
+    inventory_audit(db, request, current_user, company_id, "item_ledger_mapping", item.id, "UPDATE", old, updated)
+    return updated
 
 
 @router.put("/inventory/items/{id}")

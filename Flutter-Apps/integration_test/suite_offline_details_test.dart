@@ -64,6 +64,7 @@ void main() {
       'inventory_ledger_id': 51,
       'valuation_method': 'weighted_average',
       'hsn_code': '4819',
+      'version': 'mapping-v1',
     };
     var connected = true;
     final requests = <RequestOptions>[];
@@ -92,7 +93,8 @@ void main() {
         }
         if (request.method == 'PUT' && request.path == '/fam/inventory/items/21/ledger-mapping') {
           writes.add(request);
-          mapping.addAll(request.data as Json);
+          mapping.addAll({...request.data as Json}..remove('expected_version'));
+          mapping['version'] = 'mapping-v${writes.length + 1}';
         }
         return switch (request.path) {
           '/access/me' => response({
@@ -170,7 +172,9 @@ void main() {
     final save = find.text('Save mapping');
     await tester.scrollUntilVisible(save.hitTestable(), 300, scrollable: find.byType(Scrollable).first);
     await tap(save);
-    expect(writes.single.data, {'inventory_ledger_id': 52, 'hsn_code': '4823'});
+    expect(writes.single.data, {
+      'inventory_ledger_id': 52, 'hsn_code': '4823', 'expected_version': 'mapping-v1',
+    });
     expect(find.text('Inventory ledger mapping saved.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -211,11 +215,21 @@ void main() {
     connected = false;
     final count = requests.length;
     final offline = await open(offline: true);
-    expect(find.text('Saved ledger mapping · Read-only'), findsOneWidget);
+    expect(find.text('Saved ledger mapping'), findsOneWidget);
     expect(find.text('Packaging inventory ledger · 102'), findsOneWidget);
+    await tap(find.text('Inventory ledger'));
+    expect(find.text('Saved choices'), findsOneWidget);
+    await tap(find.text('Existing stock ledger'));
     await tester.scrollUntilVisible(hsn.hitTestable(), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('4823'), findsOneWidget);
-    expect(tester.widget<TextFormField>(hsn).enabled, false);
+    expect(tester.widget<TextFormField>(hsn).enabled, true);
+    await tester.enterText(hsn, '4824');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    final saveDraft = find.text('Save mapping for sync');
+    await tester.scrollUntilVisible(saveDraft.hitTestable(), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tap(saveDraft);
     await tester.scrollUntilVisible(find.text('Linked Sales products').hitTestable(), -300,
         scrollable: find.byType(Scrollable).first);
     await tap(find.text('Linked Sales products'));
@@ -224,8 +238,24 @@ void main() {
     expect(find.text('Choose Sales product'), findsNothing);
     expect(requests, hasLength(count));
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    final reopened = await open(offline: true);
+    expect(find.text('Mapping edit awaiting sync'), findsOneWidget);
+    expect(find.textContaining('HSN code: 4824'), findsOneWidget);
+    connected = true;
+    await tap(find.byTooltip('Refresh mapping'));
+    expect(writes, hasLength(2));
+    expect(writes.last.data, {
+      'inventory_ledger_id': 51, 'hsn_code': '4824', 'expected_version': 'mapping-v2',
+    });
+    expect(writes.last.headers['X-Offline-Operation'], isNotEmpty);
+    expect(find.text('Mapping edit awaiting sync'), findsNothing);
+    await tester.scrollUntilVisible(hsn.hitTestable(), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('4824'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
     online.dispose();
     offline.dispose();
+    reopened.dispose();
   });
 
   testWidgets('Android opens the Sales dashboard with scoped offline reports', (tester) async {

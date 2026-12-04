@@ -654,6 +654,7 @@ class InventoryControlSettingPayload(FAMBaseSchema):
 
 
 class InventoryLedgerMappingPayload(FAMBaseSchema):
+    expected_version: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
     inventory_ledger_id: int | None = None
     purchase_ledger_id: int | None = None
     sales_ledger_id: int | None = None

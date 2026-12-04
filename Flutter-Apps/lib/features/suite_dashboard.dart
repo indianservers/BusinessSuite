@@ -13,6 +13,7 @@ import '../core/crm_ticket_drafts.dart';
 import '../core/customer_follow_up_drafts.dart';
 import '../core/inventory_manufacturing_snapshot.dart';
 import '../core/inventory_offline_creates.dart';
+import '../core/inventory_ledger_mapping_drafts.dart';
 import '../core/inventory_stock_receipts.dart';
 import '../core/models.dart';
 import '../core/sales_order_drafts.dart';
@@ -484,6 +485,12 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           revision == controller.api.sessionRevision) {
         await SalesCollectionDrafts(scope).sync(controller.api);
       }
+      if (_canEditInventoryLedgerMapping(access) &&
+          mounted &&
+          identical(_access, accessFuture) &&
+          revision == controller.api.sessionRevision) {
+        await InventoryLedgerMappingDrafts(scope).sync(controller.api);
+      }
       if (_allowed(access, 'hrms') &&
           mounted &&
           identical(_access, accessFuture) &&
@@ -526,6 +533,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
             'canViewProfitability': _canViewProfitability(access),
             'canViewRevenueEvents': _canViewRevenueEvents(access),
             'canViewInventoryLedgerMapping': _canViewInventoryLedgerMapping(access),
+            'canEditInventoryLedgerMapping': _canEditInventoryLedgerMapping(access),
             'grants': {
               for (final key in [
                 'crm',
@@ -619,6 +627,18 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
         (grant?['permissions'] as List?)?.any(permissions.contains) == true ||
         (access['managed'] != true &&
             controller.user?.permissions.any(permissions.contains) == true);
+  }
+
+  bool _canEditInventoryLedgerMapping(Json access) {
+    if (!_allowed(access, 'fam')) return false;
+    final controller = widget.controller;
+    if (controller.offline) return access['canEditInventoryLedgerMapping'] == true;
+    final grant = (access['grants'] as Json?)?['fam'] as Json?;
+    return controller.user?.isSuperuser == true ||
+        (access['managed'] == true
+            ? (grant?['actions'] as List?)?.contains('edit') == true &&
+                (grant?['permissions'] as List?)?.any(_inventoryAccountingWrite.contains) == true
+            : controller.user?.permissions.any(_inventoryAccountingWrite.contains) == true);
   }
 
   bool _canViewProfitability(Json access) => _canReadSalesReport(
@@ -755,9 +775,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
         path: app.endpoint,
         canViewFinanceInventory: _allowed(access, 'fam'),
         canViewInventoryLedgerMapping: _canViewInventoryLedgerMapping(access),
-        canEditInventoryLedgerMapping: _inventoryAccountingWrite.any(
-          (permission) => allowsFinanceAction(permission, 'edit'),
-        ),
+        canEditInventoryLedgerMapping: _canEditInventoryLedgerMapping(access),
         canCreateInventoryMaster: allowsFinanceAction('fam_inventory_manage', 'create'),
         canEditInventoryMaster: allowsFinanceAction('fam_inventory_manage', 'edit'),
         canRetireInventoryMaster: allowsFinanceAction('fam_inventory_manage', 'delete'),
