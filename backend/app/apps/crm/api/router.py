@@ -9021,7 +9021,13 @@ def list_records(
         query = apply_task_queue(query, request.query_params.get("task_queue", "all"), request.query_params.get("timezone", "UTC"))
     if resource.model in {CRMMeeting, CRMCallLog}:
         from ..engagements import apply_engagement_view
-        query = apply_engagement_view(query, resource.model, request.query_params.get("activity_view", "all"), request.query_params.get("timezone", "UTC"))
+        start = request.query_params.get("local_day_start")
+        end = request.query_params.get("local_day_end")
+        query = apply_engagement_view(
+            query, resource.model, request.query_params.get("activity_view", "all"),
+            request.query_params.get("timezone", "UTC"),
+            local_day=(start, end) if start is not None or end is not None else None,
+        )
     query = _apply_custom_field_filters(db, query, resource, request, organization_id)
     query = _apply_search(query, resource, search or q)
     total = query.count()

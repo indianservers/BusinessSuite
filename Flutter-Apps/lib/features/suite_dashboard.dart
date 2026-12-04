@@ -3306,6 +3306,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   api: widget.controller.api,
                   kind: kind,
                   canCreateFollowUp: widget.canCreateFollowUps,
+                  userId: widget.controller.user?.id,
                   cacheScope: widget.cachePrefix,
                   headers: widget.scopeHeaders,
                   offline: _offlineOnly || _usedSavedFallback,

@@ -17,6 +17,7 @@ void main() {
     var checkedAvailability = false;
     final writes = <RequestOptions>[];
     final followUps = <RequestOptions>[];
+    final reads = <RequestOptions>[];
     final api = ApiClient(
       baseUrl: 'https://example.test/api/v1',
       store: MemoryStore(),
@@ -44,6 +45,7 @@ void main() {
           }
           expect(request.path, kind.endpoint);
           if (request.method == 'GET') {
+            reads.add(request);
             return response({
               'items': [
                 if (writes.isNotEmpty) {'id': 7, 'title': 'Warehouse activity'},
@@ -57,7 +59,12 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
-        home: CrmEngagementsPage(api: api, kind: kind, canCreateFollowUp: true),
+        home: CrmEngagementsPage(
+          api: api,
+          kind: kind,
+          canCreateFollowUp: true,
+          userId: 42,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -116,5 +123,24 @@ void main() {
     expect(followUps.single.data['title'], 'Follow up: Warehouse activity');
     expect(followUps.single.data['due'], endsWith('Z'));
     expect(find.text('Follow-up task saved.'), findsOneWidget);
+    await tester.tap(find.text('Activity filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Any time'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Today').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+    final filter = meeting ? 'Scheduled' : 'Outbound';
+    await tester.tap(find.text(filter).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Assigned to me'));
+    await tester.pumpAndSettle();
+    final query = reads.last.queryParameters;
+    expect(query['activity_view'], 'today');
+    expect(query['local_day_start'], endsWith('Z'));
+    expect(query['local_day_end'], endsWith('Z'));
+    expect(query[meeting ? 'status' : 'direction'], filter);
+    expect(query['owner_id'], 42);
   }, variant: kinds);
 }

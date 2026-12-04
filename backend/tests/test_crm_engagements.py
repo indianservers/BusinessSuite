@@ -74,10 +74,19 @@ def test_engagement_views_filter_before_pagination_in_local_timezone(client,head
     from app.apps.crm.engagements import apply_engagement_view
     from unittest.mock import patch
     at=datetime(2026,11,7,12,tzinfo=timezone.utc)
-    with patch('app.apps.crm.engagements.apply_engagement_view',side_effect=lambda q,m,v,z:apply_engagement_view(q,m,v,z,now=at)):
+    with patch('app.apps.crm.engagements.apply_engagement_view',side_effect=lambda q,m,v,z,**kwargs:apply_engagement_view(q,m,v,z,now=at,**kwargs)):
         result=client.get(ROOT+'/meetings',headers=headers,params={'activity_view':'today','timezone':'Asia/Kolkata','per_page':1})
     assert result.status_code==200,result.text
     assert result.json()['total']==2 and result.json()['pages']==2
+    bounds = {
+        'activity_view': 'today',
+        'local_day_start': '2026-11-06T18:30:00Z',
+        'local_day_end': '2026-11-07T18:30:00Z',
+    }
+    mobile = client.get(ROOT+'/meetings', headers=headers, params=bounds)
+    assert mobile.status_code == 200, mobile.text
+    assert {row['title'] for row in mobile.json()['items']} == {'Local day start', 'Local day end'}
+    assert client.get(ROOT+'/meetings', headers=headers, params={**bounds, 'local_day_end': ''}).status_code == 422
     assert client.get(ROOT+'/meetings',headers=headers,params={'activity_view':'bad'}).status_code==422
     assert client.get(ROOT+'/calls',headers=headers,params={'timezone':'Invalid/Zone'}).status_code==422
 

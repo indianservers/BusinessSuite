@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
@@ -49,6 +51,7 @@ class CrmEngagementsPage extends StatefulWidget {
     this.headers = const {},
     this.offline = false,
     this.canCreateFollowUp = false,
+    this.userId,
   });
 
   final ApiClient api;
@@ -57,6 +60,7 @@ class CrmEngagementsPage extends StatefulWidget {
   final Map<String, String> headers;
   final bool offline;
   final bool canCreateFollowUp;
+  final int? userId;
 
   @override
   State<CrmEngagementsPage> createState() => _CrmEngagementsPageState();
@@ -69,6 +73,9 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
   late var _records = _load();
   int _page = 1;
   String _query = '';
+  String _view = 'all';
+  String _statusFilter = 'all';
+  bool _mine = false;
   bool _canManage = false;
   String? _notice;
 
@@ -77,22 +84,41 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
     final kind = widget.kind;
     final page = _page;
     final search = _query;
+    final now = DateTime.now();
+    final query = <String, dynamic>{
+      'page': page,
+      'per_page': 25,
+      'search': search,
+      'sort_by': kind.dateField,
+      'sort_order': _view == 'upcoming' ? 'asc' : 'desc',
+      'activity_view': _view,
+      if (_statusFilter != 'all')
+        (kind == CrmEngagementKind.meetings ? 'status' : 'direction'):
+            _statusFilter,
+      if (_mine) 'owner_id': widget.userId,
+      if (_view == 'today') ...{
+        'local_day_start': DateTime(
+          now.year,
+          now.month,
+          now.day,
+        ).toUtc().toIso8601String(),
+        'local_day_end': DateTime(
+          now.year,
+          now.month,
+          now.day + 1,
+        ).toUtc().toIso8601String(),
+      },
+    };
     final result = await loadCrmDetail(
       api: widget.api,
       path: kind.endpoint,
       scope: widget.cacheScope,
       cacheKey: widget.cacheScope == null
           ? null
-          : '${widget.cacheScope}:${kind.endpoint}:${widget.headers['X-Suite-Branch'] ?? ''}:$page:${Uri.encodeComponent(search)}',
+          : '${widget.cacheScope}:${kind.endpoint}:${widget.headers['X-Suite-Branch'] ?? ''}:${Uri.encodeComponent(jsonEncode(query))}',
       headers: widget.headers,
       offline: _offline,
-      query: {
-        'page': page,
-        'per_page': 25,
-        'search': search,
-        'sort_by': kind.dateField,
-        'sort_order': 'desc',
-      },
+      query: query,
       project: (record) => record,
     );
     if (result.live) {
@@ -210,6 +236,60 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
   String _title(Json row) =>
       '${row['title'] ?? row['phone_number'] ?? row['outcome'] ?? 'Call #${row['id']}'}';
 
+  Widget _filters() {
+    final meeting = widget.kind == CrmEngagementKind.meetings;
+    return ExpansionTile(
+      title: const Text('Activity filters'),
+      childrenPadding: const EdgeInsets.symmetric(horizontal: 16),
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: _view,
+          decoration: const InputDecoration(labelText: 'When'),
+          items: [
+            for (final (value, label) in const [
+              ('all', 'Any time'),
+              ('today', 'Today'),
+              ('upcoming', 'Upcoming'),
+              ('past', 'Past'),
+            ])
+              DropdownMenuItem(value: value, child: Text(label)),
+          ],
+          onChanged: (value) {
+            _view = value!;
+            _showPage(1);
+          },
+        ),
+        DropdownButtonFormField<String>(
+          initialValue: _statusFilter,
+          decoration: InputDecoration(
+            labelText: meeting ? 'Meeting status' : 'Call direction',
+          ),
+          items: [
+            const DropdownMenuItem(value: 'all', child: Text('All')),
+            for (final value
+                in meeting
+                    ? const ['Scheduled', 'Completed', 'Cancelled']
+                    : const ['Inbound', 'Outbound'])
+              DropdownMenuItem(value: value, child: Text(value)),
+          ],
+          onChanged: (value) {
+            _statusFilter = value!;
+            _showPage(1);
+          },
+        ),
+        if (widget.userId != null)
+          SwitchListTile(
+            title: const Text('Assigned to me'),
+            value: _mine,
+            onChanged: (value) {
+              _mine = value;
+              _showPage(1);
+            },
+          ),
+      ],
+    );
+  }
+
   @override
   void dispose() {
     _search.dispose();
@@ -246,6 +326,7 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
             ),
           ),
         ),
+        _filters(),
         Expanded(
           child: FutureBuilder(
             future: _records,

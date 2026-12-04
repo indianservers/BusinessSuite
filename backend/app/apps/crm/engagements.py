@@ -71,7 +71,7 @@ def validate_engagement(model, values, record=None):
             raise HTTPException(422, "Call duration cannot be negative")
 
 
-def apply_engagement_view(query, model, view, timezone_name="UTC", now=None):
+def apply_engagement_view(query, model, view, timezone_name="UTC", now=None, *, local_day=None):
     if view not in {"all", "today", "upcoming", "past"}:
         raise HTTPException(422, "Unknown engagement view")
     try:
@@ -83,6 +83,13 @@ def apply_engagement_view(query, model, view, timezone_name="UTC", now=None):
     at = now or datetime.now(timezone.utc)
     field = model.start_time if model is CRMMeeting else model.call_time
     if view == "today":
+        if local_day is not None:
+            if not all(local_day):
+                raise HTTPException(422, "Provide both bounds of the local day")
+            start, end = map(utc, local_day)
+            if not timedelta(hours=22) <= end - start <= timedelta(hours=26):
+                raise HTTPException(422, "Choose valid bounds for one local day")
+            return query.filter(field >= start, field < end)
         day = at.astimezone(zone).date()
         start = datetime.combine(day, time.min, tzinfo=zone).astimezone(timezone.utc)
         end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone).astimezone(timezone.utc)
