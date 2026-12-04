@@ -34,6 +34,7 @@ import 'crm_quotation_page.dart';
 import 'crm_task_page.dart';
 import 'crm_deal_page.dart';
 import 'crm_follow_ups_page.dart';
+import 'crm_engagements_page.dart';
 import 'crm_new_lead_page.dart';
 import 'sales_order_page.dart';
 import 'sales_contract_page.dart';
@@ -3287,6 +3288,26 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   cachePrefix: widget.cachePrefix,
                   scopeHeaders: widget.scopeHeaders,
                   offlineOnly: _offlineOnly || _usedSavedFallback,
+                ),
+              ),
+            ),
+          ),
+        if (_isCrm)
+          PopupMenuButton<CrmEngagementKind>(
+            tooltip: 'CRM calls and meetings',
+            icon: const Icon(LucideIcons.phoneCall),
+            itemBuilder: (_) => [
+              for (final kind in CrmEngagementKind.values)
+                PopupMenuItem(value: kind, child: Text(kind.title)),
+            ],
+            onSelected: (kind) => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => CrmEngagementsPage(
+                  api: widget.controller.api,
+                  kind: kind,
+                  cacheScope: widget.cachePrefix,
+                  headers: widget.scopeHeaders,
+                  offline: _offlineOnly || _usedSavedFallback,
                 ),
               ),
             ),
