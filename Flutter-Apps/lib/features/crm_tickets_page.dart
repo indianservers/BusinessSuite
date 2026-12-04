@@ -140,6 +140,45 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
     }
   }
 
+  Future<void> _reviewPending(List<Json> entries) async {
+    final entry = await showModalBottomSheet<Json>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView(
+          children: [
+            for (final entry in entries)
+              ListTile(
+                title: Text('${entry['ticket']['subject']}'),
+                subtitle: Text('${entry['error'] ?? 'Waiting to sync'}'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(context, entry),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || entry == null || _session != widget.api.sessionRevision) {
+      return;
+    }
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => _TicketDetails(
+          api: widget.api,
+          headers: widget.headers,
+          cacheScope: widget.cacheScope,
+          ticket: null,
+          pending: entry,
+          offline: _offline,
+          canEdit: widget.canCreate && CrmTicketDrafts.canCorrect(entry),
+          drafts: _drafts,
+        ),
+      ),
+    );
+    if (saved == true && mounted && _session == widget.api.sessionRevision) {
+      _reload(_page);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -202,6 +241,7 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
                     ? '1 pending ticket'
                     : '${entries.length} pending tickets',
               ),
+              onTap: () => _reviewPending(entries),
               subtitle: failed == 0
                   ? null
                   : Text(
@@ -325,6 +365,7 @@ class _TicketDetails extends StatefulWidget {
     required this.offline,
     required this.canEdit,
     required this.drafts,
+    this.pending,
   });
 
   final ApiClient api;
@@ -334,6 +375,7 @@ class _TicketDetails extends StatefulWidget {
   final bool offline;
   final bool canEdit;
   final CrmTicketDrafts? drafts;
+  final Json? pending;
 
   @override
   State<_TicketDetails> createState() => _TicketDetailsState();
@@ -341,7 +383,9 @@ class _TicketDetails extends StatefulWidget {
 
 class _TicketDetailsState extends State<_TicketDetails> {
   late final _session = widget.api.sessionRevision;
-  late final _number = 'TCK-${const Uuid().v4()}';
+  late final _number =
+      widget.pending?['ticket']['ticket_number'] as String? ??
+      'TCK-${const Uuid().v4()}';
   late final _detail = _load();
   final _form = GlobalKey<FormState>();
   final _values = <String, dynamic>{};
@@ -391,8 +435,18 @@ class _TicketDetailsState extends State<_TicketDetails> {
       contentPadding: EdgeInsets.zero,
       title: Text(label),
       subtitle: Text(id == null ? 'None linked' : '${name ?? '#$id'}'),
-      trailing: editable ? const Icon(Icons.link) : null,
-      onTap: editable ? () => _pickRelated(entity, endpoint) : null,
+      trailing: editable && widget.pending != null && id != null
+          ? IconButton(
+              tooltip: 'Clear $label',
+              onPressed: () => setState(() => _values[field] = null),
+              icon: const Icon(Icons.clear),
+            )
+          : editable && !widget.offline
+          ? const Icon(Icons.link)
+          : null,
+      onTap: editable && !widget.offline
+          ? () => _pickRelated(entity, endpoint)
+          : null,
     );
   }
 
@@ -419,6 +473,9 @@ class _TicketDetailsState extends State<_TicketDetails> {
   }
 
   Future<({Json? record, bool live})> _load() async {
+    if (widget.pending case final Json pending) {
+      return (record: pending['ticket'] as Json, live: true);
+    }
     if (_id == null) return (record: const <String, dynamic>{}, live: true);
     return loadCrmDetail(
       api: widget.api,
@@ -442,8 +499,18 @@ class _TicketDetailsState extends State<_TicketDetails> {
       _error = null;
     });
     try {
-      final data = {if (_id == null) 'ticket_number': _number, ..._values};
-      if (_id == null && widget.offline && widget.drafts != null) {
+      final data = {
+        ...?widget.pending?['ticket'] as Json?,
+        if (_id == null) 'ticket_number': _number,
+        ..._values,
+      };
+      if (widget.pending != null) {
+        await widget.drafts!.correct(
+          widget.api,
+          data,
+          widget.headers['X-Suite-Branch'],
+        );
+      } else if (_id == null && widget.offline && widget.drafts != null) {
         await widget.drafts!.save(data, widget.headers);
       } else {
         try {
@@ -478,7 +545,13 @@ class _TicketDetailsState extends State<_TicketDetails> {
     canPop: !_saving,
     child: Scaffold(
       appBar: AppBar(
-        title: Text(_id == null ? 'Create ticket' : 'Ticket details'),
+        title: Text(
+          widget.pending != null
+              ? 'Pending ticket'
+              : _id == null
+              ? 'Create ticket'
+              : 'Ticket details',
+        ),
       ),
       body: FutureBuilder(
         future: _detail,
@@ -505,7 +578,10 @@ class _TicketDetailsState extends State<_TicketDetails> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_id != null) Text('${row['ticket_number'] ?? ''}'),
+                  if (_id != null || widget.pending != null)
+                    Text('${row['ticket_number'] ?? ''}'),
+                  if (widget.pending?['error'] case final String error)
+                    Text(error),
                   for (final (key, label, limit) in const [
                     ('subject', 'Subject', 220),
                     ('description', 'Description', null),
@@ -566,14 +642,14 @@ class _TicketDetailsState extends State<_TicketDetails> {
                     'contact',
                     'Contact',
                     'contacts',
-                    canEdit && !_saving && !widget.offline,
+                    canEdit && !_saving,
                   ),
                   _relatedTile(
                     row,
                     'company',
                     'Company',
                     'companies',
-                    canEdit && !_saving && !widget.offline,
+                    canEdit && !_saving,
                   ),
                   if (_error != null) Text(_error!),
                   if (canEdit)

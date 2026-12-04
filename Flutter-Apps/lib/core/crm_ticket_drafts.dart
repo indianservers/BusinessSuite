@@ -19,6 +19,53 @@ class CrmTicketDrafts {
     value: jsonEncode({'ticket': ticket, 'headers': headers}),
   );
 
+  static bool canCorrect(Json entry) =>
+      const {404, 422}.contains(entry['error_status']);
+
+  Future<void> correct(ApiClient api, Json ticket, String? branch) async {
+    final revision = api.sessionRevision;
+    final key = '$_prefix${ticket['ticket_number']}';
+    while (_running[key] != null) {
+      await _running[key];
+    }
+    final correction = _correct(api, revision, key, ticket, branch);
+    _running[key] = correction;
+    try {
+      await correction;
+    } finally {
+      _running.remove(key);
+    }
+  }
+
+  Future<void> _correct(
+    ApiClient api,
+    int revision,
+    String key,
+    Json ticket,
+    String? branch,
+  ) async {
+    final entry = await _read(key);
+    if (revision != api.sessionRevision) {
+      throw ApiFailure('Your session ended. Sign in again.', 401);
+    }
+    if (entry == null ||
+        entry['headers']['X-Suite-Branch'] != branch ||
+        !canCorrect(entry)) {
+      throw ApiFailure(
+        'This draft changed. Close it and reopen pending tickets.',
+      );
+    }
+    await _storage.write(
+      key: key,
+      value: jsonEncode({'ticket': ticket, 'headers': entry['headers']}),
+    );
+  }
+
+  Future<Json?> _read(String key) async {
+    final raw = await _storage.read(key: key);
+    return raw == null ? null : jsonDecode(raw) as Json;
+  }
+
   Future<Map<String, Json>> _entries() async => {
     for (final entry in (await _storage.readAll()).entries)
       if (entry.key.startsWith(_prefix))
@@ -41,9 +88,13 @@ class CrmTicketDrafts {
       if (!allBranches && entry.value['headers']['X-Suite-Branch'] != branch) {
         continue;
       }
-      if (allBranches && entry.value['error'] != null) continue;
       await (_running[entry.key] ??=
-          _send(api, revision, entry.key, entry.value).whenComplete(() {
+          _send(
+            api,
+            revision,
+            entry.key,
+            skipRejected: allBranches,
+          ).whenComplete(() {
             _running.remove(entry.key);
           }));
     }
@@ -52,9 +103,15 @@ class CrmTicketDrafts {
   Future<void> _send(
     ApiClient api,
     int revision,
-    String key,
-    Json entry,
-  ) async {
+    String key, {
+    required bool skipRejected,
+  }) async {
+    final entry = await _read(key);
+    if (entry == null ||
+        revision != api.sessionRevision ||
+        (skipRejected && entry['error'] != null)) {
+      return;
+    }
     final headers = (entry['headers'] as Map).cast<String, String>();
     final ticket = entry['ticket'] as Json;
     try {
@@ -91,7 +148,11 @@ class CrmTicketDrafts {
           const {403, 404, 409, 422}.contains(error.status)) {
         await _storage.write(
           key: key,
-          value: jsonEncode({...entry, 'error': '$error'}),
+          value: jsonEncode({
+            ...entry,
+            'error': '$error',
+            'error_status': error.status,
+          }),
         );
       }
     }
