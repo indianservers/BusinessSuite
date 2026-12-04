@@ -6,6 +6,23 @@ import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 
+const _callDirections = ['Inbound', 'Outbound', 'Missed'];
+
+DateTime? _localActivityTime(String raw) {
+  final zoned = RegExp(r'[Zz]$|[+-]\d\d:\d\d$').hasMatch(raw);
+  return DateTime.tryParse(zoned ? raw : '${raw}Z')?.toLocal();
+}
+
+String _displayActivityTime(BuildContext context, String raw) {
+  final date = _localActivityTime(raw);
+  if (date == null) return raw;
+  return _formatActivityTime(context, date);
+}
+
+String _formatActivityTime(BuildContext context, DateTime date) =>
+    '${MaterialLocalizations.of(context).formatMediumDate(date)} · '
+    '${TimeOfDay.fromDateTime(date).format(context)}';
+
 const _relatedEntities = {
   'lead': 'leads',
   'contact': 'contacts',
@@ -196,7 +213,11 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
               if (record[key] != null && '${record[key]}'.isNotEmpty)
                 ListTile(
                   title: Text(label),
-                  subtitle: SelectableText('${record[key]}'),
+                  subtitle: SelectableText(
+                    key.endsWith('_time')
+                        ? _displayActivityTime(context, '${record[key]}')
+                        : '${record[key]}',
+                  ),
                 ),
             if (editable)
               FilledButton(
@@ -269,7 +290,7 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
             for (final value
                 in meeting
                     ? const ['Scheduled', 'Completed', 'Cancelled']
-                    : const ['Inbound', 'Outbound'])
+                    : _callDirections)
               DropdownMenuItem(value: value, child: Text(value)),
           ],
           onChanged: (value) {
@@ -376,7 +397,11 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
                                 title: Text(_title(row)),
                                 subtitle: Text(
                                   [
-                                    row[widget.kind.dateField],
+                                    if (row[widget.kind.dateField] is String)
+                                      _displayActivityTime(
+                                        context,
+                                        row[widget.kind.dateField] as String,
+                                      ),
                                     row['status'] ?? row['direction'],
                                   ].nonNulls.join(' · '),
                                 ),
@@ -460,8 +485,7 @@ class _EngagementFormState extends State<_EngagementForm> {
   DateTime? _date(String key) {
     final raw = widget.record?[key] as String?;
     if (raw == null) return null;
-    final zoned = RegExp(r'[Zz]$|[+-]\d\d:\d\d$').hasMatch(raw);
-    return DateTime.tryParse(zoned ? raw : '${raw}Z')?.toLocal();
+    return _localActivityTime(raw);
   }
 
   Future<void> _pickTime(bool end) async {
@@ -608,9 +632,7 @@ class _EngagementFormState extends State<_EngagementForm> {
 
   Widget _time(String label, DateTime date, bool end) => ListTile(
     title: Text(label),
-    subtitle: Text(
-      '${MaterialLocalizations.of(context).formatMediumDate(date)} · ${TimeOfDay.fromDateTime(date).format(context)}',
-    ),
+    subtitle: Text(_formatActivityTime(context, date)),
     trailing: const Icon(Icons.edit_calendar_outlined),
     onTap: _saving ? null : () => _pickTime(end),
   );
@@ -663,7 +685,7 @@ class _EngagementFormState extends State<_EngagementForm> {
                 initialValue: _direction,
                 decoration: const InputDecoration(labelText: 'Direction'),
                 items: [
-                  for (final direction in {'Outbound', 'Inbound', _direction})
+                  for (final direction in {..._callDirections, _direction})
                     DropdownMenuItem(value: direction, child: Text(direction)),
                 ],
                 onChanged: _saving

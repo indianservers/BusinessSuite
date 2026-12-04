@@ -74,6 +74,12 @@ void main() {
       find.widgetWithText(TextFormField, meeting ? 'Title' : 'Phone number'),
       meeting ? 'Warehouse review' : '9876543210',
     );
+    if (!meeting) {
+      await tester.tap(find.text('Outbound'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Missed').last);
+      await tester.pumpAndSettle();
+    }
     final save = find.text('Save to CRM');
     final link = find.text('Related record');
     await tester.scrollUntilVisible(
@@ -102,6 +108,7 @@ void main() {
     expect(writes.single.method, 'POST');
     expect(writes.single.data['lead_id'], 42);
     expect(writes.single.data[kind.dateField], endsWith('Z'));
+    if (!meeting) expect(writes.single.data['direction'], 'Missed');
     expect(
       writes.single.data[meeting ? 'title' : 'phone_number'],
       meeting ? 'Warehouse review' : '9876543210',
@@ -131,7 +138,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('All'));
     await tester.pumpAndSettle();
-    final filter = meeting ? 'Scheduled' : 'Outbound';
+    final filter = meeting ? 'Scheduled' : 'Missed';
     await tester.tap(find.text(filter).last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Assigned to me'));
