@@ -5450,8 +5450,11 @@ void main() {
               'total': 1,
             }),
             '/fam/inventory/stock-groups' => response({
-              'items': [group],
-              'total': 1,
+              'items': [
+                group,
+                {'id': 7, 'group_name': 'Supplies', 'group_code': 'SUP'},
+              ],
+              'total': 2,
             }),
             '/fam/inventory/units' => response({
               'items': units,
@@ -5510,7 +5513,7 @@ void main() {
       Future<void> checkInventoryReports({bool offline = false}) async {
         for (final (title, name, detail) in [
           ('Stock Movement Audit', 'STOCK_OUT', 'Record ID: 44'),
-          ('Stock Groups', 'Packaging', 'Parent group ID: 7'),
+          ('Stock Groups', 'Packaging', 'Parent group: Supplies'),
           ('Units', 'Kilogram', 'Unit code: KG'),
         ]) {
           await tester.tap(find.byTooltip('Inventory financial reports'));

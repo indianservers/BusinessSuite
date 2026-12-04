@@ -896,6 +896,12 @@ class _InventoryFinanceReportPageState
         final done = snapshot.connectionState == ConnectionState.done;
         final data = done ? snapshot.data?.record : _cached;
         final rows = _rows(data).toList();
+        final groupNames = <Object, String>{
+          if (_stockGroups)
+            for (final row in rows)
+              if (row['id'] case final Object id)
+                if (row['group_name'] case final String name) id: name,
+        };
         return ListView.builder(
           padding: const EdgeInsets.all(12),
           itemCount: rows.length + 1,
@@ -1116,7 +1122,10 @@ class _InventoryFinanceReportPageState
                 subtitle: Text(
                   [
                     for (final field in widget.report.fields.entries)
-                      if (row[field.key] case final Object value)
+                      if (field.key == 'parent_group_id' &&
+                          groupNames[row[field.key]] != null)
+                        'Parent group: ${groupNames[row[field.key]]}'
+                      else if (row[field.key] case final Object value)
                         '${field.value}: ${_metric(field.key, value, data)}'
                       else if (field.key == 'gross_margin' ||
                           field.key == 'gross_margin_percent' ||
