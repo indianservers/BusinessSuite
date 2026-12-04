@@ -42,6 +42,7 @@ import 'crm_engagements_page.dart';
 import 'crm_new_lead_page.dart';
 import 'sales_order_page.dart';
 import 'sales_profitability_page.dart';
+import 'sales_dashboard_page.dart';
 import 'sales_revenue_events_page.dart';
 import 'sales_contract_page.dart';
 import 'sales_engagement_page.dart';
@@ -3321,6 +3322,19 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           PopupMenuButton<String>(
             tooltip: 'Sales order actions',
             onSelected: (action) async {
+              if (action == 'sales-dashboard') {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SalesDashboardPage(
+                      api: widget.controller.api,
+                      headers: widget.scopeHeaders,
+                      cacheScope: widget.cachePrefix,
+                      offline: _offlineOnly || _usedSavedFallback,
+                    ),
+                  ),
+                );
+                return;
+              }
               if (action == 'revenue-events') {
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -3438,6 +3452,11 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                 const PopupMenuItem(
                   value: 'profitability',
                   child: Text('Profitability'),
+                ),
+              if (widget.canViewRevenueEvents)
+                const PopupMenuItem(
+                  value: 'sales-dashboard',
+                  child: Text('Sales dashboard'),
                 ),
               if (widget.canViewRevenueEvents)
                 const PopupMenuItem(

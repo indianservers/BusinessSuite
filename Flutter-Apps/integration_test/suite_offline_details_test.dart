@@ -55,6 +55,135 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android opens the Sales dashboard with scoped offline reports', (tester) async {
+    const identity = {'id': 945, 'email': 'dashboard@example.test'};
+    var connected = true;
+    Completer<void>? summaryGate;
+    final requests = <RequestOptions>[];
+    final api = ApiClient(
+      baseUrl: 'https://sales-dashboard-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        requests.add(request);
+        if (!connected) throw StateError('Unexpected offline request ${request.path}');
+        if (request.path == '/srm/dashboard-workspace/summary') {
+          await summaryGate?.future;
+        }
+        return switch (request.path) {
+          '/access/me' => response({
+            'companyId': 35,
+            'grants': {'srm': {'enabled': true, 'permissions': ['srm_view']}},
+          }),
+          '/access/launcher-preferences' => response({'favorites': []}),
+          '/notifications/unread-count' => response({'unread': 0}),
+          '/srm/sales-orders' => response([]),
+          '/srm/dashboard-workspace/context' => response({
+            'sections': ['summary', 'orders'],
+            'customers': [{'id': 72, 'name': 'Studio customer'}],
+          }),
+          '/srm/dashboard-workspace/summary' => response({
+            'series': [
+              {
+                'metric': 'invoiced',
+                'amount': request.queryParameters['customer_id'] == 72 ? '120.00' : '450.00',
+                'currency': 'INR',
+              },
+              if (request.queryParameters['customer_id'] == null)
+                {'metric': 'invoiced', 'amount': '90.00', 'currency': 'USD'},
+            ],
+          }),
+          '/srm/dashboard-workspace/orders' => response({
+            'series': [{'status': 'pending_approval', 'count': 1}],
+            'rows': [
+              {
+                'id': '6',
+                'label': 'SO-6',
+                'href': '/srm/sales-orders/6',
+                'amount': '120.00',
+                'currency': 'INR',
+                'blockers': ['Pending approval'],
+              },
+            ],
+            'total_rows': 1,
+          }),
+          _ => throw StateError('Unexpected request ${request.path}'),
+        };
+      }),
+    );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<AppController> open({bool offline = false}) async {
+      final controller = AppController(api, suiteLogin: true)
+        ..user = SessionUser.fromJson(identity)
+        ..loading = false
+        ..offline = offline;
+      await tester.pumpWidget(BusinessSuiteApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tap(find.text('Sales & POS'));
+      await tap(find.byTooltip('Sales order actions'));
+      await tap(find.text('Sales dashboard'));
+      return controller;
+    }
+
+    Future<void> scopeReport() async {
+      await tap(find.byTooltip('Reporting filters'));
+      await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Reporting period'));
+      await tap(find.text('This week').last);
+      await tap(find.widgetWithText(DropdownButtonFormField<int>, 'Customer'));
+      await tap(find.text('Studio customer').last);
+      await tap(find.text('Apply filters'));
+    }
+
+    final online = await open();
+    expect(find.text('INR 450.00'), findsOneWidget);
+    expect(find.text('USD 90.00'), findsOneWidget);
+    await scopeReport();
+    expect(find.text('INR 120.00'), findsOneWidget);
+    expect(find.text('USD 90.00'), findsNothing);
+    expect(requests.last.queryParameters, {'period': 'week', 'customer_id': 72});
+    summaryGate = Completer<void>();
+    await tester.tap(find.byTooltip('Refresh dashboard'));
+    for (var attempt = 0; attempt < 40; attempt++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      if (find.text('Saved dashboard results').evaluate().isNotEmpty) break;
+    }
+    expect(find.text('Saved dashboard results'), findsOneWidget);
+    expect(find.text('INR 120.00'), findsOneWidget);
+    summaryGate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Saved dashboard results'), findsNothing);
+    await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
+    expect(find.text('Sales target attainment'), findsNothing);
+    await tap(find.text('Order pipeline & fulfillment').last);
+    expect(find.text('SO-6'), findsOneWidget);
+    await tap(find.text('SO-6'));
+    expect(find.text('Pending approval'), findsOneWidget);
+    expect(requests.last.queryParameters, {'period': 'week', 'customer_id': 72});
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    connected = false;
+    final count = requests.length;
+    final offline = await open(offline: true);
+    expect(find.text('Saved dashboard results'), findsOneWidget);
+    expect(find.text('INR 450.00'), findsOneWidget);
+    await scopeReport();
+    expect(find.text('INR 120.00'), findsOneWidget);
+    await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
+    await tap(find.text('Order pipeline & fulfillment').last);
+    expect(find.text('SO-6'), findsOneWidget);
+    expect(requests, hasLength(count));
+    await tester.pumpWidget(const SizedBox.shrink());
+    online.dispose();
+    offline.dispose();
+  });
+
   testWidgets('Android reads and filters saved Sales revenue events', (tester) async {
     const identity = {'id': 943, 'email': 'revenue@example.test'};
     var connected = true;
