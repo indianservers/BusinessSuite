@@ -51,6 +51,9 @@ class _CrmSalesTargetsPageState extends State<CrmSalesTargetsPage> {
       clearDeniedSnapshots: scope == null
           ? null
           : () => clearCrmDetailSnapshots('$scope:$_targets'),
+      onUnavailable: () {
+        if (mounted && generation == _generation) _offline = true;
+      },
       onCached: (record) {
         if (mounted && generation == _generation)
           setState(() => _saved = record);
@@ -137,7 +140,6 @@ class _CrmSalesTargetsPageState extends State<CrmSalesTargetsPage> {
                     onSelected: _performance == performance
                         ? null
                         : (_) => setState(() {
-                            if (snapshot.data?.live == false) _offline = true;
                             _performance = performance;
                             _reload();
                           }),

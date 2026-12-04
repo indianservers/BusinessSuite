@@ -173,6 +173,7 @@ void main() {
   testWidgets('Android creates CRM sales targets and reads saved performance offline', (tester) async {
     const identity = {'id': 984, 'email': 'targets@example.test'};
     var online = true;
+    var targetsAvailable = true;
     Json? target;
     final requests = <RequestOptions>[];
     final writes = <RequestOptions>[];
@@ -202,6 +203,7 @@ void main() {
           '/notifications/unread-count' => response({'unread': 0}),
           '/crm/lead-management/leads' => response({'items': [], 'total': 0}),
           '/crm/dashboard' => response({'period_statistics': {'leads_created': 7}}),
+          '/crm/targets' when !targetsAvailable => response({}, 503),
           '/crm/targets' => response({'items': [if (target != null) target]}),
           '/crm/targets/performance' => response({
             'items': [
@@ -277,6 +279,16 @@ void main() {
     await tap(find.text('user #984'));
     expect(find.text('USD 700.00'), findsOneWidget);
     expect(requests, hasLength(count));
+    await tap(find.text('Targets'));
+    online = true;
+    targetsAvailable = false;
+    await tap(find.byTooltip('Refresh sales targets'));
+    expect(find.text('Saved sales targets'), findsOneWidget);
+    final beforePerformance = requests.length;
+    await tap(find.text('Target Performance'));
+    expect(requests.skip(beforePerformance).map((request) => request.path),
+        contains('/crm/targets/performance'));
+    expect(find.text('Saved sales targets'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     first.dispose();
     reopened.dispose();
