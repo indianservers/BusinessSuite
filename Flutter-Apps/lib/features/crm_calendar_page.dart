@@ -377,6 +377,8 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                   headers: widget.headers,
                   record: record,
                   initialStart: initial,
+                  drafts: _drafts,
+                  offline: offline,
                 ),
         ),
       );
@@ -514,7 +516,9 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
         ],
       ),
     );
-    if (!mounted || confirmed != true || _session != widget.api.sessionRevision) {
+    if (!mounted ||
+        confirmed != true ||
+        _session != widget.api.sessionRevision) {
       return;
     }
     try {
@@ -579,11 +583,17 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
             ),
           ),
         if (!live && !refreshing && widget.allowCreate && _drafts != null)
-          TextButton(
-            onPressed: _openingEditor
-                ? null
-                : () => _openEditor(_CalendarItemKind.tasks, offline: true),
-            child: const Text('Create task offline'),
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              for (final kind in _CalendarItemKind.values)
+                TextButton(
+                  onPressed: _openingEditor
+                      ? null
+                      : () => _openEditor(kind, offline: true),
+                  child: Text('${kind.createLabel} offline'),
+                ),
+            ],
           ),
         ExpansionTile(
           title: const Text('Calendar filters'),
@@ -724,11 +734,13 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
             if (drafts.isEmpty || _session != widget.api.sessionRevision) {
               return const SizedBox.shrink();
             }
+            final includesActivities = drafts.any(
+              (draft) => draft['entity'] != null,
+            );
+            final kind = includesActivities ? 'calendar item' : 'calendar task';
             return ExpansionTile(
               title: Text(
-                drafts.length == 1
-                    ? '1 pending calendar task'
-                    : '${drafts.length} pending calendar tasks',
+                '${drafts.length} pending $kind${drafts.length == 1 ? '' : 's'}',
               ),
               children: [
                 ConstrainedBox(
@@ -740,7 +752,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                       final draft = drafts[index];
                       return ListTile(
                         title: Text(
-                          '${draft['title'] ?? draft['body']['title']}',
+                          '${draft['title'] ?? draft['body']['title'] ?? draft['body']['phone_number']}',
                         ),
                         subtitle: Text(
                           '${draft['error'] ?? 'Waiting to sync'}',
@@ -762,7 +774,11 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                       _syncingTasks || !(widget.allowCreate || widget.allowEdit)
                       ? null
                       : _refresh,
-                  child: const Text('Sync calendar tasks'),
+                  child: Text(
+                    includesActivities
+                        ? 'Sync calendar items'
+                        : 'Sync calendar tasks',
+                  ),
                 ),
               ],
             );

@@ -23,10 +23,11 @@ from difflib import SequenceMatcher
 from email.message import EmailMessage
 from math import ceil
 from typing import Any, Literal
+from uuid import UUID
 
 import httpx
 from cryptography.fernet import Fernet
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from app.core.storage import FileResponse, persist_file
 from app.core.reorder import OrderInput, apply_order
@@ -9168,20 +9169,49 @@ def create_record(
     payload: CRMRecordPayload,
     db: Session = Depends(get_db),
     current_user: User = Depends(RequirePermission(*CRM_ANY_PERMISSIONS)),
+    offline_operation: UUID | None = Header(None, alias="X-Offline-Operation"),
+    allow_overlap: bool = Header(False, alias="X-CRM-Allow-Overlap"),
 ):
+    resource = _get_resource(entity)
+    if isinstance(offline_operation, UUID) and resource.model in {CRMCallLog, CRMMeeting}:
+        from app.shared.offline_operations import perform_offline_operation
+        from ..engagements import availability, validate_engagement
+
+        canonical = _canonical_entity(entity)
+        org = _organization_id(db, current_user)
+        raw = payload.model_dump(exclude_unset=True)
+        approved_overlap = allow_overlap is True
+        _assert_entity_permission(canonical, current_user, "manage")
+
+        def apply():
+            if resource.model is CRMMeeting and not approved_overlap:
+                values = _validate_and_build(resource, raw, partial=False)
+                validate_engagement(resource.model, values)
+                conflicts = availability(values["start_time"], values["end_time"], None, db, current_user)
+                if conflicts["total"]:
+                    raise HTTPException(409, "This meeting overlaps your calendar. Review the date before sending it.")
+            return create_record_operation(canonical, payload, db, current_user, commit=False)
+
+        return perform_offline_operation(
+            db, current_user, offline_operation, ("create_crm_activity", org, canonical),
+            {"values": raw, "allow_overlap": approved_overlap}, apply,
+            lambda result: _assert_record_visible(db, resource, result["id"], org, current_user),
+        )
     return create_record_operation(entity, payload, db, current_user)
 
 
 def create_record_operation(entity, payload, db, current_user, *, commit=True):
     resource = _get_resource(entity)
-    if not commit and resource.model not in {CRMLead, CRMTask}:
-        raise HTTPException(422, "Transactional record creation supports leads and tasks")
+    if not commit and resource.model not in {CRMLead, CRMTask, CRMCallLog, CRMMeeting}:
+        raise HTTPException(422, "Transactional record creation is unavailable for this record type")
     _assert_entity_permission(entity, current_user, "manage")
     if resource.model in {CRMProduct, CRMService}:
         from app.shared.catalog import save_legacy
         return save_legacy(db, current_user, "products" if resource.model is CRMProduct else "services", _validate_and_build(resource, payload.model_dump(exclude_unset=True), partial=False))
     from app.shared.form_defaults import creation_values
     raw_payload = creation_values(db, current_user, entity, payload.model_dump())
+    if not commit and resource.model is CRMMeeting and raw_payload.get("syncToCalendar"):
+        raise HTTPException(422, "Sync the saved meeting to its external calendar after creation")
     branch_capture = None
     if resource.model in {CRMContact, CRMCompany}:
         from app.shared.branch_availability import capture_availability

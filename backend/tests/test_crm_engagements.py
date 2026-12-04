@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import pytest
 
@@ -19,6 +20,30 @@ def headers(db, superuser_headers):
 def meeting(client, headers, **changes):
     data = {'title':'Review customer outcomes','start_time':'2026-11-07T09:00:00Z','end_time':'2026-11-07T10:00:00Z', **changes}
     return client.post(ROOT+'/meetings',headers=headers,json=data)
+
+
+def test_offline_engagement_receipts_replay_before_checking_overlap(client, headers):
+    operation_header = {**headers, 'X-Offline-Operation': str(uuid4())}
+    first = meeting(client, operation_header)
+    replay = meeting(client, operation_header)
+    assert first.status_code == replay.status_code == 201, (first.text, replay.text)
+    assert first.json()['id'] == replay.json()['id']
+    conflict = meeting(client, {**headers, 'X-Offline-Operation': str(uuid4())})
+    assert conflict.status_code == 409, conflict.text
+    changed = meeting(client, operation_header, title='A different meeting')
+    assert changed.status_code == 409, changed.text
+
+    call_payload = {
+        'direction': 'Outbound',
+        'phone_number': '9876543210',
+        'phone_number_country_code': '+91',
+        'call_time': '2026-11-07T10:00:00Z',
+    }
+    call_headers = {**headers, 'X-Offline-Operation': str(uuid4())}
+    first_call = client.post(ROOT + '/calls', headers=call_headers, json=call_payload)
+    second_call = client.post(ROOT + '/calls', headers=call_headers, json=call_payload)
+    assert first_call.status_code == second_call.status_code == 201, (first_call.text, second_call.text)
+    assert first_call.json()['id'] == second_call.json()['id']
 
 
 def test_queued_ticket_status_checks_revision_and_accepts_replay(client, headers):

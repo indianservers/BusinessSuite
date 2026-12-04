@@ -1,9 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
+import '../core/crm_offline_edits.dart';
 import '../core/models.dart';
 import 'crm_record_picker.dart';
 
@@ -619,6 +621,8 @@ class CrmEngagementForm extends StatefulWidget {
     required this.headers,
     this.record,
     this.initialStart,
+    this.offline = false,
+    this.drafts,
   });
 
   final ApiClient api;
@@ -627,6 +631,8 @@ class CrmEngagementForm extends StatefulWidget {
   final Json? record;
   final String? cacheScope;
   final DateTime? initialStart;
+  final bool offline;
+  final CrmOfflineEdits? drafts;
 
   @override
   State<CrmEngagementForm> createState() => _EngagementFormState();
@@ -635,6 +641,7 @@ class CrmEngagementForm extends StatefulWidget {
 class _EngagementFormState extends State<CrmEngagementForm> {
   final _form = GlobalKey<FormState>();
   late final _session = widget.api.sessionRevision;
+  late final _operation = const Uuid().v4();
   final _values = <String, String>{};
   late DateTime _start =
       _date(widget.kind.dateField) ?? widget.initialStart ?? DateTime.now();
@@ -679,6 +686,7 @@ class _EngagementFormState extends State<CrmEngagementForm> {
         headers: widget.headers,
         entities: _relatedEntities,
         cacheScope: widget.cacheScope,
+        offline: widget.offline,
       ),
     );
     if (!mounted ||
@@ -705,12 +713,51 @@ class _EngagementFormState extends State<CrmEngagementForm> {
       return;
     }
     _form.currentState!.save();
+    final id = widget.record?['id'];
+    final data = <String, dynamic>{
+      ..._values,
+      ..._links,
+      widget.kind.dateField: _start.toUtc().toIso8601String(),
+      if (_meeting) ...{
+        'end_time': _end.toUtc().toIso8601String(),
+        'status': _status,
+      } else ...{
+        'direction': _direction,
+        'duration_seconds': int.parse(_values['duration_seconds']!),
+      },
+    };
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      final id = widget.record?['id'];
+      final saved = await _writeActivity(id, data);
+      if (saved && mounted && _session == widget.api.sessionRevision) {
+        Navigator.pop(context, true);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _queue(Json data, bool allowOverlap) =>
+      widget.drafts!.enqueueCalendarActivity(
+        operation: _operation,
+        entity: widget.kind.name,
+        body: data,
+        branch: widget.headers['X-Suite-Branch'] ?? '',
+        allowOverlap: allowOverlap,
+      );
+
+  Future<bool> _writeActivity(Object? id, Json data) async {
+    var allowOverlap = false;
+    if (widget.offline && id == null && widget.drafts != null) {
+      await _queue(data, false);
+      return true;
+    }
+    try {
       if (_meeting) {
         final conflicts =
             await widget.api.request(
@@ -724,7 +771,9 @@ class _EngagementFormState extends State<CrmEngagementForm> {
                   },
                 )
                 as Json;
-        if (!mounted || _session != widget.api.sessionRevision) return;
+        if (!mounted || _session != widget.api.sessionRevision) {
+          throw ApiFailure('Your session ended. Sign in again.', 401);
+        }
         if ((conflicts['total'] as int? ?? 0) > 0) {
           final proceed = await showDialog<bool>(
             context: context,
@@ -748,35 +797,33 @@ class _EngagementFormState extends State<CrmEngagementForm> {
           if (proceed != true ||
               !mounted ||
               _session != widget.api.sessionRevision) {
-            return;
+            return false;
           }
+          allowOverlap = true;
         }
       }
       await widget.api.request(
         id == null ? 'POST' : 'PATCH',
         '${widget.kind.endpoint}${id == null ? '' : '/$id'}',
-        scopeHeaders: widget.headers,
-        data: {
-          ..._values,
-          ..._links,
-          widget.kind.dateField: _start.toUtc().toIso8601String(),
-          if (_meeting) ...{
-            'end_time': _end.toUtc().toIso8601String(),
-            'status': _status,
-          } else ...{
-            'direction': _direction,
-            'duration_seconds': int.parse(_values['duration_seconds']!),
-          },
+        scopeHeaders: {
+          ...widget.headers,
+          if (id == null && widget.drafts != null)
+            'X-Offline-Operation': _operation,
+          if (id == null && widget.drafts != null && allowOverlap)
+            'X-CRM-Allow-Overlap': 'true',
         },
+        data: data,
       );
-      if (mounted && _session == widget.api.sessionRevision) {
-        Navigator.pop(context, true);
+    } on ApiFailure catch (error) {
+      if (!error.connectionFailure ||
+          id != null ||
+          widget.drafts == null ||
+          _session != widget.api.sessionRevision) {
+        rethrow;
       }
-    } catch (error) {
-      if (mounted) setState(() => _error = '$error');
-    } finally {
-      if (mounted) setState(() => _saving = false);
+      await _queue(data, allowOverlap);
     }
+    return true;
   }
 
   Widget _field(
@@ -892,7 +939,13 @@ class _EngagementFormState extends State<CrmEngagementForm> {
             if (_error != null) Text(_error!),
             FilledButton(
               onPressed: _saving ? null : _save,
-              child: Text(_saving ? 'Saving…' : 'Save to CRM'),
+              child: Text(
+                _saving
+                    ? 'Saving…'
+                    : widget.offline
+                    ? 'Save activity offline'
+                    : 'Save to CRM',
+              ),
             ),
           ],
         ),

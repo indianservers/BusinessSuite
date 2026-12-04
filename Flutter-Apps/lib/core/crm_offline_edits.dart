@@ -131,6 +131,27 @@ class CrmOfflineEdits {
     await _storage.write(key: _key, value: jsonEncode(rows));
   });
 
+  Future<void> enqueueCalendarActivity({
+    required String operation,
+    required String entity,
+    required Json body,
+    required String branch,
+    required bool allowOverlap,
+  }) => _serialized(() async {
+    if (entity != 'calls' && entity != 'meetings') {
+      throw ArgumentError.value(entity, 'entity');
+    }
+    final rows = await _read();
+    rows['$_calendarTaskPrefix$operation'] ??= {
+      'body': body,
+      'branch': branch,
+      'entity': entity,
+      'operation': operation,
+      if (allowOverlap) 'allow_overlap': true,
+    };
+    await _storage.write(key: _key, value: jsonEncode(rows));
+  });
+
   Future<void> enqueueCalendarReschedule({
     required int id,
     required String title,
@@ -259,6 +280,7 @@ class CrmOfflineEdits {
                 : !allowCalendarReschedules)) {
           continue;
         }
+        final calendarEntity = edit['entity'] as String? ?? 'tasks';
         final creating = id.startsWith('create:');
         final customer = id.startsWith('customer:');
         if (customer && edit['operation'] == null) {
@@ -284,7 +306,7 @@ class CrmOfflineEdits {
                 ? 'POST'
                 : 'PATCH',
             calendarTask
-                ? '/crm/tasks${calendarRecordId == null ? '' : '/$calendarRecordId'}'
+                ? '/crm/$calendarEntity${calendarRecordId == null ? '' : '/$calendarRecordId'}'
                 : taskId != null
                 ? '/project-management/tasks/$taskId'
                 : creating
@@ -297,6 +319,10 @@ class CrmOfflineEdits {
                 ? {
                     'X-Suite-Organization': _company,
                     if (branch.isNotEmpty) 'X-Suite-Branch': branch,
+                    if (edit['operation'] case final String operation)
+                      'X-Offline-Operation': operation,
+                    if (edit['allow_overlap'] == true)
+                      'X-CRM-Allow-Overlap': 'true',
                   }
                 : taskId != null
                 ? {

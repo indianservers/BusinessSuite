@@ -136,11 +136,21 @@ void main() {
     expect(pending, findsNothing);
   });
 
-  testWidgets('Android syncs a saved CRM calendar task with its original key', (
+  final calendarDraftKinds = ValueVariant({'task', 'call', 'meeting'});
+  testWidgets('Android syncs a saved CRM calendar item with its original key', (
     tester,
   ) async {
     const branch = '6';
-    const subject = 'Renewal task saved offline';
+    final kind = calendarDraftKinds.currentValue!;
+    final task = kind == 'task';
+    final source = '${kind}s';
+    final endpoint = '/crm/$source';
+    final subject = kind == 'call' ? '9876543210' : 'Renewal $kind saved offline';
+    final (createLabel, dateField) = switch (kind) {
+      'call' => ('Log call offline', 'call_time'),
+      'meeting' => ('Schedule meeting offline', 'start_time'),
+      _ => ('Create task offline', 'due_date'),
+    };
     final scope = jsonEncode([
       'https://example.test/${DateTime.now().microsecondsSinceEpoch}',
       4,
@@ -154,26 +164,26 @@ void main() {
       store: MemoryStore(),
       transport: Dio()
         ..httpClientAdapter = FakeAdapter((request) async {
-          if (request.path == '/crm/tasks') writes.add(request);
+          if (request.path == endpoint) writes.add(request);
           if (!connected) {
             throw DioException(
               requestOptions: request,
               type: DioExceptionType.connectionError,
             );
           }
-          if (request.path == '/crm/tasks') return response({'id': 81}, 201);
+          if (request.path == endpoint) return response({'id': 81}, 201);
           if (request.path == '/crm/engagements/permissions') {
-            return response({'tasks': {'manage': true}});
+            return response({source: {'manage': true}});
           }
           return response({
             'items': [
               {
-                'id': 'tasks:81',
+                'id': '$source:81',
                 'recordId': 81,
-                'source': 'tasks',
+                'source': source,
                 'title': subject,
-                'type': 'task',
-                'start': writes.last.data['due_date'],
+                'type': kind,
+                'start': writes.last.data[dateField],
               },
             ],
           });
@@ -199,21 +209,28 @@ void main() {
     }
 
     await reopen();
-    await tester.tap(find.text('Create task offline'));
+    await tester.tap(find.text(createLabel));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, 'Title'), subject);
-    final save = find.text('Save task offline');
-    await tester.ensureVisible(save);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, kind == 'call' ? 'Phone number' : 'Title'),
+      subject,
+    );
+    final save = find.text(task ? 'Save task offline' : 'Save activity offline');
+    if (task) {
+      await tester.ensureVisible(save);
+    } else {
+      await tester.scrollUntilVisible(save, 160, scrollable: find.byType(Scrollable).first);
+    }
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(writes, isEmpty);
 
     await reopen();
-    final pending = find.text('1 pending calendar task');
+    final pending = find.text(task ? '1 pending calendar task' : '1 pending calendar item');
     await tester.tap(pending);
     await tester.pumpAndSettle();
     expect(find.text(subject), findsOneWidget);
-    final sync = find.text('Sync calendar tasks');
+    final sync = find.text(task ? 'Sync calendar tasks' : 'Sync calendar items');
     await tester.tap(sync);
     await tester.pumpAndSettle();
     expect(pending, findsOneWidget);
@@ -226,10 +243,15 @@ void main() {
     expect(pending, findsNothing);
     expect(writes, hasLength(2));
     expect(writes.last.data, writes.first.data);
-    expect(writes.last.data['import_key'], isNotEmpty);
+    if (task) {
+      expect(writes.last.data['import_key'], isNotEmpty);
+    } else {
+      expect(writes.last.headers['X-Offline-Operation'], isNotEmpty);
+      expect(writes.last.headers['X-Offline-Operation'], writes.first.headers['X-Offline-Operation']);
+    }
     expect(writes.last.headers['X-Suite-Organization'], '7');
     expect(writes.last.headers['X-Suite-Branch'], branch);
-  });
+  }, variant: calendarDraftKinds);
 
   testWidgets('Android opens the CRM agenda from its saved day and branch', (
     tester,
