@@ -81,7 +81,12 @@ void main() {
           if (denied) return response({'detail': 'Activity access denied'}, 403);
           return response({
             'items': [
-              {'id': 7, 'title': activityTitle, 'lead_id': 42},
+              {
+                'id': 7,
+                'title': activityTitle,
+                'lead_id': 42,
+                'outcome': 'Delivery confirmed',
+              },
             ],
             'pages': 1,
           });
@@ -146,6 +151,14 @@ void main() {
 
     await openActivities(offline: true);
     await waitFor(find.text('Saved activities · offline'));
+    await tester.tap(find.byTooltip('Group activities'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Group by outcome'));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(ListTile, 'Delivery confirmed'),
+      findsNWidgets(2),
+    );
     await openLead();
     expect(find.text('Saved record'), findsOneWidget);
 

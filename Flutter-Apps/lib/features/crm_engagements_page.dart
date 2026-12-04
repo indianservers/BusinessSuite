@@ -92,6 +92,7 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
   String _query = '';
   String _view = 'all';
   String _statusFilter = 'all';
+  String? _groupBy;
   bool _mine = false;
   bool _canManage = false;
   String? _notice;
@@ -307,6 +308,51 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
   String _relatedLabel(String entity) =>
       '${entity[0].toUpperCase()}${entity.substring(1)}';
 
+  Widget _activityList(
+    List<Json> rows, {
+    required bool editable,
+    required bool live,
+  }) {
+    final groupBy = _groupBy;
+    final groups = <String, List<Json>>{};
+    if (groupBy == null) {
+      groups[''] = rows;
+    } else {
+      for (final row in rows) {
+        final value = '${row[groupBy] ?? ''}'.trim();
+        (groups[value.isEmpty ? 'Unspecified' : value] ??= []).add(row);
+      }
+    }
+    return ListView(
+      children: [
+        for (final group in groups.entries) ...[
+          if (groupBy != null)
+            ListTile(
+              title: Text(
+                group.key,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              trailing: Text('${group.value.length}'),
+            ),
+          for (final row in group.value)
+            ListTile(
+              title: Text(_title(row)),
+              subtitle: Text(
+                [
+                  if (row[widget.kind.dateField] case final String date)
+                    _displayActivityTime(context, date),
+                  row['status'] ?? row['direction'],
+                  row['outcome'],
+                ].nonNulls.join(' · '),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(row, editable: editable, live: live),
+            ),
+        ],
+      ],
+    );
+  }
+
   Widget _filters() {
     final meeting = widget.kind == CrmEngagementKind.meetings;
     return ExpansionTile(
@@ -372,6 +418,30 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
     appBar: AppBar(
       title: Text(widget.kind.title),
       actions: [
+        PopupMenuButton<String>(
+          tooltip: 'Group activities',
+          icon: const Icon(Icons.view_agenda_outlined),
+          initialValue: _groupBy ?? '',
+          onSelected: (value) =>
+              setState(() => _groupBy = value.isEmpty ? null : value),
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: '', child: Text('No grouping')),
+            if (widget.kind == CrmEngagementKind.meetings)
+              const PopupMenuItem(
+                value: 'status',
+                child: Text('Group by status'),
+              )
+            else
+              const PopupMenuItem(
+                value: 'direction',
+                child: Text('Group by direction'),
+              ),
+            const PopupMenuItem(
+              value: 'outcome',
+              child: Text('Group by outcome'),
+            ),
+          ],
+        ),
         IconButton(
           tooltip: 'Refresh activities',
           onPressed: () => _showPage(_page, reconnect: true),
@@ -445,30 +515,10 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
                                   : 'No matching activities.',
                             ),
                           )
-                        : ListView.builder(
-                            itemCount: rows.length,
-                            itemBuilder: (context, index) {
-                              final row = rows[index];
-                              return ListTile(
-                                title: Text(_title(row)),
-                                subtitle: Text(
-                                  [
-                                    if (row[widget.kind.dateField] is String)
-                                      _displayActivityTime(
-                                        context,
-                                        row[widget.kind.dateField] as String,
-                                      ),
-                                    row['status'] ?? row['direction'],
-                                  ].nonNulls.join(' · '),
-                                ),
-                                trailing: const Icon(Icons.chevron_right),
-                                onTap: () => _open(
-                                  row,
-                                  editable: canEdit,
-                                  live: result.live,
-                                ),
-                              );
-                            },
+                        : _activityList(
+                            rows,
+                            editable: canEdit,
+                            live: result.live,
                           ),
                   ),
                   if (_page > 1 || pages > 1)
