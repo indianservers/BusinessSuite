@@ -39,7 +39,12 @@ class _CrmCalendarIntegrationsPageState
     return (response['items'] as List).cast<Json>();
   }
 
-  Future<void> _change(String method, String path, {Json? data}) async {
+  Future<void> _change(
+    String method,
+    String path, {
+    Json? data,
+    String? syncAfter,
+  }) async {
     if (_busy || _session != widget.api.sessionRevision) return;
     setState(() {
       _busy = true;
@@ -56,8 +61,19 @@ class _CrmCalendarIntegrationsPageState
               )
               as Json;
       if (!mounted || _session != widget.api.sessionRevision) return;
+      if (syncAfter != null) {
+        setState(() => _message = 'Conflict choice saved.');
+        await widget.api.request(
+          'POST',
+          syncAfter,
+          scopeHeaders: widget.headers,
+        );
+        if (!mounted || _session != widget.api.sessionRevision) return;
+      }
       setState(() {
         _message = switch (method) {
+          _ when syncAfter != null =>
+            'Conflict choice saved and sync requested.',
           'DELETE' => 'Calendar disconnected.',
           'PUT' => 'Sync settings saved.',
           _ when path.endsWith('/connect') => 'Development calendar connected.',
@@ -70,11 +86,147 @@ class _CrmCalendarIntegrationsPageState
       });
     } on ApiFailure catch (error) {
       if (mounted && _session == widget.api.sessionRevision) {
-        setState(() => _error = error.message);
+        setState(() {
+          _error = error.message;
+          if (syncAfter != null) _connections = _load();
+        });
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _reviewConflicts(int id) async {
+    final base = '$_path/$id';
+    final response = widget.api.request(
+      'GET',
+      '$base/conflicts',
+      scopeHeaders: widget.headers,
+    );
+    final choice = await showModalBottomSheet<(int, String)>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        child: FutureBuilder(
+          future: response,
+          builder: (context, snapshot) {
+            if (_session != widget.api.sessionRevision) {
+              return const SizedBox.shrink();
+            }
+            if (snapshot.hasError) {
+              return Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text('${snapshot.error}'),
+              );
+            }
+            if (!snapshot.hasData) {
+              return const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            final items = ((snapshot.requireData as Json)['items'] as List)
+                .cast<Json>();
+            return ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  'Calendar conflicts',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                if (items.isEmpty)
+                  const Text('No calendar conflicts to review.'),
+                for (final item in items)
+                  if (item['id'] case final int conflictId)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _conflictVersion(
+                              'Business Suite',
+                              item['local'] as Json? ?? {},
+                            ),
+                            _conflictVersion(
+                              'External calendar',
+                              item['remote'] as Json? ?? {},
+                            ),
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                OutlinedButton(
+                                  onPressed: () => Navigator.pop(context, (
+                                    conflictId,
+                                    'local',
+                                  )),
+                                  child: const Text(
+                                    'Keep Business Suite version',
+                                  ),
+                                ),
+                                OutlinedButton(
+                                  onPressed: () => Navigator.pop(context, (
+                                    conflictId,
+                                    'remote',
+                                  )),
+                                  child: const Text('Keep calendar version'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    await _change(
+      'POST',
+      '$base/conflicts/${choice.$1}',
+      data: {'keep': choice.$2},
+      syncAfter: '$base/sync',
+    );
+  }
+
+  Widget _conflictVersion(String label, Json version) {
+    String? date(Object? value) => switch (value) {
+      String text => DateTime.tryParse(text)?.toLocal().toString() ?? text,
+      {'dateTime': final String time} =>
+        DateTime.tryParse(time)?.toLocal().toString() ?? time,
+      {'date': final String day} => day,
+      _ => null,
+    };
+    final deleted =
+        version['deleted'] == true ||
+        version['isCancelled'] == true ||
+        version['status'] == 'cancelled' ||
+        version.containsKey('@removed');
+    final title =
+        version['title'] ??
+        version['summary'] ??
+        version['subject'] ??
+        'Untitled event';
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(label),
+      subtitle: Text(
+        deleted
+            ? 'Deleted'
+            : [
+                title,
+                date(version['start']),
+                date(version['end']),
+                version['description'],
+              ].nonNulls.join('\n'),
+      ),
+    );
   }
 
   Future<void> _disconnect(int id, String name) async {
@@ -161,7 +313,12 @@ class _CrmCalendarIntegrationsPageState
                 Text('Last sync ${DateTime.tryParse(time)?.toLocal() ?? time}'),
               if (sync['lastError'] case final String error) Text(error),
               if (sync['conflicts'] case final int count when count > 0)
-                Text('$count calendar conflicts need review in the web app.'),
+                OutlinedButton(
+                  onPressed: _busy ? null : () => _reviewConflicts(id),
+                  child: Text(
+                    'Review $count calendar ${count == 1 ? 'conflict' : 'conflicts'}',
+                  ),
+                ),
               OutlinedButton(
                 onPressed: _busy ? null : () => _change('POST', syncPath),
                 child: const Text('Sync now'),

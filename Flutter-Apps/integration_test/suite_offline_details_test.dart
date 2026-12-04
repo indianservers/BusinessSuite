@@ -362,7 +362,9 @@ void main() {
     const syncPath = '/crm/meetings/17/sync';
     const integrationsPath = '/crm/calendar-integrations';
     const providerSyncPath = '$integrationsPath/12/sync';
+    const conflictsPath = '$integrationsPath/12/conflicts';
     var automaticSync = true;
+    String? keptVersion;
     String? syncStatus;
     final scope = jsonEncode([
       'https://example.test/agenda-${DateTime.now().microsecondsSinceEpoch}',
@@ -397,6 +399,7 @@ void main() {
             return response({'items': [
               {'id': 12, 'provider': 'google', 'connected': true, 'sync': {
                 'enabled': automaticSync, 'importTarget': 'crm',
+                'conflicts': keptVersion == null ? 1 : 0,
               }},
             ]});
           }
@@ -406,6 +409,18 @@ void main() {
           }
           if (request.path == providerSyncPath && request.method == 'POST') {
             return response({'imported': 2, 'exported': 1});
+          }
+          if (request.path == conflictsPath) {
+            return response({'items': [
+              {'id': 50, 'module': 'crm',
+                'local': {'title': 'Local renewal review'},
+                'remote': {'subject': 'Updated renewal review'},
+              },
+            ]});
+          }
+          if (request.path == '$conflictsPath/50' && request.method == 'POST') {
+            keptVersion = request.data['keep'] as String;
+            return response({'queued': true});
           }
           return response({
             'items': [
@@ -584,6 +599,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2 imported, 1 exported.'), findsOneWidget);
     expect(requests.where((request) => request.path == providerSyncPath).map((request) => request.method), ['PUT', 'POST']);
+    await tester.ensureVisible(find.text('Review 1 calendar conflict'));
+    await tester.tap(find.text('Review 1 calendar conflict'));
+    await tester.pumpAndSettle();
+    expect(find.text('Local renewal review'), findsOneWidget);
+    expect(find.text('Updated renewal review'), findsOneWidget);
+    await tester.tap(find.text('Keep calendar version'));
+    await tester.pumpAndSettle();
+    expect(keptVersion, 'remote');
+    expect(find.text('Conflict choice saved and sync requested.'), findsOneWidget);
+    expect(find.text('Review 1 calendar conflict'), findsNothing);
+    expect(requests.where((request) => request.path == providerSyncPath).map((request) => request.method), ['PUT', 'POST', 'POST']);
   });
 
   testWidgets('Android reopens a synced ticket offline with the confirmed data', (
