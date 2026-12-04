@@ -11,6 +11,8 @@ import 'crm_engagements_page.dart';
 
 enum _CalendarView { agenda, week, month }
 
+enum _CalendarAction { edit, complete }
+
 enum _CalendarItemKind {
   tasks('Create task', 'Edit task', null),
   meetings('Schedule meeting', 'Edit meeting', CrmEngagementKind.meetings),
@@ -426,7 +428,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
         kind != null &&
         id is int &&
         (_manageable?.contains(kind) ?? false);
-    final edit = await showModalBottomSheet<bool>(
+    final action = await showModalBottomSheet<_CalendarAction>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -456,12 +458,21 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                 ListTile(title: Text(label), subtitle: Text('${event[key]}')),
             if (editable)
               FilledButton(
-                onPressed: () => Navigator.pop(context, true),
+                onPressed: () => Navigator.pop(context, _CalendarAction.edit),
                 child: Text(kind.editLabel),
+              ),
+            if (editable &&
+                kind == _CalendarItemKind.tasks &&
+                '${event['status']}'.toLowerCase() != 'completed')
+              OutlinedButton.icon(
+                onPressed: () =>
+                    Navigator.pop(context, _CalendarAction.complete),
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text('Mark complete'),
               ),
             if (queueable)
               FilledButton(
-                onPressed: () => Navigator.pop(context, true),
+                onPressed: () => Navigator.pop(context, _CalendarAction.edit),
                 child: Text(switch (kind) {
                   _CalendarItemKind.tasks => 'Reschedule task offline',
                   _CalendarItemKind.calls => 'Reschedule call offline',
@@ -472,7 +483,11 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
         ),
       ),
     );
-    if (edit != true || !mounted || _session != widget.api.sessionRevision) {
+    if (action == null || !mounted || _session != widget.api.sessionRevision) {
+      return;
+    }
+    if (action == _CalendarAction.complete && id is int) {
+      await _completeTask(id);
       return;
     }
     if (editable) {
@@ -507,6 +522,35 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
           ).showSnackBar(SnackBar(content: Text('$error')));
         }
       }
+    }
+  }
+
+  Future<void> _completeTask(int id) async {
+    if (_openingEditor) return;
+    setState(() => _openingEditor = true);
+    try {
+      await widget.api.request(
+        'PATCH',
+        '/crm/tasks/$id',
+        scopeHeaders: widget.headers,
+        data: {
+          'status': 'Completed',
+          'completed_at': DateTime.now().toUtc().toIso8601String(),
+        },
+      );
+      if (mounted && _session == widget.api.sessionRevision) {
+        setState(() {
+          _events = _load();
+        });
+      }
+    } on ApiFailure catch (error) {
+      if (mounted && _session == widget.api.sessionRevision) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _openingEditor = false);
     }
   }
 

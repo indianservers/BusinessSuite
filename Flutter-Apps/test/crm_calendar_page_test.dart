@@ -16,6 +16,7 @@ void main() {
       const tasks = '/crm/tasks';
       final requests = <RequestOptions>[];
       var taskAttempts = 0;
+      var taskStatus = 'Open';
       final api = ApiClient(
         baseUrl: 'https://example.test/api/v1',
         store: MemoryStore(),
@@ -42,6 +43,7 @@ void main() {
                     'recordId': 11,
                     'source': 'tasks',
                     'title': 'Review renewal',
+                    'status': taskStatus,
                     'start': DateTime(
                       2026,
                       11,
@@ -77,7 +79,11 @@ void main() {
                   15,
                 ).toUtc().toIso8601String(),
               }),
-              ('PATCH', '/crm/tasks/11') => response({'id': 11}),
+              ('PATCH', '/crm/tasks/11') => response({
+                'id': 11,
+                'status': taskStatus =
+                    request.data['status'] as String? ?? taskStatus,
+              }),
               _ => throw StateError('Unexpected request ${request.path}'),
             };
           }),
@@ -186,6 +192,21 @@ void main() {
         requests.where((request) => request.path == calendar),
         hasLength(5),
       );
+      await tester.tap(find.text('Review renewal'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Mark complete'));
+      await tester.tap(find.text('Mark complete'));
+      await tester.pumpAndSettle();
+      final completion = requests.lastWhere((r) => r.method == 'PATCH');
+      expect(completion.path, '/crm/tasks/11');
+      expect(completion.data['status'], 'Completed');
+      expect(
+        DateTime.parse(completion.data['completed_at'] as String).isUtc,
+        isTrue,
+      );
+      await tester.tap(find.text('Review renewal'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mark complete'), findsNothing);
       expect(
         requests.map((request) => request.headers['X-Suite-Branch']),
         everyElement('6'),
