@@ -713,6 +713,12 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           _ticketPermissions,
           allowOffline: true,
         ),
+        canCreateCalendarActivities: _canWriteCrm(access, 'create', const {
+          'crm_activities_manage', 'crm_manage', 'crm_admin',
+        }),
+        canEditCalendarActivities: _canWriteCrm(access, 'edit', const {
+          'crm_activities_manage', 'crm_manage', 'crm_admin',
+        }),
         canEditTickets: _canWriteCrm(
           access,
           'edit',
@@ -1744,6 +1750,8 @@ class _SuiteRecords extends StatefulWidget {
     this.canCreateFollowUps = false,
     this.canCreateContacts = false,
     this.canCreateTickets = false,
+    this.canCreateCalendarActivities = false,
+    this.canEditCalendarActivities = false,
     this.canEditTickets = false,
     this.canEditContacts = false,
     this.canMoveDeals = false,
@@ -1789,6 +1797,8 @@ class _SuiteRecords extends StatefulWidget {
   final bool canEditFollowUps, canAssignFollowUps, canCreateFollowUps;
   final bool canCreateContacts;
   final bool canCreateTickets;
+  final bool canCreateCalendarActivities;
+  final bool canEditCalendarActivities;
   final bool canEditTickets;
   final bool canEditContacts;
   final bool canMoveDeals;
@@ -3372,6 +3382,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                         offline: _offlineOnly || _usedSavedFallback,
                       )
                     : CrmCalendarPage(
+                        allowCreate: widget.canCreateCalendarActivities,
+                        allowEdit: widget.canEditCalendarActivities,
                         api: widget.controller.api,
                         userId: widget.controller.user?.id,
                         cacheScope: widget.cachePrefix,

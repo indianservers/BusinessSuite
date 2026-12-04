@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
+import 'crm_engagements_page.dart';
 
 enum _CalendarView { agenda, week, month }
 
@@ -15,6 +18,8 @@ class CrmCalendarPage extends StatefulWidget {
     this.offline = false,
     this.userId,
     this.initialDate,
+    this.allowCreate = false,
+    this.allowEdit = false,
   });
 
   final ApiClient api;
@@ -23,6 +28,8 @@ class CrmCalendarPage extends StatefulWidget {
   final bool offline;
   final int? userId;
   final DateTime? initialDate;
+  final bool allowCreate;
+  final bool allowEdit;
 
   @override
   State<CrmCalendarPage> createState() => _CrmCalendarPageState();
@@ -49,6 +56,9 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
   String _type = '';
   String _status = '';
   bool _mine = false;
+  bool _openingEditor = false;
+  Set<CrmEngagementKind>? _manageable;
+  Future<void>? _checkingPermissions;
 
   DateTime _shift(DateTime day, int days) =>
       DateTime(day.year, day.month, day.day + days);
@@ -70,7 +80,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     }
   }
 
-  Future<({Json? record, bool live})> _load() {
+  Future<({Json? record, bool live})> _load() async {
     final generation = ++_generation;
     final range = _range;
     final start = range.start.toUtc().toIso8601String();
@@ -81,7 +91,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     final scope = widget.cacheScope;
     final branch = widget.headers['X-Suite-Branch'] ?? '';
     final prefix = scope == null ? null : '$scope:$_path:$branch:';
-    return loadCrmDetail(
+    final result = await loadCrmDetail(
       api: widget.api,
       path: _path,
       scope: scope,
@@ -106,11 +116,45 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
         }
       },
     );
+    if (result.live &&
+        (widget.allowCreate || widget.allowEdit) &&
+        _manageable == null &&
+        _checkingPermissions == null) {
+      unawaited(_checkingPermissions = _checkPermissions());
+    }
+    return result;
+  }
+
+  Future<void> _checkPermissions() async {
+    try {
+      final data =
+          await widget.api.request(
+                'GET',
+                '/crm/engagements/permissions',
+                scopeHeaders: widget.headers,
+              )
+              as Json;
+      if (mounted && _session == widget.api.sessionRevision) {
+        setState(() {
+          _manageable = {
+            for (final kind in CrmEngagementKind.values)
+              if ((data[kind.name] as Json?)?['manage'] == true) kind,
+          };
+        });
+      }
+    } catch (_) {
+      // A permission lookup failure leaves the calendar available for reading.
+    } finally {
+      _checkingPermissions = null;
+    }
   }
 
   void _openDay(DateTime day, {bool reconnect = false}) => setState(() {
     _day = DateUtils.dateOnly(day);
-    if (reconnect) _offline = false;
+    if (reconnect) {
+      _offline = false;
+      _manageable = null;
+    }
     _status = '';
     _cached = null;
     _events = _load();
@@ -247,38 +291,103 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     _ => Icons.event_note,
   };
 
-  Future<void> _showEvent(Json event) => showModalBottomSheet(
-    context: context,
-    showDragHandle: true,
-    builder: (context) => SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text(
-            '${event['title']}',
-            style: Theme.of(context).textTheme.titleLarge,
+  Future<void> _openEditor(CrmEngagementKind kind, {int? id}) async {
+    if (_openingEditor || _session != widget.api.sessionRevision) return;
+    final day = _day;
+    setState(() => _openingEditor = true);
+    try {
+      final record = id == null
+          ? null
+          : await widget.api.request(
+                  'GET',
+                  '${kind.endpoint}/$id',
+                  scopeHeaders: widget.headers,
+                )
+                as Json;
+      if (!mounted || _session != widget.api.sessionRevision) return;
+      final saved = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => CrmEngagementForm(
+            api: widget.api,
+            cacheScope: widget.cacheScope,
+            kind: kind,
+            headers: widget.headers,
+            record: record,
+            initialStart: DateTime(day.year, day.month, day.day, 10),
           ),
-          if (_time(event['start']) case final String start)
-            ListTile(
-              leading: const Icon(Icons.schedule),
-              title: Text(start),
-              subtitle: event['end'] == event['start']
-                  ? null
-                  : Text('Ends ${_time(event['end']) ?? ''}'),
+        ),
+      );
+      if (saved == true && mounted && _session == widget.api.sessionRevision) {
+        _openDay(_day);
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _openingEditor = false);
+    }
+  }
+
+  Future<void> _showEvent(Json event, {required bool live}) async {
+    final kind = switch (event['source']) {
+      'calls' => CrmEngagementKind.calls,
+      'meetings' => CrmEngagementKind.meetings,
+      _ => null,
+    };
+    final id = event['recordId'];
+    final editable =
+        live &&
+        widget.allowEdit &&
+        !_openingEditor &&
+        kind != null &&
+        id is int &&
+        (_manageable?.contains(kind) ?? false);
+    final edit = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              '${event['title']}',
+              style: Theme.of(context).textTheme.titleLarge,
             ),
-          for (final (key, label) in const [
-            ('category', 'Type'),
-            ('status', 'Status'),
-            ('externalProvider', 'Calendar provider'),
-            ('syncStatus', 'Sync status'),
-          ])
-            if (event[key] != null && '${event[key]}'.isNotEmpty)
-              ListTile(title: Text(label), subtitle: Text('${event[key]}')),
-        ],
+            if (_time(event['start']) case final String start)
+              ListTile(
+                leading: const Icon(Icons.schedule),
+                title: Text(start),
+                subtitle: event['end'] == event['start']
+                    ? null
+                    : Text('Ends ${_time(event['end']) ?? ''}'),
+              ),
+            for (final (key, label) in const [
+              ('category', 'Type'),
+              ('status', 'Status'),
+              ('externalProvider', 'Calendar provider'),
+              ('syncStatus', 'Sync status'),
+            ])
+              if (event[key] != null && '${event[key]}'.isNotEmpty)
+                ListTile(title: Text(label), subtitle: Text('${event[key]}')),
+            if (editable)
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(
+                  kind == CrmEngagementKind.meetings
+                      ? 'Edit meeting'
+                      : 'Edit call',
+                ),
+              ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+    if (edit == true && mounted && editable) await _openEditor(kind, id: id);
+  }
 
   Widget _list(Json? record, {required bool live, required bool refreshing}) {
     final events = (record?['items'] as List? ?? []).cast<Json>();
@@ -304,11 +413,34 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     }
     final hasGrid = _view != _CalendarView.agenda;
     final rows = hasGrid ? byDay[_day] ?? const <Json>[] : filtered;
+    final manageable = _manageable ?? const <CrmEngagementKind>{};
     return Column(
       children: [
         if (!live && record != null)
           Text(
             refreshing ? 'Saved agenda · refreshing' : 'Saved agenda · offline',
+          ),
+        if (live && widget.allowCreate && manageable.isNotEmpty)
+          PopupMenuButton<CrmEngagementKind>(
+            tooltip: 'Create calendar item',
+            enabled: !_openingEditor,
+            onSelected: _openEditor,
+            itemBuilder: (context) => [
+              if (manageable.contains(CrmEngagementKind.meetings))
+                const PopupMenuItem(
+                  value: CrmEngagementKind.meetings,
+                  child: Text('Schedule meeting'),
+                ),
+              if (manageable.contains(CrmEngagementKind.calls))
+                const PopupMenuItem(
+                  value: CrmEngagementKind.calls,
+                  child: Text('Log call'),
+                ),
+            ],
+            child: const Padding(
+              padding: EdgeInsets.all(8),
+              child: Text('Create calendar item'),
+            ),
           ),
         ExpansionTile(
           title: const Text('Calendar filters'),
@@ -377,7 +509,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                   ].nonNulls.join(' · '),
                 ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => _showEvent(row),
+                onTap: () => _showEvent(row, live: live),
               );
             },
           ),

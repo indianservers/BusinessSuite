@@ -192,7 +192,7 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
   Future<void> _edit([Json? record]) async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => _EngagementForm(
+        builder: (_) => CrmEngagementForm(
           cacheScope: widget.cacheScope,
           api: widget.api,
           kind: widget.kind,
@@ -610,13 +610,15 @@ class _RelatedActivityRecord extends StatelessWidget {
   );
 }
 
-class _EngagementForm extends StatefulWidget {
-  const _EngagementForm({
+class CrmEngagementForm extends StatefulWidget {
+  const CrmEngagementForm({
+    super.key,
     required this.cacheScope,
     required this.api,
     required this.kind,
     required this.headers,
     this.record,
+    this.initialStart,
   });
 
   final ApiClient api;
@@ -624,16 +626,18 @@ class _EngagementForm extends StatefulWidget {
   final Map<String, String> headers;
   final Json? record;
   final String? cacheScope;
+  final DateTime? initialStart;
 
   @override
-  State<_EngagementForm> createState() => _EngagementFormState();
+  State<CrmEngagementForm> createState() => _EngagementFormState();
 }
 
-class _EngagementFormState extends State<_EngagementForm> {
+class _EngagementFormState extends State<CrmEngagementForm> {
   final _form = GlobalKey<FormState>();
   late final _session = widget.api.sessionRevision;
   final _values = <String, String>{};
-  late DateTime _start = _date(widget.kind.dateField) ?? DateTime.now();
+  late DateTime _start =
+      _date(widget.kind.dateField) ?? widget.initialStart ?? DateTime.now();
   late DateTime _end =
       _date('end_time') ?? _start.add(const Duration(hours: 1));
   late String _direction = '${widget.record?['direction'] ?? 'Outbound'}';
