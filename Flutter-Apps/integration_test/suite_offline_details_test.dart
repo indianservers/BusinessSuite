@@ -141,6 +141,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(subject, findsOneWidget);
     expect(find.text('Resolved'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'newer warranty');
+    await tester.tap(find.byTooltip('Submit ticket search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Newer warranty request'), findsOneWidget);
+    expect(subject, findsNothing);
     expect(requests, hasLength(1));
   });
 
@@ -2488,6 +2495,12 @@ void main() {
     }
 
     Future<void> checkReports(bool offline) async {
+      Future<void> back() async {
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator).last);
+        expect(await navigator.maybePop(), isTrue);
+        await tester.pumpAndSettle();
+      }
+
       final controller = AppController(api, suiteLogin: true)
         ..loading = false
         ..user = user
@@ -2511,8 +2524,7 @@ void main() {
           expect(find.text('Packaging board'), findsOneWidget);
           expect(find.textContaining('Warehouse Component store'), findsOneWidget);
           expect(find.textContaining('Quantity 12'), findsOneWidget);
-          await tester.pageBack();
-          await tester.pumpAndSettle();
+          await back();
         }
         if (screen == 'Bills of Materials' && !offline) {
           await tap(find.byTooltip('Create BOM'));
@@ -2575,8 +2587,7 @@ void main() {
           expect(productionPosts.last.data, productionPosts.first.data);
           expect(productionPosts.last.data['completed_quantity'], '4');
           expect(find.byTooltip('Post production for MFG-53'), findsNothing);
-          await tester.pageBack();
-          await tester.pumpAndSettle();
+          await back();
         }
         if (screen == 'Bills of Materials') {
           expect(find.text('Carton kit'), findsOneWidget);
@@ -2622,11 +2633,9 @@ void main() {
           expect(find.text('2026-12-02'), findsOneWidget);
           expect(find.widgetWithText(ListTile, 'Completed quantity'), findsOneWidget);
           expect(find.text('completed'), findsOneWidget);
-          await tester.pageBack();
-          await tester.pumpAndSettle();
+          await back();
         }
-        await tester.pageBack();
-        await tester.pumpAndSettle();
+        await back();
       }
       await tap(find.byTooltip('Price Lists'));
       expect(find.text('Wholesale rates'), findsOneWidget);
@@ -2664,8 +2673,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(savedPriceList, findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      await back();
       await tap(find.byTooltip('Warehouses'));
       await tap(find.byTooltip('Warehouse Stock'));
       for (final (branch, other, value) in [
@@ -2680,26 +2688,20 @@ void main() {
         expect(find.text('Inventory Valuation · $branch'), findsOneWidget);
         expect(find.textContaining('Stock value $value INR'), findsOneWidget);
         expect(find.text('$other warehouse item'), findsNothing);
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-        await tester.pageBack();
-        await tester.pumpAndSettle();
+        await back();
+        await back();
       }
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      await back();
+      await back();
       await tap(find.byTooltip('Low stock alerts'));
       for (final (branch, other) in [('North', 'South'), ('South', 'North')]) {
         await tap(find.byTooltip('Choose inventory branch'));
         await tap(find.text(branch));
         expect(find.text('$branch alert'), findsOneWidget);
         expect(find.text('$other alert'), findsNothing);
-        await tester.pageBack();
-        await tester.pumpAndSettle();
+        await back();
       }
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      await back();
       await tap(find.byTooltip('Stock Summary'));
       for (final (branch, other) in [('North', 'South'), ('South', 'North')]) {
         await tap(find.byTooltip('Choose inventory branch'));
@@ -2712,11 +2714,9 @@ void main() {
           expect(find.text('$report · $branch'), findsOneWidget);
           expect(find.text('$branch activity item'), findsOneWidget);
           expect(find.text('$other activity item'), findsNothing);
-          await tester.pageBack();
-          await tester.pumpAndSettle();
+          await back();
         }
-        await tester.pageBack();
-        await tester.pumpAndSettle();
+        await back();
       }
       for (final report in InventoryStockReceipts.activityReports.values) {
         await tap(find.byTooltip('Stock activity reports'));
@@ -2730,8 +2730,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        await tester.pageBack();
-        await tester.pumpAndSettle();
+        await back();
       }
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

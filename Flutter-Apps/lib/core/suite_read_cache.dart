@@ -249,14 +249,10 @@ class SuiteReadCache {
     required Json ticket,
   }) async {
     final id = ticket['id'];
-    final confirmedAt = DateTime.tryParse(
-      '${ticket['updated_at'] ?? ticket['created_at'] ?? ''}',
-    );
+    final confirmedAt = _ticketRevision(ticket);
     if (id is! int || confirmedAt == null) return;
     bool isNewer(Json row) {
-      final current = DateTime.tryParse(
-        '${row['updated_at'] ?? row['created_at'] ?? ''}',
-      );
+      final current = _ticketRevision(row);
       return current?.isAfter(confirmedAt) ?? false;
     }
 
@@ -283,24 +279,11 @@ class SuiteReadCache {
         final query =
             jsonDecode(Uri.decodeComponent(key.substring(listPrefix.length)))
                 as Json;
-        final status = query['status'];
-        final term = '${query['search'] ?? ''}'.toLowerCase();
-        final matches =
-            (status == null || status == ticket['status']) &&
-            (term.isEmpty ||
-                [
-                  'ticket_number',
-                  'subject',
-                  'description',
-                  'priority',
-                  'status',
-                  'category',
-                  'source',
-                ].any(
-                  (field) =>
-                      '${ticket[field] ?? ''}'.toLowerCase().contains(term),
-                ));
-        if (matches) {
+        if (_ticketMatches(
+          ticket,
+          query['status'] as String?,
+          '${query['search'] ?? ''}',
+        )) {
           items[index] = ticket;
         } else {
           items.removeAt(index);
@@ -320,6 +303,116 @@ class SuiteReadCache {
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
+  }
+
+  static DateTime? _ticketRevision(Json ticket) =>
+      _ticketTime(ticket['updated_at'] ?? ticket['created_at']);
+
+  static DateTime? _ticketTime(Object? value) {
+    if (value is! String) return null;
+    final time = DateTime.tryParse(value);
+    return time == null || time.isUtc ? time : DateTime.tryParse('${value}Z');
+  }
+
+  static bool _ticketMatches(Json row, String? status, String search) {
+    final term = search.toLowerCase();
+    return (status == null || status == row['status']) &&
+        (term.isEmpty ||
+            const [
+              'ticket_number',
+              'subject',
+              'description',
+              'priority',
+              'status',
+              'category',
+              'source',
+            ].any(
+              (field) => '${row[field] ?? ''}'.toLowerCase().contains(term),
+            ));
+  }
+
+  static Future<Json?> searchSavedTickets(
+    String prefix, {
+    required String search,
+    required String? status,
+    required int page,
+    required int pageSize,
+  }) async {
+    final snapshots = await (await _open()).query(
+      'snapshots',
+      columns: ['rows'],
+      where: 'substr(scope, 1, length(?)) = ? AND saved_at >= ?',
+      whereArgs: [
+        prefix,
+        prefix,
+        DateTime.now().subtract(_retention).millisecondsSinceEpoch,
+      ],
+      orderBy: 'saved_at DESC',
+    );
+    if (snapshots.isEmpty) return null;
+    final latest = <int, Json>{};
+    for (final snapshot in snapshots) {
+      final payload = (jsonDecode(snapshot['rows'] as String) as List)
+          .cast<Json>()
+          .firstOrNull;
+      for (final ticket in (payload?['items'] as List? ?? []).cast<Json>()) {
+        if (ticket['id'] case final int id) {
+          final previous = latest[id];
+          final older = previous == null ? null : _ticketRevision(previous);
+          final version = _ticketRevision(ticket);
+          if (previous == null ||
+              (version != null && (older == null || version.isAfter(older)))) {
+            latest[id] = ticket;
+          }
+        }
+      }
+    }
+    final rows =
+        latest.values
+            .where((row) => _ticketMatches(row, status, search))
+            .toList()
+          ..sort(_compareTickets);
+    return {
+      'items': rows.skip((page - 1) * pageSize).take(pageSize).toList(),
+      'pages': (rows.length + pageSize - 1) ~/ pageSize,
+    };
+  }
+
+  static int _compareTickets(Json left, Json right) {
+    int closed(Json row) =>
+        const {
+          'Resolved',
+          'Closed',
+          'Done',
+          'Completed',
+        }.contains(row['status'])
+        ? 1
+        : 0;
+    int priority(Json row) => switch (row['priority']) {
+      'Critical' || 'Urgent' => 0,
+      'High' => 1,
+      'Medium' || 'Normal' => 2,
+      'Low' => 3,
+      _ => 4,
+    };
+    final byClosed = closed(left).compareTo(closed(right));
+    if (byClosed != 0) return byClosed;
+    final byPriority = priority(left).compareTo(priority(right));
+    if (byPriority != 0) return byPriority;
+    final leftDue = _ticketTime(left['due_date']);
+    final rightDue = _ticketTime(right['due_date']);
+    final byDue = leftDue == null
+        ? (rightDue == null ? 0 : 1)
+        : (rightDue == null ? -1 : leftDue.compareTo(rightDue));
+    if (byDue != 0) return byDue;
+    final byCreation =
+        (_ticketTime(right['created_at'])?.millisecondsSinceEpoch ?? 0)
+            .compareTo(
+              _ticketTime(left['created_at'])?.millisecondsSinceEpoch ?? 0,
+            );
+    return byCreation != 0
+        ? byCreation
+        : (right['id'] as int).compareTo(left['id'] as int);
   }
 
   static Future<List<Json>?> readPages(String scope) async {

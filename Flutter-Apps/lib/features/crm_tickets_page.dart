@@ -7,6 +7,7 @@ import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/crm_ticket_drafts.dart';
 import '../core/models.dart';
+import '../core/suite_read_cache.dart';
 import 'crm_record_picker.dart';
 
 const _endpoint = CrmTicketDrafts.endpoint;
@@ -52,12 +53,13 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
   late var _pending = _drafts?.entries(_branch);
   bool _syncing = false;
   int _page = 1;
+  final _searchInput = TextEditingController();
   String _search = '';
   String _status = '';
   int _loadGeneration = 0;
   Json? _savedWhileRefreshing;
 
-  Future<({Json? record, bool live})> _load() {
+  Future<({Json? record, bool live})> _load() async {
     final generation = ++_loadGeneration;
     final session = _session;
     final query = <String, dynamic>{
@@ -69,7 +71,7 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
     final scope = widget.cacheScope;
     final branch = widget.headers['X-Suite-Branch'] ?? '';
     final prefix = scope == null ? null : '$scope:$_endpoint:$branch:';
-    return loadCrmDetail(
+    final result = await loadCrmDetail(
       api: widget.api,
       path: _endpoint,
       scope: scope,
@@ -92,6 +94,25 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
           ? null
           : () => clearCrmDetailSnapshots(prefix),
     );
+    final searching = query['search'] != '' || query.containsKey('status');
+    if (result.live || prefix == null || (result.record != null && !searching)) {
+      return result;
+    }
+    try {
+      final record = await SuiteReadCache.searchSavedTickets(
+        prefix,
+        search: query['search'] as String,
+        status: query['status'] as String?,
+        page: query['page'] as int,
+        pageSize: query['per_page'] as int,
+      );
+      if (record != null && widget.api.sessionRevision == session) {
+        return (record: record, live: false);
+      }
+    } catch (_) {
+      // The exact ticket list remains usable if the wider cache cannot be read.
+    }
+    return result;
   }
 
   void _reload(int page) => setState(() {
@@ -100,6 +121,17 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
     _tickets = _load();
     _pending = _drafts?.entries(_branch);
   });
+
+  void _submitSearch(String value) {
+    _search = value.trim();
+    _reload(1);
+  }
+
+  @override
+  void dispose() {
+    _searchInput.dispose();
+    super.dispose();
+  }
 
   Future<void> _refresh() async {
     if (_syncing) return;
@@ -206,12 +238,20 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
           child: Column(
             children: [
               TextField(
+                controller: _searchInput,
                 textInputAction: TextInputAction.search,
-                decoration: const InputDecoration(labelText: 'Search tickets'),
-                onSubmitted: (value) {
-                  _search = value.trim();
-                  _reload(1);
-                },
+                decoration: InputDecoration(
+                  labelText: 'Search tickets',
+                  suffixIcon: IconButton(
+                    tooltip: 'Submit ticket search',
+                    onPressed: () {
+                      FocusScope.of(context).unfocus();
+                      _submitSearch(_searchInput.text);
+                    },
+                    icon: const Icon(Icons.search),
+                  ),
+                ),
+                onSubmitted: _submitSearch,
               ),
               DropdownButtonFormField<String>(
                 initialValue: _status,
