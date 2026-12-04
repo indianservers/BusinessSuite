@@ -35,6 +35,46 @@ class _LedgerFilePicker extends FilePickerPlatform {
 }
 
 void main() {
+  testWidgets('Finance clones a voucher and opens the separate draft', (
+    tester,
+  ) async {
+    const original = {'id': 7, 'voucher_number': 'V-007', 'status': 'posted'};
+    const copy = {'id': 8, 'voucher_number': 'V-008', 'status': 'draft'};
+    var clones = 0;
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        if (request.method == 'POST' && request.path == '/fam/vouchers/7/clone') {
+          clones++;
+          return response(copy, 201);
+        }
+        return switch ((request.method, request.path)) {
+          ('GET', '/fam/vouchers') => response({
+            'items': [original, if (clones > 0) copy],
+          }),
+          ('GET', '/fam/vouchers/7') => response(original),
+          ('GET', '/fam/vouchers/8') => response(copy),
+          _ => throw StateError(request.path),
+        };
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: FinanceVouchersPage(api: api, canCreate: true),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('V-007'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clone voucher'));
+    await tester.pumpAndSettle();
+    expect(clones, 0);
+    await tester.tap(find.text('Create draft copy'));
+    await tester.pumpAndSettle();
+    expect(clones, 1);
+    expect(find.text('V-008'), findsOneWidget);
+    expect(find.textContaining('· draft'), findsOneWidget);
+  });
+
   testWidgets('Stock Ledger pages and searches the shared inventory report', (
     tester,
   ) async {

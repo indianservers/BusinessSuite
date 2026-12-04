@@ -4293,6 +4293,7 @@ void main() {
       await waitFor(find.text('Journal'));
       await tester.pumpAndSettle();
       expect(find.text('Month-end accrual'), findsOneWidget);
+      expect(find.text('Clone voucher'), offline ? findsNothing : findsOneWidget);
       final ledger = find.text('Rent expense');
       await tester.scrollUntilVisible(
         ledger,

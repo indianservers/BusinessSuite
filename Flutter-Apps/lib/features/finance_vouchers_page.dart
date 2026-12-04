@@ -128,6 +128,7 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
     );
     var detail = loadDetail(offline: offline);
     var busy = false;
+    var cloneUnconfirmed = false;
     String? error;
     Future<void> refresh(BuildContext context, StateSetter update) async {
       if (widget.api.sessionRevision != revision) return;
@@ -198,6 +199,7 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
             title: Text(switch (action) {
               'cancel' => 'Cancel this voucher?',
               'reverse' => 'Reverse this posted voucher?',
+              'clone' => 'Clone this voucher?',
               _ => 'Post this voucher?',
             }),
             scrollable: true,
@@ -210,6 +212,7 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
                 Text(switch (action) {
                   'cancel' => 'The voucher will be marked as cancelled.',
                   'reverse' => 'This creates a linked reversal draft.',
+                  'clone' => 'This creates a separate voucher draft.',
                   _ => 'Posting records the entries in the ledger.',
                 }),
                 if (cancelling)
@@ -235,6 +238,7 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
                 child: Text(switch (action) {
                   'cancel' => 'Confirm cancellation',
                   'reverse' => 'Confirm reversal',
+                  'clone' => 'Create draft copy',
                   _ => 'Confirm posting',
                 }),
               ),
@@ -246,17 +250,36 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
             widget.api.sessionRevision != revision) {
           return;
         }
-        await widget.api.request(
+        final result = await widget.api.request(
           'POST',
           '$_path/$id/$action',
           data: cancelling ? {'reason': reason} : null,
           scopeHeaders: widget.scopeHeaders,
         );
+        if (action == 'clone') {
+          if (result is! Json ||
+              result['id'] is! int ||
+              result['id'] == id ||
+              result['status'] != 'draft') {
+            throw ApiFailure('Draft copy could not be confirmed.', 503);
+          }
+          if (!context.mounted) return;
+          await refresh(context, update);
+          if (context.mounted && widget.api.sessionRevision == revision) {
+            _open(result, false);
+          }
+          return;
+        }
         if (context.mounted) await refresh(context, update);
       } on ApiFailure catch (failure) {
         if (!context.mounted || widget.api.sessionRevision != revision) return;
         update(() {
           error = failure.message;
+          if (action == 'clone' &&
+              (failure.connectionFailure || (failure.status ?? 0) >= 500)) {
+            cloneUnconfirmed = true;
+            error = 'Draft copy could not be confirmed. Check the voucher register before trying again.';
+          }
           if (failure.connectionFailure ||
               (failure.status ?? 0) >= 500 ||
               failure.status == 409) {
@@ -393,6 +416,16 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
                               ? null
                               : () => change(context, update, data, 'reverse'),
                           child: const Text('Reverse voucher'),
+                        ),
+                      ),
+                    if (widget.canCreate && result.live)
+                      ListTile(
+                        title: OutlinedButton.icon(
+                          onPressed: busy || cloneUnconfirmed
+                              ? null
+                              : () => change(context, update, data, 'clone'),
+                          icon: const Icon(LucideIcons.copy),
+                          label: const Text('Clone voucher'),
                         ),
                       ),
                     ListTile(
