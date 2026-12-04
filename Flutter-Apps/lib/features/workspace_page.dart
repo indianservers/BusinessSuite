@@ -312,7 +312,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
   Future<void> _taskDetail(WorkTask summary) async {
     final workspaceId = c.selected?.id;
     FocusManager.instance.primaryFocus?.unfocus();
-    final task = await c.taskDetails(summary.id);
+    final task = _savedWorkspace ? summary : await c.taskDetails(summary.id);
     if (!mounted || task == null || c.selected?.id != workspaceId) return;
     var status = task.status;
     var saving = false;
@@ -324,6 +324,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, update) {
           final editable =
+              !_savedWorkspace &&
               c.selected?.id == workspaceId &&
               c.overview != null &&
               c.selected!.canEdit &&
@@ -425,7 +426,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
-                      onPressed: saving
+                      onPressed: saving || _savedWorkspace
                           ? null
                           : () async {
                               Navigator.pop(sheetContext);
@@ -452,6 +453,15 @@ class _WorkspacePageState extends State<WorkspacePage> {
     );
   }
 
+  bool get _savedWorkspace => c.offline || c.workspaceFromCache;
+
+  Future<void> _refresh() async {
+    await c.loadAccount(restoreOffline: true);
+    if (mounted && c.offline) {
+      await c.openWorkspaces(widget.notesCacheScope);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_workspaceId != c.selected?.id) {
@@ -472,7 +482,11 @@ class _WorkspacePageState extends State<WorkspacePage> {
         )
         .toList();
     final editable =
-        !c.loading && !c.busy && overview != null && c.selected!.canEdit;
+        !_savedWorkspace &&
+        !c.loading &&
+        !c.busy &&
+        overview != null &&
+        c.selected!.canEdit;
     return Scaffold(
       appBar: AppBar(
         title: const Text('KaryaFlow'),
@@ -495,7 +509,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
           ),
           IconButton(
             tooltip: 'PMS features',
-            onPressed: c.loading || c.busy || c.selected == null
+            onPressed:
+                _savedWorkspace || c.loading || c.busy || c.selected == null
                 ? null
                 : () async {
                     await Navigator.of(context).push(
@@ -511,12 +526,12 @@ class _WorkspacePageState extends State<WorkspacePage> {
           ),
           IconButton(
             tooltip: 'Join workspace',
-            onPressed: c.loading || c.busy ? null : _join,
+            onPressed: _savedWorkspace || c.loading || c.busy ? null : _join,
             icon: const Icon(Icons.group_add_outlined),
           ),
           IconButton(
             tooltip: 'Refresh workspaces',
-            onPressed: c.loading || c.busy ? null : c.loadAccount,
+            onPressed: c.loading || c.busy ? null : _refresh,
             icon: const Icon(Icons.refresh),
           ),
           IconButton(
@@ -578,12 +593,17 @@ class _WorkspacePageState extends State<WorkspacePage> {
                 content: Text(c.error!),
                 actions: [
                   TextButton(
-                    onPressed: c.loading || c.busy ? null : c.loadAccount,
+                    onPressed: c.loading || c.busy ? null : _refresh,
                     child: const Text('Retry'),
                   ),
                 ],
               ),
             if (c.loading || c.busy) const LinearProgressIndicator(),
+            if (_savedWorkspace)
+              const ListTile(
+                leading: Icon(Icons.wifi_off),
+                title: Text('Saved workspace · Read-only'),
+              ),
             Expanded(
               child: c.loading
                   ? const Center(child: Text('Loading your workspace…'))
@@ -622,7 +642,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                         ),
                         const SizedBox(height: 20),
                         OutlinedButton.icon(
-                          onPressed: c.busy
+                          onPressed: c.busy || _savedWorkspace
                               ? null
                               : () => Navigator.of(context).push(
                                   MaterialPageRoute<void>(
@@ -636,7 +656,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           label: const Text('Workspace people'),
                         ),
                         const SizedBox(height: 12),
-                        if (c.user!.canCreateWorkspace)
+                        if (!_savedWorkspace && c.user!.canCreateWorkspace)
                           OutlinedButton.icon(
                             onPressed: c.busy
                                 ? null
@@ -647,7 +667,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
                       ],
                     )
                   : RefreshIndicator(
-                      onRefresh: c.loadAccount,
+                      onRefresh: _refresh,
                       child: ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
                         keyboardDismissBehavior:
@@ -683,19 +703,23 @@ class _WorkspacePageState extends State<WorkspacePage> {
                                   trailing: IconButton(
                                     tooltip: 'Project features for ${p.name}',
                                     icon: const Icon(Icons.more_horiz),
-                                    onPressed: () async {
-                                      await Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) => PmsFeatureHub(
-                                            controller: c,
-                                            project: p,
-                                          ),
-                                        ),
-                                      );
-                                      if (c.selected != null) {
-                                        await c.selectWorkspace(c.selected!);
-                                      }
-                                    },
+                                    onPressed: _savedWorkspace
+                                        ? null
+                                        : () async {
+                                            await Navigator.of(context).push(
+                                              MaterialPageRoute<void>(
+                                                builder: (_) => PmsFeatureHub(
+                                                  controller: c,
+                                                  project: p,
+                                                ),
+                                              ),
+                                            );
+                                            if (c.selected != null) {
+                                              await c.selectWorkspace(
+                                                c.selected!,
+                                              );
+                                            }
+                                          },
                                   ),
                                   onTap: () => setState(() {
                                     _projectId = p.id;
@@ -778,7 +802,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
               icon: const Icon(Icons.add),
               label: Text(_tab == 0 ? 'Project' : 'Task'),
             )
-          : c.selected == null && c.user!.canCreateWorkspace && !c.loading
+          : !_savedWorkspace &&
+                c.selected == null &&
+                c.user!.canCreateWorkspace &&
+                !c.loading
           ? FloatingActionButton.extended(
               onPressed: () => _create('workspace'),
               icon: const Icon(Icons.add),

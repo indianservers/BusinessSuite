@@ -511,7 +511,8 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
                 'project_management',
               ])
                 key: {
-                  'enabled': _allowed(access, key) && grants.containsKey(key),
+                  'enabled': _allowed(access, key) &&
+                      (key == 'project_management' || grants.containsKey(key)),
                 },
             },
           },
@@ -631,10 +632,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
                 ),
         ),
       );
-      final workspace = controller.selected;
-      if (workspace != null && controller.overview == null) {
-        controller.selectWorkspace(workspace);
-      }
+      unawaited(controller.openWorkspaces(_localScope(access)));
       return;
     }
     final cache =
@@ -964,8 +962,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
             .where(
               (app) =>
                   !widget.controller.offline ||
-                  (app.title != 'Appointments' &&
-                      app.grant != 'project_management'),
+                  app.title != 'Appointments',
             )
             .toList();
         final favoriteKeys = _favorites ?? const <String>[];

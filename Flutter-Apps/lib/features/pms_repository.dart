@@ -11,9 +11,10 @@ class PmsRepository {
       (await api.request('GET', '$base/workspaces') as List)
           .map((e) => Workspace.fromJson(e as Json))
           .toList();
-  Future<Overview> overview(int id) async => Overview.fromJson(
-    await api.request('GET', '$base/workspaces/$id/overview') as Json,
-  );
+  Future<Json> overviewData(int id) async =>
+      await api.request('GET', '$base/workspaces/$id/overview') as Json;
+  Future<Overview> overview(int id) async =>
+      Overview.fromJson(await overviewData(id));
   Future<void> createWorkspace(String name) =>
       api.request('POST', '$base/workspaces', data: {'name': name});
   Future<void> createProject(int workspaceId, String name, String key) =>

@@ -55,6 +55,111 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android reopens saved projects and tasks from the offline dashboard', (
+    tester,
+  ) async {
+    const identity = {'id': 931, 'email': 'pms-offline@example.test'};
+    const workspace = {'id': 71, 'name': 'Studio workspace', 'role': 'Owner'};
+    const overview = {
+      'role': 'Owner',
+      'projects': [
+        {'id': 72, 'name': 'Studio launch', 'project_key': 'STUDIO'},
+      ],
+      'tasks': [
+        {
+          'id': 73,
+          'project_id': 72,
+          'task_key': 'STUDIO-1',
+          'title': 'Review launch checklist',
+          'status': 'To Do',
+          'priority': 'High',
+          'description': 'Confirm the launch checklist with the team.',
+        },
+      ],
+    };
+    var connected = true;
+    var changed = false;
+    final requests = <String>[];
+    final dio = Dio()..httpClientAdapter = FakeAdapter((request) async {
+      requests.add(request.path);
+      if (!connected) throw StateError('Offline request ${request.path}');
+      return switch (request.path) {
+        '/access/me' => response({
+          'companyId': 35,
+          'grants': {'project_management': {'enabled': true}},
+        }),
+        '/auth/me' => response(identity),
+        '/project-management/workspaces' => response([workspace]),
+        '/project-management/workspaces/71/overview' => response({
+          ...overview,
+          if (changed) 'tasks': [
+            {...(overview['tasks'] as List<Json>).single, 'status': 'Done'},
+          ],
+        }),
+        '/notifications/unread-count' => response({'unread': 0}),
+        '/access/launcher-preferences' => response({'favorites': []}),
+        _ => throw StateError('Unexpected request ${request.path}'),
+      };
+    });
+    final api = ApiClient(
+      baseUrl: 'https://pms-offline.example.test/api/v1',
+      store: MemoryStore(),
+      transport: dio,
+    );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> open(AppController controller) async {
+      await tester.pumpWidget(BusinessSuiteApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tap(find.text('KaryaFlow PMS'));
+      await tap(find.text('Studio launch'));
+      expect(find.text('Review launch checklist'), findsOneWidget);
+    }
+
+    final online = AppController(api, suiteLogin: true)
+      ..user = SessionUser.fromJson(identity)
+      ..loading = false
+      ..workspaces = [Workspace.fromJson(workspace)]
+      ..selected = Workspace.fromJson(workspace);
+    await open(online);
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+    expect(requests.where((path) => path.endsWith('/overview')), hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    connected = false;
+    final previousRequests = requests.length;
+    final offline = AppController(api, suiteLogin: true)
+      ..user = SessionUser.fromJson(identity)
+      ..loading = false
+      ..offline = true;
+    await open(offline);
+    expect(find.text('Saved workspace · Read-only'), findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsNothing);
+    await tap(find.text('Review launch checklist'));
+    expect(find.text('Confirm the launch checklist with the team.'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save status')).onPressed,
+      isNull,
+    );
+    expect(requests, hasLength(previousRequests));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    changed = true;
+    connected = true;
+    await tap(find.byTooltip('Refresh workspaces'));
+    expect(find.text('Saved workspace · Read-only'), findsNothing);
+    expect(find.text('STUDIO-1 · Done · High'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    online.dispose();
+    offline.dispose();
+  });
+
   final calendarChanges = ValueVariant({
     'task', 'call', 'meeting', 'completion', 'completion conflict',
   });

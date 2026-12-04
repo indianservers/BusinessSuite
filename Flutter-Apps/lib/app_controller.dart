@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'core/api_client.dart';
 import 'core/models.dart';
+import 'core/suite_read_cache.dart';
 import 'features/pms_repository.dart';
 
 class AppController extends ChangeNotifier {
@@ -22,6 +23,8 @@ class AppController extends ChangeNotifier {
   String? error, mfaToken;
   bool loading = true, busy = false;
   bool offline = false;
+  String? _workspaceCacheScope;
+  bool workspaceFromCache = false;
   int _revision = 0;
 
   void _reset() {
@@ -34,6 +37,50 @@ class AppController extends ChangeNotifier {
     loading = false;
     busy = false;
     offline = false;
+    _workspaceCacheScope = null;
+    workspaceFromCache = false;
+  }
+
+  Future<void> openWorkspaces(String? scope) async {
+    _workspaceCacheScope = scope;
+    final revision = _revision;
+    if (offline) {
+      List<Json>? rows;
+      try {
+        if (scope != null)
+          rows = await SuiteReadCache.read('$scope:pms:workspaces');
+      } catch (_) {
+        // Local storage may be unavailable.
+      }
+      if (revision != _revision || !offline) return;
+      workspaces = (rows ?? []).map(Workspace.fromJson).toList();
+      selected = workspaces.firstOrNull;
+      workspaceFromCache = true;
+      if (selected case final Workspace workspace) {
+        await selectWorkspace(workspace);
+      } else {
+        notifyListeners();
+      }
+      return;
+    }
+    await _rememberWorkspaces();
+    if (revision != _revision) return;
+    if (selected case final Workspace workspace) {
+      await selectWorkspace(workspace);
+    }
+  }
+
+  Future<void> _rememberWorkspaces() async {
+    final scope = _workspaceCacheScope;
+    if (scope == null) return;
+    try {
+      await SuiteReadCache.write('$scope:pms:workspaces', [
+        for (final workspace in workspaces)
+          {'id': workspace.id, 'name': workspace.name, 'role': workspace.role},
+      ]);
+    } catch (_) {
+      // A storage failure should not interrupt a live session.
+    }
   }
 
   Future<void> start() async {
@@ -96,7 +143,8 @@ class AppController extends ChangeNotifier {
 
   Future<void> loadAccount({bool restoreOffline = false}) async {
     final revision = ++_revision;
-    final refreshOverview = !suiteLogin || overview != null;
+    final refreshOverview =
+        !suiteLogin || overview != null || _workspaceCacheScope != null;
     loading = true;
     error = null;
     overview = null;
@@ -113,6 +161,8 @@ class AppController extends ChangeNotifier {
       selected =
           items.where((w) => w.id == previousId).firstOrNull ??
           items.firstOrNull;
+      await _rememberWorkspaces();
+      if (revision != _revision) return;
       if (refreshOverview && selected != null) await selectWorkspace(selected!);
     } catch (e) {
       if (revision == _revision) {
@@ -145,8 +195,42 @@ class AppController extends ChangeNotifier {
     loading = true;
     notifyListeners();
     try {
-      final result = await repository.overview(workspace.id);
+      final scope = _workspaceCacheScope;
+      final key = scope == null ? null : '$scope:pms:overview:${workspace.id}';
+      Json? data;
+      workspaceFromCache = offline;
+      if (!offline) {
+        try {
+          data = await repository.overviewData(workspace.id);
+          if (revision != _revision) return;
+          if (key != null) {
+            try {
+              await SuiteReadCache.write(key, [data]);
+            } catch (_) {
+              // The online response is still available.
+            }
+          }
+        } on ApiFailure catch (failure) {
+          if (revision != _revision) return;
+          if (!failure.connectionFailure) {
+            if (key != null && const {403, 404}.contains(failure.status)) {
+              try {
+                await SuiteReadCache.clear(key);
+              } catch (_) {
+                // Preserve the original access error.
+              }
+            }
+            rethrow;
+          }
+          workspaceFromCache = true;
+        }
+      }
+      if (data == null && key != null) {
+        data = (await SuiteReadCache.read(key))?.firstOrNull;
+      }
       if (revision != _revision) return;
+      if (data == null) return;
+      final result = Overview.fromJson(data);
       overview = result;
       selected = Workspace(workspace.id, workspace.name, result.role);
     } catch (e) {
