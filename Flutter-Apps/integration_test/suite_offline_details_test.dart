@@ -61,6 +61,7 @@ void main() {
     const scopeHeaders = {'X-Suite-Branch': '6'};
     final scope = 'agenda-${DateTime.now().microsecondsSinceEpoch}';
     final day = DateTime(2026, 11, 25);
+    final friday = DateTime(2026, 11, 27);
     final requests = <RequestOptions>[];
     final start = day.toUtc().toIso8601String();
     final end = DateTime(2026, 11, 26)
@@ -84,6 +85,16 @@ void main() {
                 'status': 'Scheduled',
                 'ownerId': 4,
               },
+              if (request.queryParameters['startDate'] != start)
+                {
+                  'id': 'calls:18',
+                  'title': 'Follow-up call',
+                  'start': friday.toUtc().toIso8601String(),
+                  'type': 'call',
+                  'category': 'Call',
+                  'status': 'Scheduled',
+                  'ownerId': 4,
+                },
             ],
           });
         }),
@@ -111,15 +122,43 @@ void main() {
     expect(requests.single.headers['X-Suite-Branch'], scopeHeaders['X-Suite-Branch']);
     expect(requests.single.queryParameters, {'startDate': start, 'endDate': end});
     await flushCrmDetailWrite('$scope:$path:6:$start');
+    String lastMoment(DateTime date) => date.toUtc()
+        .subtract(const Duration(milliseconds: 1))
+        .toIso8601String();
+    Future<void> loadPeriod(String label, DateTime first, DateTime next) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      final from = first.toUtc().toIso8601String();
+      final through = lastMoment(next);
+      expect(requests.last.queryParameters, {'startDate': from, 'endDate': through});
+      await flushCrmDetailWrite('$scope:$path:6:$from/$through');
+    }
+
+    await loadPeriod('Week', DateTime(2026, 11, 23), DateTime(2026, 11, 30));
+    final fridayCell = find.byTooltip('Friday, November 27, 2026, 1 event');
+    await tester.tap(fridayCell);
+    await tester.pumpAndSettle();
+    expect(find.text('Follow-up call'), findsOneWidget);
+    expect(requests, hasLength(2));
+    await loadPeriod('Month', DateTime(2026, 10, 26), DateTime(2026, 12, 7));
 
     await show(offline: true);
     expect(find.text('Renewal review'), findsOneWidget);
     await tester.tap(find.text('Renewal review'));
     await tester.pumpAndSettle();
     expect(find.text('Scheduled'), findsOneWidget);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator).last);
+    expect(await navigator.maybePop(), isTrue);
+    await tester.pumpAndSettle();
+    for (final label in ['Week', 'Month']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(find.text('Saved agenda · offline'), findsOneWidget);
+      expect(fridayCell, findsOneWidget);
+    }
     await show(offline: true, branch: '7');
     expect(find.text('Connect to load this day.'), findsOneWidget);
-    expect(requests, hasLength(1));
+    expect(requests, hasLength(3));
   });
 
   testWidgets('Android reopens a synced ticket offline with the confirmed data', (

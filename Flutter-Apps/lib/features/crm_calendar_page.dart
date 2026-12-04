@@ -4,6 +4,8 @@ import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 
+enum _CalendarView { agenda, week, month }
+
 class CrmCalendarPage extends StatefulWidget {
   const CrmCalendarPage({
     super.key,
@@ -40,6 +42,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
   late final _session = widget.api.sessionRevision;
   late bool _offline = widget.offline;
   late DateTime _day = DateUtils.dateOnly(widget.initialDate ?? DateTime.now());
+  _CalendarView _view = _CalendarView.agenda;
   late var _events = _load();
   Json? _cached;
   int _generation = 0;
@@ -47,14 +50,34 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
   String _status = '';
   bool _mine = false;
 
+  DateTime _shift(DateTime day, int days) =>
+      DateTime(day.year, day.month, day.day + days);
+
+  ({DateTime start, DateTime end}) get _range {
+    switch (_view) {
+      case _CalendarView.agenda:
+        return (start: _day, end: _shift(_day, 1));
+      case _CalendarView.week:
+        final monday = _shift(_day, 1 - _day.weekday);
+        return (start: monday, end: _shift(monday, 7));
+      case _CalendarView.month:
+        final first = DateTime(_day.year, _day.month);
+        final last = DateTime(_day.year, _day.month + 1, 0);
+        return (
+          start: _shift(first, 1 - first.weekday),
+          end: _shift(last, 8 - last.weekday),
+        );
+    }
+  }
+
   Future<({Json? record, bool live})> _load() {
     final generation = ++_generation;
-    final start = _day.toUtc();
-    final end = DateTime(
-      _day.year,
-      _day.month,
-      _day.day + 1,
-    ).toUtc().subtract(const Duration(milliseconds: 1));
+    final range = _range;
+    final start = range.start.toUtc().toIso8601String();
+    final end = range.end
+        .toUtc()
+        .subtract(const Duration(milliseconds: 1))
+        .toIso8601String();
     final scope = widget.cacheScope;
     final branch = widget.headers['X-Suite-Branch'] ?? '';
     final prefix = scope == null ? null : '$scope:$_path:$branch:';
@@ -62,16 +85,17 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
       api: widget.api,
       path: _path,
       scope: scope,
-      cacheKey: prefix == null ? null : '$prefix${start.toIso8601String()}',
+      cacheKey: prefix == null
+          ? null
+          : _view == _CalendarView.agenda
+          ? '$prefix$start'
+          : '$prefix$start/$end',
       clearDeniedSnapshots: prefix == null
           ? null
           : () => clearCrmDetailSnapshots(prefix),
       headers: widget.headers,
       offline: _offline,
-      query: {
-        'startDate': start.toIso8601String(),
-        'endDate': end.toIso8601String(),
-      },
+      query: {'startDate': start, 'endDate': end},
       project: (record) => record,
       shouldCache: () => generation == _generation,
       onCached: (record) {
@@ -91,6 +115,113 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     _cached = null;
     _events = _load();
   });
+
+  void _move(int direction) {
+    final range = _range;
+    final target = switch (_view) {
+      _CalendarView.agenda => _shift(_day, direction),
+      _CalendarView.week => _shift(range.start, direction * 7),
+      _CalendarView.month => DateTime(_day.year, _day.month + direction),
+    };
+    _openDay(target);
+  }
+
+  String _rangeLabel(MaterialLocalizations locale) {
+    final range = _range;
+    return switch (_view) {
+      _CalendarView.agenda => locale.formatFullDate(_day),
+      _CalendarView.week =>
+        '${locale.formatShortMonthDay(range.start)} – ${locale.formatShortMonthDay(_shift(range.end, -1))}',
+      _CalendarView.month => locale.formatMonthYear(_day),
+    };
+  }
+
+  Widget _grid(Map<DateTime, List<Json>> events) {
+    final range = _range;
+    final locale = MaterialLocalizations.of(context);
+    final theme = Theme.of(context);
+    final weeks = <DateTime>[
+      for (
+        var week = range.start;
+        week.isBefore(range.end);
+        week = _shift(week, 7)
+      )
+        week,
+    ];
+    return Column(
+      children: [
+        Row(
+          children: [
+            for (var index = 0; index < 7; index++)
+              Expanded(
+                child: Center(
+                  child: Text(locale.narrowWeekdays[(index + 1) % 7]),
+                ),
+              ),
+          ],
+        ),
+        for (final week in weeks)
+          Row(
+            children: [
+              for (var offset = 0; offset < 7; offset++)
+                Expanded(
+                  child: Builder(
+                    builder: (context) {
+                      final date = _shift(week, offset);
+                      final count = events[date]?.length ?? 0;
+                      final selected = date == _day;
+                      final outsideMonth =
+                          _view == _CalendarView.month &&
+                          date.month != _day.month;
+                      return Semantics(
+                        selected: selected,
+                        child: Tooltip(
+                          message:
+                              '${locale.formatFullDate(date)}, $count ${count == 1 ? 'event' : 'events'}',
+                          child: InkWell(
+                            onTap: () {
+                              if (outsideMonth) {
+                                _openDay(date);
+                              } else {
+                                setState(() => _day = date);
+                              }
+                            },
+                            child: Container(
+                              height: 48,
+                              color: selected
+                                  ? theme.colorScheme.primaryContainer
+                                  : null,
+                              alignment: Alignment.center,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    locale.formatDecimal(date.day),
+                                    style: TextStyle(
+                                      color: outsideMonth
+                                          ? theme.colorScheme.outline
+                                          : null,
+                                    ),
+                                  ),
+                                  if (count > 0)
+                                    Text(
+                                      locale.formatDecimal(count),
+                                      style: theme.textTheme.labelSmall,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
 
   Future<void> _chooseDay() async {
     final selected = await showDatePicker(
@@ -156,14 +287,23 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
         if (event['status'] case final String value when value.isNotEmpty)
           value,
     };
-    final rows = events
+    final filtered = events
         .where(
           (event) =>
               (_type.isEmpty || event['type'] == _type) &&
-              (_status.isEmpty || event['status'] == _status) &&
+              (!statuses.contains(_status) || event['status'] == _status) &&
               (!_mine || event['ownerId'] == widget.userId),
         )
         .toList();
+    final byDay = <DateTime, List<Json>>{};
+    for (final event in filtered) {
+      if (DateTime.tryParse('${event['start'] ?? ''}')
+          case final DateTime start) {
+        (byDay[DateUtils.dateOnly(start.toLocal())] ??= []).add(event);
+      }
+    }
+    final hasGrid = _view != _CalendarView.agenda;
+    final rows = hasGrid ? byDay[_day] ?? const <Json>[] : filtered;
     return Column(
       children: [
         if (!live && record != null)
@@ -207,33 +347,40 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
           ],
         ),
         Expanded(
-          child: rows.isEmpty
-              ? Center(
-                  child: Text(
-                    record == null
-                        ? 'Connect to load this day.'
-                        : 'No calendar events match this day.',
+          child: ListView.builder(
+            itemCount: (rows.isEmpty ? 1 : rows.length) + (hasGrid ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (hasGrid && index == 0) return _grid(byDay);
+              if (rows.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Center(
+                    child: Text(
+                      record == null
+                          ? (hasGrid
+                                ? 'Connect to load this period.'
+                                : 'Connect to load this day.')
+                          : 'No calendar events match this day.',
+                    ),
                   ),
-                )
-              : ListView.builder(
-                  itemCount: rows.length,
-                  itemBuilder: (context, index) {
-                    final row = rows[index];
-                    return ListTile(
-                      leading: Icon(_icon(row['type'])),
-                      title: Text('${row['title']}'),
-                      subtitle: Text(
-                        [
-                          _time(row['start']),
-                          row['category'],
-                          row['status'],
-                        ].nonNulls.join(' · '),
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => _showEvent(row),
-                    );
-                  },
+                );
+              }
+              final row = rows[index - (hasGrid ? 1 : 0)];
+              return ListTile(
+                leading: Icon(_icon(row['type'])),
+                title: Text('${row['title']}'),
+                subtitle: Text(
+                  [
+                    _time(row['start']),
+                    row['category'],
+                    row['status'],
+                  ].nonNulls.join(' · '),
                 ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _showEvent(row),
+              );
+            },
+          ),
         ),
       ],
     );
@@ -257,27 +404,40 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     ),
     body: Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: SegmentedButton<_CalendarView>(
+            segments: const [
+              ButtonSegment(value: _CalendarView.agenda, label: Text('Agenda')),
+              ButtonSegment(value: _CalendarView.week, label: Text('Week')),
+              ButtonSegment(value: _CalendarView.month, label: Text('Month')),
+            ],
+            selected: {_view},
+            onSelectionChanged: (selected) {
+              _view = selected.single;
+              _openDay(_day);
+            },
+          ),
+        ),
         Row(
           children: [
             IconButton(
-              tooltip: 'Previous day',
-              onPressed: () =>
-                  _openDay(DateTime(_day.year, _day.month, _day.day - 1)),
+              tooltip:
+                  'Previous ${_view == _CalendarView.agenda ? 'day' : _view.name}',
+              onPressed: () => _move(-1),
               icon: const Icon(Icons.chevron_left),
             ),
             Expanded(
               child: TextButton.icon(
                 onPressed: _chooseDay,
                 icon: const Icon(Icons.today_outlined),
-                label: Text(
-                  MaterialLocalizations.of(context).formatFullDate(_day),
-                ),
+                label: Text(_rangeLabel(MaterialLocalizations.of(context))),
               ),
             ),
             IconButton(
-              tooltip: 'Next day',
-              onPressed: () =>
-                  _openDay(DateTime(_day.year, _day.month, _day.day + 1)),
+              tooltip:
+                  'Next ${_view == _CalendarView.agenda ? 'day' : _view.name}',
+              onPressed: () => _move(1),
               icon: const Icon(Icons.chevron_right),
             ),
           ],
