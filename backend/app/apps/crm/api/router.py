@@ -5204,11 +5204,13 @@ def _calendar_item(
     owner_id: int | None = None,
     status_value: str | None = None,
 ) -> dict[str, Any]:
+    task_revision = (record.updated_at or record.created_at) if source == "tasks" else None
     return {
         "id": f"{source}:{record.id}",
         "recordId": record.id,
         "source": source,
         "title": title,
+        **({"taskRevision": task_revision.isoformat()} if task_revision else {}),
         "start": start.isoformat(),
         "end": (end or start).isoformat(),
         "type": event_type,
@@ -9368,6 +9370,20 @@ def update_record(
     before = {key: getattr(record, key) for key in _columns(resource.model) if key in IMPORTANT_UPDATE_FIELDS}
     raw_payload = payload.model_dump(exclude_unset=True)
     branch_capture = None
+    if resource.model is CRMTask and "expected_task_revision" in raw_payload:
+        expected = raw_payload.pop("expected_task_revision")
+        if not isinstance(expected, str) or set(raw_payload) != {"due_date"} or not isinstance(raw_payload["due_date"], str):
+            raise HTTPException(422, "A task revision must accompany a due date update")
+        from ..engagements import utc
+
+        due = utc(raw_payload["due_date"])
+        db.refresh(record, with_for_update=True)
+        _assert_record_visible(db, resource, record_id, organization_id, current_user)
+        revision = record.updated_at or record.created_at
+        if utc(record.due_date) == utc(due):
+            return _serialize(record)
+        if revision is None or revision.isoformat() != expected:
+            raise HTTPException(409, "This task changed on the server. Review its current schedule before rescheduling.")
     if resource.model is CRMTicket and "expected_ticket_revision" in raw_payload:
         expected = raw_payload.pop("expected_ticket_revision")
         allowed_fields = {

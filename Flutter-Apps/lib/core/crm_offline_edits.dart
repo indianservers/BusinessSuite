@@ -118,7 +118,7 @@ class CrmOfflineEdits {
     for (final row in (await _read()).entries)
       if (row.key.startsWith(_calendarTaskPrefix) &&
           (row.value as Json)['branch'] == branch)
-        row.value as Json,
+        {...row.value as Json, 'key': row.key},
   ];
 
   Future<void> enqueueCalendarTask(
@@ -130,6 +130,43 @@ class CrmOfflineEdits {
     rows['$_calendarTaskPrefix$operation'] = {'body': body, 'branch': branch};
     await _storage.write(key: _key, value: jsonEncode(rows));
   });
+
+  Future<void> enqueueCalendarReschedule({
+    required int id,
+    required String title,
+    required String revision,
+    required DateTime date,
+    required String branch,
+  }) => _serialized(() async {
+    final rows = await _read();
+    final key = '${_calendarTaskPrefix}reschedule:$branch:$id';
+    if (rows.containsKey(key)) {
+      throw StateError('This task already has a pending schedule change.');
+    }
+    rows[key] = {
+      'body': {
+        'due_date': date.toUtc().toIso8601String(),
+        'expected_task_revision': revision,
+      },
+      'branch': branch,
+      'record_id': id,
+      'title': title,
+    };
+    await _storage.write(key: _key, value: jsonEncode(rows));
+  });
+
+  Future<void> discardCalendarConflict(String key, String branch) =>
+      _serialized(() async {
+        final rows = await _read();
+        final draft = rows[key] as Json?;
+        if (!key.startsWith(_calendarTaskPrefix) ||
+            draft?['branch'] != branch ||
+            draft?['status'] != 409) {
+          return;
+        }
+        rows.remove(key);
+        await _storage.write(key: _key, value: jsonEncode(rows));
+      });
 
   Future<void> enqueueCreation(
     String operation,
@@ -193,6 +230,8 @@ class CrmOfflineEdits {
     int? onlyCustomer,
     bool onlyCalendarTasks = false,
     String? calendarBranch,
+    bool allowCalendarCreates = true,
+    bool allowCalendarReschedules = true,
     void Function()? onCreated,
   }) {
     final session = api.sessionRevision;
@@ -211,6 +250,15 @@ class CrmOfflineEdits {
         if (edit == null || edit['error'] != null) continue;
         final calendarTask = id.startsWith(_calendarTaskPrefix);
         if (onlyCalendarTasks != calendarTask) continue;
+        final calendarRecordId = calendarTask
+            ? edit['record_id'] as int?
+            : null;
+        if (calendarTask &&
+            (calendarRecordId == null
+                ? !allowCalendarCreates
+                : !allowCalendarReschedules)) {
+          continue;
+        }
         final creating = id.startsWith('create:');
         final customer = id.startsWith('customer:');
         if (customer && edit['operation'] == null) {
@@ -232,9 +280,11 @@ class CrmOfflineEdits {
         Json? confirmedCustomer;
         try {
           final response = await api.request(
-            creating || calendarTask ? 'POST' : 'PATCH',
+            creating || (calendarTask && calendarRecordId == null)
+                ? 'POST'
+                : 'PATCH',
             calendarTask
-                ? '/crm/tasks'
+                ? '/crm/tasks${calendarRecordId == null ? '' : '/$calendarRecordId'}'
                 : taskId != null
                 ? '/project-management/tasks/$taskId'
                 : creating
@@ -278,7 +328,7 @@ class CrmOfflineEdits {
             return;
           }
           edit['error'] = failure.toString();
-          if (creating) edit['status'] = failure.status;
+          if (creating || calendarTask) edit['status'] = failure.status;
         }
         if (taskId != null && session == api.sessionRevision) {
           if (confirmedTask != null) {

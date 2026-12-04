@@ -185,11 +185,13 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
     if (_syncingTasks) return;
     setState(() => _syncingTasks = true);
     try {
-      if (widget.allowCreate) {
+      if (widget.allowCreate || widget.allowEdit) {
         await _drafts?.sync(
           widget.api,
           onlyCalendarTasks: true,
           calendarBranch: _branch,
+          allowCalendarCreates: widget.allowCreate,
+          allowCalendarReschedules: widget.allowEdit,
         );
       }
     } catch (error) {
@@ -400,6 +402,16 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
       _ => null,
     };
     final id = event['recordId'];
+    final revision = event['taskRevision'];
+    final due = DateTime.tryParse('${event['start'] ?? ''}')?.toLocal();
+    final queueable =
+        !live &&
+        widget.allowEdit &&
+        _drafts != null &&
+        kind == _CalendarItemKind.tasks &&
+        id is int &&
+        revision is String &&
+        due != null;
     final editable =
         live &&
         widget.allowEdit &&
@@ -440,11 +452,85 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                 onPressed: () => Navigator.pop(context, true),
                 child: Text(kind.editLabel),
               ),
+            if (queueable)
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Reschedule task offline'),
+              ),
           ],
         ),
       ),
     );
-    if (edit == true && mounted && editable) await _openEditor(kind, id: id);
+    if (edit != true || !mounted || _session != widget.api.sessionRevision) {
+      return;
+    }
+    if (editable) {
+      await _openEditor(kind, id: id);
+    } else if (queueable) {
+      final date = await pickCrmActivityTime(context, due);
+      if (!mounted ||
+          date == null ||
+          date == due ||
+          _session != widget.api.sessionRevision) {
+        return;
+      }
+      try {
+        await _drafts.enqueueCalendarReschedule(
+          id: id,
+          title: '${event['title']}',
+          revision: revision,
+          date: date,
+          branch: _branch,
+        );
+        if (mounted && _session == widget.api.sessionRevision) {
+          setState(() {
+            _pendingTasks = _drafts.calendarTaskDrafts(_branch);
+          });
+        }
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('$error')));
+        }
+      }
+    }
+  }
+
+  Future<void> _discardConflict(String key) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard the pending change?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || _session != widget.api.sessionRevision) {
+      return;
+    }
+    try {
+      await _drafts?.discardCalendarConflict(key, _branch);
+      if (mounted && _session == widget.api.sessionRevision) {
+        setState(() {
+          _pendingTasks = _drafts?.calendarTaskDrafts(_branch);
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    }
   }
 
   Widget _list(Json? record, {required bool live, required bool refreshing}) {
@@ -653,14 +739,27 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                     itemBuilder: (context, index) {
                       final draft = drafts[index];
                       return ListTile(
-                        title: Text('${draft['body']['title']}'),
-                        subtitle: Text('${draft['error'] ?? 'Waiting to sync'}'),
+                        title: Text(
+                          '${draft['title'] ?? draft['body']['title']}',
+                        ),
+                        subtitle: Text(
+                          '${draft['error'] ?? 'Waiting to sync'}',
+                        ),
+                        trailing: draft['status'] == 409
+                            ? IconButton(
+                                tooltip: 'Discard conflicting change',
+                                onPressed: () =>
+                                    _discardConflict(draft['key'] as String),
+                                icon: const Icon(Icons.delete_outline),
+                              )
+                            : null,
                       );
                     },
                   ),
                 ),
                 TextButton(
-                  onPressed: _syncingTasks || !widget.allowCreate
+                  onPressed:
+                      _syncingTasks || !(widget.allowCreate || widget.allowEdit)
                       ? null
                       : _refresh,
                   child: const Text('Sync calendar tasks'),

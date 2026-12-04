@@ -54,6 +54,88 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android keeps an offline task reschedule when the server conflicts', (
+    tester,
+  ) async {
+    const branch = '6';
+    final scope = jsonEncode(['https://example.test/calendar-${DateTime.now().microsecondsSinceEpoch}', 4, 7]);
+    final day = DateTime(2026, 11, 25);
+    final start = day.toUtc().toIso8601String();
+    final revision = DateTime.utc(2026, 11, 24).toIso8601String();
+    final ticket = {
+      'id': 'tasks:81',
+      'recordId': 81,
+      'source': 'tasks',
+      'title': 'Review renewal date',
+      'type': 'task',
+      'start': DateTime(2026, 11, 25, 10).toUtc().toIso8601String(),
+      'taskRevision': revision,
+    };
+    await SuiteReadCache.write('$scope:/crm/calendar:$branch:$start', [
+      {'items': [ticket]},
+    ]);
+    final requests = <RequestOptions>[];
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()
+        ..httpClientAdapter = FakeAdapter((request) async {
+          requests.add(request);
+          if (request.method == 'PATCH') {
+            return response({'detail': 'Task schedule changed on the web'}, 409);
+          }
+          if (request.path == '/crm/engagements/permissions') {
+            return response({'tasks': {'manage': true}});
+          }
+          return response({'items': [ticket]});
+        }),
+    );
+    await api.acceptTokens({'access_token': 'qa', 'refresh_token': 'qa'});
+    await tester.pumpWidget(MaterialApp(
+      home: CrmCalendarPage(
+        api: api,
+        headers: const {'X-Suite-Branch': branch},
+        cacheScope: scope,
+        offline: true,
+        initialDate: day,
+        allowEdit: true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review renewal date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reschedule task offline'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('26').hitTestable().first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(requests, isEmpty);
+
+    final pending = find.text('1 pending calendar task');
+    await tester.tap(pending);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sync calendar tasks'));
+    await tester.pumpAndSettle();
+    final update = requests.singleWhere((request) => request.method == 'PATCH');
+    expect(update.path, '/crm/tasks/81');
+    expect(update.headers['X-Suite-Branch'], branch);
+    expect(update.data['expected_task_revision'], revision);
+    expect(
+      DateTime.parse(update.data['due_date'] as String).toLocal(),
+      DateTime(2026, 11, 26, 10),
+    );
+    expect(pending, findsOneWidget);
+    expect(find.text('Task schedule changed on the web'), findsOneWidget);
+    await tester.tap(find.byTooltip('Discard conflicting change'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(pending, findsNothing);
+  });
+
   testWidgets('Android syncs a saved CRM calendar task with its original key', (
     tester,
   ) async {

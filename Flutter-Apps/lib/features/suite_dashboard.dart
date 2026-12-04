@@ -358,11 +358,18 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           revision == controller.api.sessionRevision) {
         await edits.sync(controller.api);
       }
-      if (_canWriteCrm(access, 'create', _calendarActivityPermissions) &&
+      final canCreateCalendarTask = _canWriteCrm(access, 'create', _calendarActivityPermissions);
+      final canRescheduleCalendarTask = _canWriteCrm(access, 'edit', _calendarActivityPermissions);
+      if ((canCreateCalendarTask || canRescheduleCalendarTask) &&
           mounted &&
           identical(_access, accessFuture) &&
           revision == controller.api.sessionRevision) {
-        await edits.sync(controller.api, onlyCalendarTasks: true);
+        await edits.sync(
+          controller.api,
+          onlyCalendarTasks: true,
+          allowCalendarCreates: canCreateCalendarTask,
+          allowCalendarReschedules: canRescheduleCalendarTask,
+        );
       }
       final canCreateTicket = _canWriteCrm(access, 'create', _ticketPermissions);
       final canEditTicket = _canWriteCrm(access, 'edit', _ticketPermissions);
@@ -734,6 +741,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           access,
           'edit',
           _calendarActivityPermissions,
+          allowOffline: true,
         ),
         canEditTickets: _canWriteCrm(
           access,

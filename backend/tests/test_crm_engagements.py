@@ -77,6 +77,20 @@ def test_calendar_can_retry_a_crm_task_create_and_read_it_in_the_feed(client, he
     records = [row for row in calendar.json()['items'] if row['recordId'] == record_id]
     assert len(records) == 1
     assert records[0]['title'] == 'Review the signed renewal'
+    scheduled = {
+        'due_date': '2026-11-08T10:00:00Z',
+        'expected_task_revision': records[0]['taskRevision'],
+    }
+    result = client.patch(f'{ROOT}/tasks/{record_id}', headers=headers, json=scheduled)
+    repeat = client.patch(f'{ROOT}/tasks/{record_id}', headers=headers, json=scheduled)
+    assert result.status_code == repeat.status_code == 200, (result.text, repeat.text)
+    assert result.json()['updated_at'] == repeat.json()['updated_at']
+    stale = client.patch(f'{ROOT}/tasks/{record_id}', headers=headers, json={
+        **scheduled, 'due_date': '2026-11-09T10:00:00Z',
+    })
+    assert stale.status_code == 409, stale.text
+    current = client.get(f'{ROOT}/tasks/{record_id}', headers=headers)
+    assert current.json()['due_date'] == result.json()['due_date']
 
 
 def test_meeting_intervals_validated_on_create_and_partial_update(client, headers):
