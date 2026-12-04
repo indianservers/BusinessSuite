@@ -385,7 +385,7 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
               if (invoice['id'] case final int id)
                 ListTile(
                   title: Text('${invoice['invoice_number'] ?? 'Invoice #$id'}'),
-                  subtitle: Text('${invoice['status'] ?? ''}'),
+                  subtitle: Text(_invoiceSummary(invoice)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -516,6 +516,25 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
               context,
             ).push(MaterialPageRoute<void>(builder: (_) => page)),
     );
+  }
+
+  String _invoiceSummary(Json invoice) {
+    final currency = invoice['currency'] ?? '';
+    final status = '${invoice['status'] ?? ''}';
+    String amount(Object value) => '$currency $value'.trim();
+    return [
+      if (status.isNotEmpty) status.replaceAll('_', ' '),
+      if (invoice['total_amount'] case final Object total)
+        'Total ${amount(total)}',
+      if (invoice['due_date'] case final String date) 'Due $date',
+      if (status.isNotEmpty &&
+          !const {'draft', 'pending_approval', 'cancelled'}.contains(status)) ...[
+        if (invoice['paid_amount'] case final Object paid)
+          'Paid ${amount(paid)}',
+        if (invoice['balance_amount'] case final Object balance)
+          'Balance ${amount(balance)}',
+      ],
+    ].join(' · ');
   }
 
   Widget? _linkedPage(String kind, Json record, {required bool offline}) {

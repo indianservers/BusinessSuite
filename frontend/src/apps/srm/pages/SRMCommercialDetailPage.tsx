@@ -54,6 +54,7 @@ export default function SRMCommercialDetailPage({ kind }: { kind: DetailKind }) 
     enabled: numericId > 0,
   });
   const record = (query.data || {}) as SRMRecord;
+  const invoices = Array.isArray(record.invoices) ? record.invoices as SRMRecord[] : [];
   if (query.isPending) return <p role="status">Loading commercial record…</p>;
   if (query.isError || !query.data) return <div className="space-y-3"><h1 className="text-2xl font-semibold">{titles[kind]}</h1><p role="alert">This record is unavailable in the current company or outside your access. Return to the list or choose the correct company.</p><Button variant="outline" onClick={() => query.refetch()}>Retry loading record</Button></div>;
   return (
@@ -62,7 +63,7 @@ export default function SRMCommercialDetailPage({ kind }: { kind: DetailKind }) 
         <h1 className="text-2xl font-semibold tracking-tight">{titles[kind]}</h1>
         <p className="text-sm text-muted-foreground">Linked commercial lifecycle record.</p>
       </div>
-      {mobile && kind === "salesOrder" && query.data && <ol className="mobile-timeline" aria-label="Order progress">{[["Order",record.status],["Delivery",record.delivery_status],["Invoicing",record.invoice_status],["Payment",record.payment_status]].map(([label,status])=><li key={String(label)}><strong>{String(label)}</strong><small>{status ? formatValue(status) : "Status not provided"}</small></li>)}</ol>}
+      {mobile && kind === "salesOrder" && <ol className="mobile-timeline" aria-label="Order progress">{[["Order",record.status],["Delivery",record.delivery_status],["Invoicing",record.invoice_status],["Payment",record.payment_status]].filter(([,status])=>status).map(([label,status])=><li key={String(label)}><strong>{String(label)}</strong><small>{formatValue(status)}</small></li>)}</ol>}
       {canEdit && (kind === "salesOrder" || kind === "contract") && <div className="flex flex-wrap gap-2">
         {kind === "salesOrder" && record.status === "draft" && <Button disabled={lifecycle.isPending} onClick={()=>lifecycle.mutate("submit")}>Submit order for approval</Button>}
         {kind === "salesOrder" && record.status === "approved" && <Button disabled={lifecycle.isPending} onClick={()=>lifecycle.mutate("confirm")}>Confirm sales order</Button>}
@@ -96,11 +97,30 @@ export default function SRMCommercialDetailPage({ kind }: { kind: DetailKind }) 
         </CardContent>
       </Card>
 </>},
+        ...(kind === "salesOrder" && invoices.length ? [{id:"invoices",label:"Invoices",content:<ul className="space-y-2" aria-label="Linked invoices">
+          {invoices.map(invoice => <li key={String(invoice.id)} className="rounded-lg border p-3">
+            <Link className="font-medium underline" to={`/srm/invoices/${invoice.id}`}>{formatValue(invoice.invoice_number)}</Link>
+            <p className="mt-1 text-sm text-muted-foreground">{invoiceSummary(invoice)}</p>
+          </li>)}
+        </ul>}] : []),
         ...((kind === "salesOrder" || kind === "engagement") ? [{id:"connections",label:"Team & projects",content:<>      {(kind === "salesOrder" || kind === "engagement") && <CommercialConnections key={`${kind}-${numericId}`} orderId={kind === "salesOrder" ? numericId : Number(record.sales_order_id || 0)} engagementId={kind === "engagement" ? numericId : undefined} engagementStatus={String(record.status || "")} />}</>}] : []),
       ]}/>
 
     </div>
   );
+}
+
+function invoiceSummary(invoice: SRMRecord) {
+  const status = String(invoice.status ?? "");
+  const amount = (value: unknown) => [invoice.currency, value].filter(value => value != null && value !== "").join(" ");
+  const showPayment = status && !["draft", "pending_approval", "cancelled"].includes(status);
+  return [
+    status && formatValue(status),
+    invoice.total_amount != null && `Total ${amount(invoice.total_amount)}`,
+    invoice.due_date && `Due ${invoice.due_date}`,
+    showPayment && invoice.paid_amount != null && `Paid ${amount(invoice.paid_amount)}`,
+    showPayment && invoice.balance_amount != null && `Balance ${amount(invoice.balance_amount)}`,
+  ].filter(Boolean).join(" · ");
 }
 
 function CommercialConnections({ orderId, engagementId, engagementStatus }: { orderId: number; engagementId?: number; engagementStatus?: string }) {

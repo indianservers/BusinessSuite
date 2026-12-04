@@ -3258,7 +3258,8 @@ def get_sales_order(sales_order_id: int, db: Session = Depends(get_db), current_
     if has_any_permission(current_user, {"srm_invoice_view", "srm_invoice_create", "srm_invoice_approve", "srm_admin"}):
         fields = (
             SRMInvoice.id, SRMInvoice.invoice_number, SRMInvoice.status,
-            SRMInvoice.currency, SRMInvoice.total_amount,
+            SRMInvoice.currency, SRMInvoice.total_amount, SRMInvoice.due_date,
+            SRMInvoice.paid_amount, SRMInvoice.balance_amount,
         )
         rows = authorized_invoice_query(db, current_user).filter(
             SRMInvoice.sales_order_id == item.id,

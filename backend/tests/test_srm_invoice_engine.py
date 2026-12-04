@@ -34,6 +34,11 @@ def test_srm_invoice_draft_approve_send_and_duplicate_guard(client, db, superuse
     issued_payload = client.get(path, headers=superuser_headers).json()
     assert issued_payload["can_request_payment"] is True
     assert issued_payload["can_record_payment"] is True
+    order_detail = client.get(f"/api/v1/srm/sales-orders/{order['id']}", headers=superuser_headers)
+    assert order_detail.status_code == 200
+    linked_invoice = next(row for row in order_detail.json()["invoices"] if row["id"] == invoice["id"])
+    for field in ("currency", "due_date", "total_amount", "paid_amount", "balance_amount"):
+        assert linked_invoice[field] == issued_payload[field]
     collections = client.get("/api/v1/srm/business/collection-invoices", headers=superuser_headers)
     assert collections.status_code == 200, collections.text
     row = next(row for row in collections.json()["items"] if row["id"] == invoice["id"])

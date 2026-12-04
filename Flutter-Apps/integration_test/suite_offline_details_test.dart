@@ -5303,6 +5303,18 @@ void main() {
         'currency': 'INR',
         'terms': 'Payment due in 30 days',
         'engagement': {'engagement_number': 'QA-ENG-1', 'status': 'active'},
+        'invoices': [
+          {
+            'id': 2,
+            'invoice_number': 'QA linked invoice',
+            'status': 'partially_paid',
+            'currency': 'USD',
+            'total_amount': 100,
+            'due_date': '2026-12-31',
+            'paid_amount': 40,
+            'balance_amount': 60,
+          },
+        ],
         'lines': [
           {'description': 'QA order line', 'quantity': 2, 'tax_amount': 18},
         ],
@@ -5424,6 +5436,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(MaterialApp(home: page(true)));
       if (expected == 'QA order line') {
+        await findDetail('partially paid · Total USD 100 · Due 2026-12-31 · Paid USD 40 · Balance USD 60');
         await findDetail('Payment due in 30 days');
       }
       if (expected == 'QA movement') {
