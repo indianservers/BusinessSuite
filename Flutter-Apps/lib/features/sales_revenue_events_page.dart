@@ -23,6 +23,7 @@ class SalesRevenueEventsPage extends StatefulWidget {
 }
 
 typedef _ReportResult = ({Json? record, bool live});
+typedef _ReportOutcome = ({_ReportResult? result, ApiFailure? error});
 
 class _SalesRevenueEventsPageState extends State<SalesRevenueEventsPage> {
   static const _metrics = {
@@ -36,8 +37,17 @@ class _SalesRevenueEventsPageState extends State<SalesRevenueEventsPage> {
   Json? _savedSummary;
   int _generation = 0;
   bool _milestonesOnly = false;
-  late var _events = _loadEvents(widget.offline);
-  late var _summary = _loadSummary(widget.offline);
+  late var _events = _reportOutcome(_loadEvents(widget.offline));
+  late var _summary = _reportOutcome(_loadSummary(widget.offline));
+
+  // A section can finish before its builder subscribes, including offscreen.
+  Future<_ReportOutcome> _reportOutcome(Future<_ReportResult> request) async {
+    try {
+      return (result: await request, error: null);
+    } on ApiFailure catch (error) {
+      return (result: null, error: error);
+    }
+  }
 
   Future<_ReportResult> _loadEvents(bool offline) {
     final generation = _generation;
@@ -95,29 +105,31 @@ class _SalesRevenueEventsPageState extends State<SalesRevenueEventsPage> {
     _generation++;
     _savedEvents = null;
     _savedSummary = null;
-    _events = _loadEvents(false);
-    _summary = _loadSummary(false);
+    _events = _reportOutcome(_loadEvents(false));
+    _summary = _reportOutcome(_loadSummary(false));
   });
 
   Widget _section({
     required String title,
-    required Future<_ReportResult> future,
+    required Future<_ReportOutcome> future,
     required Json? saved,
     required List<Widget> Function(Json) content,
-  }) => FutureBuilder<_ReportResult>(
+  }) => FutureBuilder<_ReportOutcome>(
     future: future,
     builder: (context, snapshot) {
       final loading = snapshot.connectionState != ConnectionState.done;
-      final record = loading ? saved : snapshot.data?.record;
+      final result = snapshot.data?.result;
+      final record = loading ? saved : result?.record;
+      final error = snapshot.error ?? snapshot.data?.error;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(title, style: Theme.of(context).textTheme.titleLarge),
           if (loading) const LinearProgressIndicator(),
-          if (!loading && snapshot.hasError)
-            ListTile(title: Text('${snapshot.error}'))
+          if (!loading && error != null)
+            ListTile(title: Text('$error'))
           else if (record != null) ...[
-            if (loading || snapshot.data?.live == false)
+            if (loading || result?.live == false)
               ListTile(
                 leading: const Icon(Icons.history),
                 title: Text('Saved ${title.toLowerCase()}'),
