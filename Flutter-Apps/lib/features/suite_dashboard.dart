@@ -367,7 +367,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           controller.api,
           allBranches: true,
           allowCreates: canCreateTicket,
-          allowStatusUpdates: canEditTicket,
+          allowEdits: canEditTicket,
         );
       }
       if (_allowed(access, 'srm') &&

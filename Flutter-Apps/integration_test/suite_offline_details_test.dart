@@ -229,13 +229,17 @@ void main() {
     expect(find.text('Warranty replacement'), findsOneWidget);
     await tester.tap(find.text('Warranty replacement'));
     await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Description'),
+      'Updated warranty details offline',
+    );
     final status = find.text('Open');
     await tester.ensureVisible(status);
     await tester.tap(status);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Resolved').last);
     await tester.pumpAndSettle();
-    final save = find.text('Save status offline');
+    final save = find.text('Save changes offline');
     await tester.ensureVisible(save);
     await tester.tap(save);
     await tester.pumpAndSettle();
@@ -248,6 +252,7 @@ void main() {
     expect(update.path, '$endpoint/81');
     expect(update.data, {
       'status': 'Resolved',
+      'description': 'Updated warranty details offline',
       'expected_ticket_revision': ticket['created_at'],
     });
     expect(find.text('1 pending ticket'), findsOneWidget);

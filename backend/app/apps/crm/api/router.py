@@ -9370,16 +9370,27 @@ def update_record(
     branch_capture = None
     if resource.model is CRMTicket and "expected_ticket_revision" in raw_payload:
         expected = raw_payload.pop("expected_ticket_revision")
-        if not isinstance(expected, str) or set(raw_payload) != {"status"}:
-            raise HTTPException(422, "A ticket revision must accompany a status-only update")
+        allowed_fields = {
+            "subject", "description", "category", "source", "priority",
+            "status", "due_date", "contact_id", "company_id",
+        }
+        if not isinstance(expected, str) or not raw_payload or not raw_payload.keys() <= allowed_fields:
+            raise HTTPException(422, "Invalid fields for a revision-checked ticket update")
         db.refresh(record, with_for_update=True)
         _assert_record_visible(db, resource, record_id, organization_id, current_user)
-        # Replaying a status already applied has no further side effects.
-        if record.status == raw_payload["status"]:
-            return _serialize(record)
         revision = record.updated_at or record.created_at
         if revision is None or revision.isoformat() != expected:
-            raise HTTPException(409, "This ticket changed since it was saved. Review the new status before updating it.")
+            from ..engagements import utc
+
+            changes = _validate_and_build(resource, raw_payload, partial=True)
+            for field, value in changes.items():
+                current = getattr(record, field)
+                if isinstance(current, datetime) and isinstance(value, datetime):
+                    current, value = utc(current), utc(value)
+                if current != value:
+                    raise HTTPException(409, "This ticket changed since it was saved. Review the latest ticket before updating it.")
+            # A repeated write whose fields already match needs no side effects.
+            return _serialize(record)
     if resource.model in {CRMContact, CRMCompany}:
         from app.shared.branch_availability import capture_availability
         branch_capture = capture_availability(raw_payload, db, current_user, entity, "edit")

@@ -23,10 +23,10 @@ class CrmTicketDrafts {
       entry['record_id'] == null &&
       const {404, 422}.contains(entry['error_status']);
 
-  Future<void> saveStatus(
+  Future<void> saveEdit(
     ApiClient api,
     Json ticket,
-    String status,
+    Json changes,
     Map<String, String> headers,
   ) async {
     final revision = api.sessionRevision;
@@ -42,14 +42,15 @@ class CrmTicketDrafts {
         throw ApiFailure('Your session ended. Sign in again.', 401);
       }
       if (existing != null) {
-        throw ApiFailure('This ticket already has a pending status change.');
+        throw ApiFailure('This ticket already has pending changes.');
       }
       await _storage.write(
         key: key,
         value: jsonEncode({
           'record_id': id,
           'expected_ticket_revision': expected,
-          'ticket': {...ticket, 'status': status},
+          'ticket': {...ticket, ...changes},
+          'changes': changes,
           'headers': headers,
         }),
       );
@@ -62,7 +63,7 @@ class CrmTicketDrafts {
     }
   }
 
-  Future<void> discardConflictedStatus(
+  Future<void> discardConflictedEdit(
     ApiClient api,
     int id,
     String? branch,
@@ -146,14 +147,12 @@ class CrmTicketDrafts {
     String? branch,
     bool allBranches = false,
     bool allowCreates = true,
-    bool allowStatusUpdates = true,
+    bool allowEdits = true,
   }) async {
     final revision = api.sessionRevision;
     for (final entry in (await _entries()).entries) {
       if (revision != api.sessionRevision) return;
-      if (entry.value['record_id'] == null
-          ? !allowCreates
-          : !allowStatusUpdates) {
+      if (entry.value['record_id'] == null ? !allowCreates : !allowEdits) {
         continue;
       }
       if (!allBranches && entry.value['headers']['X-Suite-Branch'] != branch) {
@@ -191,7 +190,7 @@ class CrmTicketDrafts {
           'PATCH',
           '$endpoint/$id',
           data: {
-            'status': ticket['status'],
+            ...((entry['changes'] as Json?) ?? {'status': ticket['status']}),
             'expected_ticket_revision': entry['expected_ticket_revision'],
           },
           scopeHeaders: headers,

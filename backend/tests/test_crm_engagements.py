@@ -29,9 +29,15 @@ def test_queued_ticket_status_checks_revision_and_accepts_replay(client, headers
     ticket = created.json()
     path = f"{ROOT}/tickets/{ticket['id']}"
     revision = ticket['updated_at'] or ticket['created_at']
-    change = {'status': 'In Progress', 'expected_ticket_revision': revision}
+    change = {
+        'status': 'In Progress',
+        'description': 'Saved offline',
+        'due_date': '2026-11-30T00:00:00Z',
+        'expected_ticket_revision': revision,
+    }
     updated = client.patch(path, headers=headers, json=change)
     assert updated.status_code == 200, updated.text
+    assert updated.json()['description'] == 'Saved offline'
     replay = client.patch(path, headers=headers, json=change)
     assert replay.status_code == 200, replay.text
     assert replay.json()['updated_at'] == updated.json()['updated_at']
