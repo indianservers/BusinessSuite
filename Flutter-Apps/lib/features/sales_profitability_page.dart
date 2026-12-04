@@ -25,6 +25,8 @@ class SalesProfitabilityPage extends StatefulWidget {
   State<SalesProfitabilityPage> createState() => _SalesProfitabilityPageState();
 }
 
+typedef _ProfitabilityResult = ({Json? record, bool live, ApiFailure? error});
+
 class _SalesProfitabilityPageState extends State<SalesProfitabilityPage> {
   static const _endpoint = '/srm/profitability';
   static const _filterLabels = {
@@ -52,13 +54,13 @@ class _SalesProfitabilityPageState extends State<SalesProfitabilityPage> {
   int _generation = 0;
   late var _report = _load();
 
-  Future<({Json? record, bool live})> _load() async {
+  Future<_ProfitabilityResult> _load() async {
     final generation = ++_generation;
     final cachePrefix = widget.cacheScope == null
         ? null
         : '${widget.cacheScope}:$_endpoint:';
     try {
-      return await loadCrmDetail(
+      final result = await loadCrmDetail(
         api: widget.api,
         path: _endpoint,
         scope: widget.cacheScope,
@@ -98,9 +100,12 @@ class _SalesProfitabilityPageState extends State<SalesProfitabilityPage> {
             ? null
             : () => clearCrmDetailSnapshots(cachePrefix),
       );
+      return (record: result.record, live: result.live, error: null);
     } on ApiFailure catch (error) {
-      if (error.status == 404) return (record: {'items': []}, live: true);
-      rethrow;
+      if (error.status == 404) {
+        return (record: {'items': []}, live: true, error: null);
+      }
+      return (record: null, live: false, error: error);
     }
   }
 
@@ -197,10 +202,11 @@ class _SalesProfitabilityPageState extends State<SalesProfitabilityPage> {
         ),
       ],
     ),
-    body: FutureBuilder<({Json? record, bool live})>(
+    body: FutureBuilder<_ProfitabilityResult>(
       future: _report,
       builder: (context, snapshot) {
         final loading = snapshot.connectionState != ConnectionState.done;
+        final error = snapshot.error ?? snapshot.data?.error;
         final record = loading ? _saved : snapshot.data?.record;
         final rows =
             (record?['items'] as List?)?.cast<Json>() ?? const <Json>[];
@@ -220,14 +226,13 @@ class _SalesProfitabilityPageState extends State<SalesProfitabilityPage> {
                 ],
               ),
             if (loading) const LinearProgressIndicator(),
-            if (snapshot.hasError && !loading)
-              ListTile(title: Text('${snapshot.error}')),
+            if (error != null && !loading) ListTile(title: Text('$error')),
             if (record != null && (loading || snapshot.data?.live == false))
               const ListTile(
                 leading: Icon(Icons.history),
                 title: Text('Saved profitability'),
               ),
-            if (!loading && !snapshot.hasError && rows.isEmpty)
+            if (!loading && error == null && rows.isEmpty)
               ListTile(
                 title: Text(
                   record == null
