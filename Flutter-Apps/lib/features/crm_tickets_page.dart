@@ -1,0 +1,375 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+
+import '../core/api_client.dart';
+import '../core/crm_detail_snapshot.dart';
+import '../core/models.dart';
+
+const _endpoint = '/crm/tickets';
+const _statuses = ['Open', 'In Progress', 'Resolved', 'Closed'];
+const _priorities = ['Low', 'Normal', 'Medium', 'High', 'Urgent'];
+
+class CrmTicketsPage extends StatefulWidget {
+  const CrmTicketsPage({
+    super.key,
+    required this.api,
+    required this.headers,
+    required this.cacheScope,
+    required this.offline,
+    this.canCreate = false,
+    this.canEdit = false,
+  });
+
+  final ApiClient api;
+  final Map<String, String> headers;
+  final String? cacheScope;
+  final bool offline;
+  final bool canCreate;
+  final bool canEdit;
+
+  @override
+  State<CrmTicketsPage> createState() => _CrmTicketsPageState();
+}
+
+class _CrmTicketsPageState extends State<CrmTicketsPage> {
+  late final _session = widget.api.sessionRevision;
+  late bool _offline = widget.offline;
+  late var _tickets = _load();
+  int _page = 1;
+  String _search = '';
+  String _status = '';
+
+  Future<({Json? record, bool live})> _load() {
+    final query = <String, dynamic>{
+      'page': _page,
+      'per_page': 25,
+      'search': _search,
+      if (_status.isNotEmpty) 'status': _status,
+    };
+    final scope = widget.cacheScope;
+    final branch = widget.headers['X-Suite-Branch'] ?? '';
+    final prefix = scope == null ? null : '$scope:$_endpoint:$branch:';
+    return loadCrmDetail(
+      api: widget.api,
+      path: _endpoint,
+      scope: scope,
+      headers: widget.headers,
+      offline: _offline,
+      query: query,
+      project: (row) => row,
+      cacheKey: prefix == null
+          ? null
+          : '$prefix${Uri.encodeComponent(jsonEncode(query))}',
+      clearDeniedSnapshots: prefix == null
+          ? null
+          : () => clearCrmDetailSnapshots(prefix),
+    );
+  }
+
+  void _reload(int page) => setState(() {
+    _page = page;
+    _tickets = _load();
+  });
+
+  Future<void> _open({Json? ticket, required bool live}) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => _TicketDetails(
+          api: widget.api,
+          headers: widget.headers,
+          cacheScope: widget.cacheScope,
+          ticket: ticket,
+          offline: !live,
+          canEdit: live && (ticket == null ? widget.canCreate : widget.canEdit),
+        ),
+      ),
+    );
+    if (saved == true && mounted && _session == widget.api.sessionRevision) {
+      _reload(ticket == null ? 1 : _page);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Support Tickets'),
+      actions: [
+        IconButton(
+          tooltip: 'Refresh tickets',
+          icon: const Icon(Icons.refresh),
+          onPressed: () {
+            _offline = false;
+            _reload(_page);
+          },
+        ),
+      ],
+    ),
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              TextField(
+                textInputAction: TextInputAction.search,
+                decoration: const InputDecoration(labelText: 'Search tickets'),
+                onSubmitted: (value) {
+                  _search = value.trim();
+                  _reload(1);
+                },
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: _status,
+                decoration: const InputDecoration(labelText: 'Status filter'),
+                items: [
+                  const DropdownMenuItem(
+                    value: '',
+                    child: Text('All statuses'),
+                  ),
+                  for (final status in _statuses)
+                    DropdownMenuItem(value: status, child: Text(status)),
+                ],
+                onChanged: (status) {
+                  _status = status!;
+                  _reload(1);
+                },
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder(
+            future: _tickets,
+            builder: (context, snapshot) {
+              if (_session != widget.api.sessionRevision) {
+                return const SizedBox.shrink();
+              }
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(child: Text('${snapshot.error}'));
+              }
+              final result = snapshot.requireData;
+              final rows = (result.record?['items'] as List? ?? [])
+                  .cast<Json>();
+              final pages = result.record?['pages'] as int? ?? 1;
+              return Column(
+                children: [
+                  if (result.live && widget.canCreate)
+                    FilledButton(
+                      onPressed: () => _open(live: true),
+                      child: const Text('Create ticket'),
+                    ),
+                  if (!result.live && result.record != null)
+                    const Text('Saved tickets · offline'),
+                  Expanded(
+                    child: rows.isEmpty
+                        ? Center(
+                            child: Text(
+                              result.record == null
+                                  ? 'Connect to load tickets.'
+                                  : 'No matching tickets.',
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: rows.length,
+                            itemBuilder: (context, index) {
+                              final row = rows[index];
+                              return ListTile(
+                                title: Text('${row['subject']}'),
+                                subtitle: Text(
+                                  [
+                                    row['ticket_number'],
+                                    row['priority'],
+                                    row['status'],
+                                  ].nonNulls.join(' · '),
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () =>
+                                    _open(ticket: row, live: result.live),
+                              );
+                            },
+                          ),
+                  ),
+                  if (_page > 1 || pages > 1)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          tooltip: 'Previous tickets',
+                          onPressed: _page > 1
+                              ? () => _reload(_page - 1)
+                              : null,
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                        Text('Page $_page'),
+                        IconButton(
+                          tooltip: 'Next tickets',
+                          onPressed: _page < pages
+                              ? () => _reload(_page + 1)
+                              : null,
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                      ],
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _TicketDetails extends StatefulWidget {
+  const _TicketDetails({
+    required this.api,
+    required this.headers,
+    required this.cacheScope,
+    required this.ticket,
+    required this.offline,
+    required this.canEdit,
+  });
+
+  final ApiClient api;
+  final Map<String, String> headers;
+  final String? cacheScope;
+  final Json? ticket;
+  final bool offline;
+  final bool canEdit;
+
+  @override
+  State<_TicketDetails> createState() => _TicketDetailsState();
+}
+
+class _TicketDetailsState extends State<_TicketDetails> {
+  late final _session = widget.api.sessionRevision;
+  late final _number = 'TCK-${const Uuid().v4()}';
+  late final _detail = _load();
+  final _form = GlobalKey<FormState>();
+  final _values = <String, dynamic>{};
+  bool _saving = false;
+  String? _error;
+  Object? get _id => widget.ticket?['id'];
+  String get _path => _id == null ? _endpoint : '$_endpoint/$_id';
+
+  Future<({Json? record, bool live})> _load() async {
+    if (_id == null) return (record: const <String, dynamic>{}, live: true);
+    return loadCrmDetail(
+      api: widget.api,
+      path: _path,
+      scope: widget.cacheScope,
+      headers: widget.headers,
+      offline: widget.offline,
+      project: (row) => row,
+    );
+  }
+
+  Future<void> _save() async {
+    if (_saving ||
+        _session != widget.api.sessionRevision ||
+        !_form.currentState!.validate()) {
+      return;
+    }
+    _form.currentState!.save();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.api.request(
+        _id == null ? 'POST' : 'PATCH',
+        _path,
+        scopeHeaders: widget.headers,
+        data: {if (_id == null) 'ticket_number': _number, ..._values},
+      );
+      if (mounted && _session == widget.api.sessionRevision) {
+        Navigator.pop(context, true);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: Scaffold(
+      appBar: AppBar(
+        title: Text(_id == null ? 'Create ticket' : 'Ticket details'),
+      ),
+      body: FutureBuilder(
+        future: _detail,
+        builder: (context, snapshot) {
+          if (_session != widget.api.sessionRevision) {
+            return const SizedBox.shrink();
+          }
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(child: Text('${snapshot.error}'));
+          }
+          final result = snapshot.requireData;
+          final row = result.record ?? widget.ticket ?? const {};
+          final canEdit = result.live && widget.canEdit;
+          return Form(
+            key: _form,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (_id != null) Text('${row['ticket_number'] ?? ''}'),
+                for (final (key, label, limit) in const [
+                  ('subject', 'Subject', 220),
+                  ('description', 'Description', null),
+                  ('category', 'Category', 100),
+                ])
+                  TextFormField(
+                    initialValue: '${row[key] ?? ''}',
+                    decoration: InputDecoration(labelText: label),
+                    maxLength: canEdit ? limit : null,
+                    maxLines: key == 'description' ? 4 : 1,
+                    readOnly: !canEdit || _saving,
+                    validator: (value) =>
+                        key == 'subject' && value!.trim().isEmpty
+                        ? 'Enter a subject'
+                        : null,
+                    onSaved: (value) => _values[key] = value!.trim(),
+                  ),
+                for (final (key, label, choices, fallback) in const [
+                  ('priority', 'Priority', _priorities, 'Medium'),
+                  ('status', 'Status', _statuses, 'Open'),
+                ])
+                  DropdownButtonFormField<String>(
+                    initialValue: '${row[key] ?? fallback}',
+                    decoration: InputDecoration(labelText: label),
+                    items: [
+                      for (final choice in {
+                        ...choices,
+                        '${row[key] ?? fallback}',
+                      })
+                        DropdownMenuItem(value: choice, child: Text(choice)),
+                    ],
+                    onChanged: canEdit && !_saving ? (_) {} : null,
+                    onSaved: (value) => _values[key] = value,
+                  ),
+                if (_error != null) Text(_error!),
+                if (canEdit)
+                  FilledButton(
+                    onPressed: _saving ? null : _save,
+                    child: Text(_saving ? 'Saving…' : 'Save ticket'),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    ),
+  );
+}

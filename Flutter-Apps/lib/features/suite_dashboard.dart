@@ -18,6 +18,7 @@ import '../core/suite_read_cache.dart';
 import 'notes_page.dart';
 import 'crm_lead_page.dart';
 import 'crm_contact_page.dart';
+import 'crm_tickets_page.dart';
 import 'crm_cpq_evaluator.dart';
 import 'crm_guided_selling_form.dart';
 import 'crm_pipeline_page.dart';
@@ -682,6 +683,14 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
               'crm_manage',
               'crm_admin',
             }),
+        canCreateTickets: _canWriteCrm(access, 'create', const {
+          'crm_manage',
+          'crm_admin',
+        }),
+        canEditTickets: _canWriteCrm(access, 'edit', const {
+          'crm_manage',
+          'crm_admin',
+        }),
         canEditContacts:
             app.grant == 'crm' &&
             _canWriteCrm(access, 'edit', const {
@@ -1706,6 +1715,8 @@ class _SuiteRecords extends StatefulWidget {
     this.canAssignFollowUps = false,
     this.canCreateFollowUps = false,
     this.canCreateContacts = false,
+    this.canCreateTickets = false,
+    this.canEditTickets = false,
     this.canEditContacts = false,
     this.canMoveDeals = false,
     this.canCreateDeals = false,
@@ -1749,6 +1760,8 @@ class _SuiteRecords extends StatefulWidget {
   final bool canCreateLead;
   final bool canEditFollowUps, canAssignFollowUps, canCreateFollowUps;
   final bool canCreateContacts;
+  final bool canCreateTickets;
+  final bool canEditTickets;
   final bool canEditContacts;
   final bool canMoveDeals;
   final bool canCreateDeals;
@@ -3288,6 +3301,23 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   cachePrefix: widget.cachePrefix,
                   scopeHeaders: widget.scopeHeaders,
                   offlineOnly: _offlineOnly || _usedSavedFallback,
+                ),
+              ),
+            ),
+          ),
+        if (_isCrm)
+          IconButton(
+            tooltip: 'Support Tickets',
+            icon: const Icon(LucideIcons.ticket),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => CrmTicketsPage(
+                  api: widget.controller.api,
+                  headers: widget.scopeHeaders,
+                  cacheScope: widget.cachePrefix,
+                  offline: _offlineOnly || _usedSavedFallback,
+                  canCreate: widget.canCreateTickets,
+                  canEdit: widget.canEditTickets,
                 ),
               ),
             ),
