@@ -12,6 +12,10 @@ class InventoryStockReceipts {
   final String scope;
   static const storage = FlutterSecureStorage();
   static const endpoint = '/srm/inventory/stock-movements/offline-create';
+  static const transferEndpoint = '/srm/inventory/stock-transfers/offline-create';
+
+  static String endpointFor(Json payload) =>
+      payload.containsKey('from_warehouse_id') ? transferEndpoint : endpoint;
   static const warehouseStockEndpoint =
       '/srm/inventory/reports/warehouse-stock';
   static const valuationEndpoint = '/srm/inventory/reports/valuation';
@@ -31,6 +35,7 @@ class InventoryStockReceipts {
     final report = path.split('/').last;
     return '$scope:$branch:/srm/inventory/reports:$report';
   }
+
   static const activityReports = {
     '/srm/inventory/reports/stock-aging': 'Stock Aging',
     '/srm/inventory/reports/dead-stock': 'Dead Stock',
@@ -77,7 +82,7 @@ class InventoryStockReceipts {
         try {
           await api.request(
             'POST',
-            endpoint,
+            endpointFor(payload),
             scopeHeaders: {
               'X-Suite-Organization': '$company',
               if (branch.isNotEmpty) 'X-Suite-Branch': branch,

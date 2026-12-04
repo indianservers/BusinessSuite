@@ -149,14 +149,20 @@ def test_srm_product_master_and_opening_stock_are_database_backed(client, db):
         assert stock_out.status_code == 201, stock_out.text
         assert stock_out.json()["product"]["current_quantity"] == 13.0
 
-        transfer = client.post(
-            "/api/v1/srm/inventory/stock-transfers",
-            headers=headers,
-            json={"product_id": ops_product.json()["id"], "from_warehouse_id": warehouse.json()["id"], "to_warehouse_id": reserve_warehouse.json()["id"], "quantity": 3, "rate": 21},
-        )
+        transfer_path = "/api/v1/srm/inventory/stock-transfers/offline-create"
+        transfer_headers = {**headers, "X-Offline-Operation": str(uuid4())}
+        transfer_data = {"product_id": ops_product.json()["id"], "from_warehouse_id": warehouse.json()["id"], "to_warehouse_id": reserve_warehouse.json()["id"], "quantity": 3, "rate": 21}
+        transfer = client.post(transfer_path, headers=transfer_headers, json=transfer_data)
         assert transfer.status_code == 201, transfer.text
         assert len(transfer.json()["movements"]) == 2
         assert transfer.json()["product"]["current_quantity"] == 13.0
+        replayed_transfer = client.post(transfer_path, headers=transfer_headers, json=transfer_data)
+        assert replayed_transfer.status_code == 201, replayed_transfer.text
+        assert replayed_transfer.json() == transfer.json()
+        changed_transfer = client.post(
+            transfer_path, headers=transfer_headers, json={**transfer_data, "quantity": 2},
+        )
+        assert changed_transfer.status_code == 409, changed_transfer.text
 
         adjustment = client.post(
             "/api/v1/srm/inventory/stock-adjustments",

@@ -70,7 +70,7 @@ import 'power_environment_page.dart';
 import '../core/notes_offline_cache.dart';
 import 'workspace_page.dart';
 import 'inventory_stock_movement_page.dart';
-import 'inventory_delivery_notes_page.dart';
+import 'inventory_movement_products_page.dart';
 import 'inventory_warehouse_form.dart';
 
 typedef _App = ({
@@ -3629,17 +3629,22 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           ),
         if (widget.path == '/employees/') _employeeServices(),
         if (_inventory && widget.canCreateOrder && widget.cachePrefix != null)
+          for (final (mode, title, icon) in const [
+            (InventoryMovementMode.delivery, 'Delivery Notes', LucideIcons.fileText),
+            (InventoryMovementMode.transfer, 'Stock Transfers', LucideIcons.arrowLeftRight),
+          ])
           IconButton(
-            tooltip: 'Delivery Notes',
-            icon: const Icon(LucideIcons.fileText),
+            tooltip: title,
+            icon: Icon(icon),
             onPressed: () async {
               final product = await Navigator.of(context).push<int>(
                 MaterialPageRoute(
-                  builder: (_) => InventoryDeliveryNotesPage(
+                  builder: (_) => InventoryMovementProductsPage(
                     api: widget.controller.api,
                     cacheScope: widget.cachePrefix!,
                     headers: widget.scopeHeaders,
                     offline: _offlineOnly || _usedSavedFallback,
+                    mode: mode,
                   ),
                 ),
               );

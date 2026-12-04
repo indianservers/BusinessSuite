@@ -49,7 +49,7 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  final stockConnections = ValueVariant({'offline', 'interrupted', 'delivery'});
+  final stockConnections = ValueVariant({'offline', 'interrupted', 'delivery', 'transfer'});
 
   testWidgets('Android reopens outstanding collections offline', (
     tester,
@@ -2372,9 +2372,11 @@ void main() {
         '["https://example.test/api/v1",${DateTime.now().microsecondsSinceEpoch},7]';
     await SuiteReadCache.write('$scope:/srm/inventory/warehouses:3', [
       {'id': 4, 'warehouse_name': 'Offline QA warehouse'},
+      {'id': 8, 'warehouse_name': 'Reserve QA warehouse'},
     ]);
     final calls = <RequestOptions>[];
     final delivery = stockConnections.currentValue == 'delivery';
+    final transfer = stockConnections.currentValue == 'transfer';
     final startsOffline = stockConnections.currentValue != 'interrupted';
     final date = DateTime.now().toIso8601String().split('T').first;
     final api = ApiClient(
@@ -2407,7 +2409,11 @@ void main() {
         scopeHeaders: const {'X-Suite-Branch': '3'},
         cacheScope: scope,
         offline: offline,
-        deliveryNote: delivery,
+        mode: switch (stockConnections.currentValue) {
+          'delivery' => InventoryMovementMode.delivery,
+          'transfer' => InventoryMovementMode.transfer,
+          _ => InventoryMovementMode.standard,
+        },
       ),
     );
     Future<void> waitFor(Finder finder) async {
@@ -2421,15 +2427,21 @@ void main() {
     final save = find.text(startsOffline ? 'Save for later' : 'Save movement');
     await tester.pumpWidget(page(startsOffline));
     await waitFor(save);
-    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.tap(find.byType(DropdownButtonFormField<int>).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Offline QA warehouse').last);
     await tester.pumpAndSettle();
+    if (transfer) {
+      await tester.tap(find.byType(DropdownButtonFormField<int>).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reserve QA warehouse').last);
+      await tester.pumpAndSettle();
+    }
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Quantity'),
       '2.5',
     );
-    if (delivery) {
+    if (delivery || transfer) {
       final notes = find.widgetWithText(TextFormField, 'Notes (optional)');
       await tester.scrollUntilVisible(
         notes, 150, scrollable: find.byType(Scrollable).first,
@@ -2455,7 +2467,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, hasLength(startsOffline ? 1 : 2));
     final sent = calls.last;
-    expect(sent.path, '/srm/inventory/stock-movements/offline-create');
+    expect(sent.path, transfer
+        ? '/srm/inventory/stock-transfers/offline-create'
+        : '/srm/inventory/stock-movements/offline-create');
     expect(sent.headers['X-Suite-Branch'], '3');
     expect(sent.headers['X-Suite-Organization'], '7');
     expect(sent.headers['X-Offline-Operation'], isNotNull);
@@ -2465,12 +2479,19 @@ void main() {
     );
     expect(sent.data, {
       'product_id': 12,
-      'warehouse_id': 4,
-      'movement_type': delivery ? 'delivery_note' : 'stock_in',
+      if (transfer) ...{
+        'from_warehouse_id': 4,
+        'to_warehouse_id': 8,
+      } else ...{
+        'warehouse_id': 4,
+        'movement_type': delivery ? 'delivery_note' : 'stock_in',
+      },
       'quantity': '2.5',
-      if (delivery) 'movement_date': date,
-      if (delivery) 'reference_number': 'DEL-101',
-      if (delivery) 'notes': 'Dispatched to customer',
+      if (delivery || transfer) ...{
+        'movement_date': date,
+        'reference_number': 'DEL-101',
+        'notes': 'Dispatched to customer',
+      },
     });
   }, variant: stockConnections);
 

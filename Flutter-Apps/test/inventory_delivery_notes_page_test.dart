@@ -1,5 +1,6 @@
 import 'package:business_suite_mobile/core/api_client.dart';
-import 'package:business_suite_mobile/features/inventory_delivery_notes_page.dart';
+import 'package:business_suite_mobile/features/inventory_movement_products_page.dart';
+import 'package:business_suite_mobile/features/inventory_stock_movement_page.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -49,10 +50,11 @@ void main() {
       );
       await tester.pumpWidget(
         MaterialApp(
-          home: InventoryDeliveryNotesPage(
+          home: InventoryMovementProductsPage(
             api: api,
             cacheScope: '["https://example.test/api/v1",7,8]',
             headers: const {'X-Suite-Branch': '3'},
+            mode: InventoryMovementMode.delivery,
           ),
         ),
       );

@@ -1803,7 +1803,41 @@ def _create_stock_movement(data, db, current_user, offline_operation=None):
 
 
 @router.post("/inventory/stock-transfers", status_code=201)
-def create_srm_stock_transfer(data: SRMStockTransferCreate, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission("srm_manage", "srm_admin"))):
+def create_srm_stock_transfer(
+    data: SRMStockTransferCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RequirePermission("srm_manage", "srm_admin")),
+):
+    return _create_stock_transfer(data, db, current_user)
+
+
+@router.post("/inventory/stock-transfers/offline-create", status_code=201)
+def create_srm_stock_transfer_with_receipt(
+    data: SRMStockTransferCreate,
+    offline_operation: UUID = Header(alias="X-Offline-Operation"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RequirePermission("srm_manage", "srm_admin")),
+):
+    from app.access.service import check_background_access
+    from app.shared.offline_operations import perform_offline_operation
+
+    check_background_access(db, current_user, "srm", "create")
+
+    def check_replay(receipt):
+        for row in receipt["movements"]:
+            movement = db.get(SRMInventoryMovement, row["id"])
+            if movement is None or movement.organization_id != _org(current_user):
+                raise HTTPException(status_code=404, detail="Stock transfer not found")
+
+    return perform_offline_operation(
+        db, current_user, offline_operation, ("create_stock_transfer", _org(current_user)),
+        data.model_dump(mode="json"),
+        lambda: _create_stock_transfer(data, db, current_user, commit=False),
+        check_replay,
+    )
+
+
+def _create_stock_transfer(data: SRMStockTransferCreate, db: Session, current_user: User, *, commit=True):
     from app.apps.srm.services.commercial import lock_tenant
     lock_tenant(db, current_user)
     org_id = _org(current_user)
@@ -1818,7 +1852,10 @@ def create_srm_stock_transfer(data: SRMStockTransferCreate, db: Session = Depend
     in_movement = _post_stock_movement(db, org_id, product, to_warehouse.id, "stock_transfer_in", data.quantity, Decimal("0"), _decimal(out_movement.rate), movement_date, ref, data.notes, current_user)
     _audit(db, current_user, "inventory_transfer", out_movement.id, "TRANSFER_OUT", None, _serialize(out_movement))
     _audit(db, current_user, "inventory_transfer", in_movement.id, "TRANSFER_IN", None, _serialize(in_movement))
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(product)
     return {"reference_number": ref, "movements": [_serialize(out_movement), _serialize(in_movement)], "product": _product_payload(product)}
 

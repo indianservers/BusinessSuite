@@ -5,27 +5,29 @@ import '../core/models.dart';
 import '../core/sales_order_drafts.dart';
 import 'inventory_stock_movement_page.dart';
 
-class InventoryDeliveryNotesPage extends StatefulWidget {
-  const InventoryDeliveryNotesPage({
+class InventoryMovementProductsPage extends StatefulWidget {
+  const InventoryMovementProductsPage({
     super.key,
     required this.api,
     required this.cacheScope,
     required this.headers,
     this.offline = false,
+    required this.mode,
   });
 
   final ApiClient api;
   final String cacheScope;
   final Map<String, String> headers;
   final bool offline;
+  final InventoryMovementMode mode;
 
   @override
-  State<InventoryDeliveryNotesPage> createState() =>
-      _InventoryDeliveryNotesPageState();
+  State<InventoryMovementProductsPage> createState() =>
+      _InventoryMovementProductsPageState();
 }
 
-class _InventoryDeliveryNotesPageState
-    extends State<InventoryDeliveryNotesPage> {
+class _InventoryMovementProductsPageState
+    extends State<InventoryMovementProductsPage> {
   final _search = TextEditingController();
   late final _session = widget.api.sessionRevision;
   late final _stock = SalesOrderDrafts(widget.cacheScope);
@@ -65,7 +67,7 @@ class _InventoryDeliveryNotesPageState
           scopeHeaders: widget.headers,
           cacheScope: widget.cacheScope,
           offline: _offline,
-          deliveryNote: true,
+          mode: widget.mode,
         ),
       ),
     );
@@ -83,7 +85,11 @@ class _InventoryDeliveryNotesPageState
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Delivery Notes'),
+      title: Text(
+        widget.mode == InventoryMovementMode.transfer
+            ? 'Stock Transfers'
+            : 'Delivery Notes',
+      ),
       actions: [
         IconButton(
           tooltip: 'Refresh stock items',

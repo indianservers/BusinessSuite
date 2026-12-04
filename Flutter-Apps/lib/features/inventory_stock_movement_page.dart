@@ -9,6 +9,15 @@ import '../core/inventory_stock_receipts.dart';
 import '../core/models.dart';
 import '../core/suite_read_cache.dart';
 
+enum InventoryMovementMode {
+  standard('Record stock movement'),
+  delivery('Delivery note'),
+  transfer('Stock transfer');
+
+  const InventoryMovementMode(this.title);
+  final String title;
+}
+
 class InventoryStockMovementPage extends StatefulWidget {
   const InventoryStockMovementPage({
     super.key,
@@ -17,7 +26,7 @@ class InventoryStockMovementPage extends StatefulWidget {
     required this.scopeHeaders,
     this.cacheScope,
     this.offline = false,
-    this.deliveryNote = false,
+    this.mode = InventoryMovementMode.standard,
   });
 
   final ApiClient api;
@@ -25,7 +34,7 @@ class InventoryStockMovementPage extends StatefulWidget {
   final Map<String, String> scopeHeaders;
   final String? cacheScope;
   final bool offline;
-  final bool deliveryNote;
+  final InventoryMovementMode mode;
 
   @override
   State<InventoryStockMovementPage> createState() =>
@@ -42,7 +51,12 @@ class _InventoryStockMovementPageState
   DateTime _date = DateUtils.dateOnly(DateTime.now());
   late Future<dynamic> _warehouses = _loadWarehouses();
   int? _warehouse;
-  late String _type = widget.deliveryNote ? 'delivery_note' : 'stock_in';
+  int? _destination;
+  bool get _transfer => widget.mode == InventoryMovementMode.transfer;
+  bool get _document => widget.mode != InventoryMovementMode.standard;
+  late String _type = widget.mode == InventoryMovementMode.delivery
+      ? 'delivery_note'
+      : 'stock_in';
   String? _error;
   bool _saving = false;
   bool _queued = false;
@@ -151,15 +165,20 @@ class _InventoryStockMovementPageState
           id: const Uuid().v4(),
           payload: <String, dynamic>{
             'product_id': widget.productId,
-            'warehouse_id': _warehouse,
-            'movement_type': _type,
+            if (_transfer) ...{
+              'from_warehouse_id': _warehouse,
+              'to_warehouse_id': _destination,
+            } else ...{
+              'warehouse_id': _warehouse,
+              'movement_type': _type,
+            },
             'quantity': _quantity.text.trim(),
             if (_rate.text.trim().isNotEmpty) 'rate': _rate.text.trim(),
             if (_reference.text.trim().isNotEmpty)
               'reference_number': _reference.text.trim(),
-            if (_type == 'delivery_note')
+            if (_document)
               'movement_date': _date.toIso8601String().split('T').first,
-            if (_type == 'delivery_note' && _notes.text.trim().isNotEmpty)
+            if (_document && _notes.text.trim().isNotEmpty)
               'notes': _notes.text.trim(),
           },
         );
@@ -212,7 +231,7 @@ class _InventoryStockMovementPageState
         }
         await widget.api.request(
           'POST',
-          InventoryStockReceipts.endpoint,
+          InventoryStockReceipts.endpointFor(attempt.payload),
           scopeHeaders: {
             ...widget.scopeHeaders,
             'X-Offline-Operation': attempt.id,
@@ -272,11 +291,7 @@ class _InventoryStockMovementPageState
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.deliveryNote ? 'Delivery note' : 'Record stock movement',
-        ),
-      ),
+      appBar: AppBar(title: Text(widget.mode.title)),
       body: FutureBuilder(
         future: _warehouses,
         builder: (context, snapshot) {
@@ -293,9 +308,11 @@ class _InventoryStockMovementPageState
                   "${switch (attempt.payload['movement_type']) {
                     'stock_in' => 'Stock in',
                     'delivery_note' => 'Delivery note',
-                    _ => 'Stock out',
+                    'stock_out' => 'Stock out',
+                    _ => 'Stock transfer',
                   }}"
-                  " · ${attempt.payload['quantity']} · Warehouse #${attempt.payload['warehouse_id']}",
+                  " · ${attempt.payload['quantity']} · "
+                  "${attempt.payload.containsKey('from_warehouse_id') ? 'Warehouse #${attempt.payload['from_warehouse_id']} → #${attempt.payload['to_warehouse_id']}' : 'Warehouse #${attempt.payload['warehouse_id']}'}",
                 ),
                 if (attempt.payload['movement_date'] != null)
                   Text('Movement date: ${attempt.payload['movement_date']}'),
@@ -344,7 +361,7 @@ class _InventoryStockMovementPageState
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                if (!widget.deliveryNote)
+                if (!_document)
                   DropdownButtonFormField<String>(
                     initialValue: _type,
                     decoration: const InputDecoration(labelText: 'Movement'),
@@ -362,7 +379,7 @@ class _InventoryStockMovementPageState
                         ? null
                         : (value) => setState(() => _type = value!),
                   ),
-                if (widget.deliveryNote)
+                if (_document)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Movement date'),
@@ -386,7 +403,9 @@ class _InventoryStockMovementPageState
                   ),
                 DropdownButtonFormField<int>(
                   initialValue: _warehouse,
-                  decoration: const InputDecoration(labelText: 'Warehouse'),
+                  decoration: InputDecoration(
+                    labelText: _transfer ? 'Source warehouse' : 'Warehouse',
+                  ),
                   items: [
                     for (final item in items)
                       DropdownMenuItem(
@@ -396,8 +415,30 @@ class _InventoryStockMovementPageState
                   ],
                   validator: (value) =>
                       value == null ? 'Choose a warehouse' : null,
-                  onChanged: _saving ? null : (value) => _warehouse = value,
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _warehouse = value),
                 ),
+                if (_transfer)
+                  DropdownButtonFormField<int>(
+                    initialValue: _destination,
+                    decoration: const InputDecoration(
+                      labelText: 'Destination warehouse',
+                    ),
+                    items: [
+                      for (final item in items)
+                        DropdownMenuItem(
+                          value: item['id'] as int,
+                          child: Text('${item['warehouse_name']}'),
+                        ),
+                    ],
+                    validator: (value) => value == null
+                        ? 'Choose a destination warehouse'
+                        : value == _warehouse
+                        ? 'Choose a different destination warehouse'
+                        : null,
+                    onChanged: _saving ? null : (value) => _destination = value,
+                  ),
                 TextFormField(
                   controller: _quantity,
                   enabled: !_saving,
@@ -436,7 +477,7 @@ class _InventoryStockMovementPageState
                     labelText: 'Reference (optional)',
                   ),
                 ),
-                if (widget.deliveryNote)
+                if (_document)
                   TextFormField(
                     controller: _notes,
                     enabled: !_saving,
@@ -453,9 +494,12 @@ class _InventoryStockMovementPageState
                         ? 'Saving…'
                         : widget.offline
                         ? 'Save for later'
-                        : widget.deliveryNote
-                        ? 'Post delivery note'
-                        : 'Save movement',
+                        : switch (widget.mode) {
+                            InventoryMovementMode.delivery =>
+                              'Post delivery note',
+                            InventoryMovementMode.transfer => 'Post transfer',
+                            InventoryMovementMode.standard => 'Save movement',
+                          },
                   ),
                 ),
               ],
