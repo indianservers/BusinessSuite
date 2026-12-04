@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
+import 'crm_contact_page.dart';
 import 'crm_customer_page.dart';
+import 'crm_deal_page.dart';
 import 'crm_follow_ups_page.dart';
 import 'pms_project_overview_page.dart';
 
@@ -69,9 +71,9 @@ class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
       return;
     }
     _refresh(tab: 1);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Follow-up scheduled.')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Follow-up scheduled.')));
   }
 
   @override
@@ -201,12 +203,43 @@ class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
           ),
       for (final relation
           in (record['relations'] as List? ?? []).whereType<Json>())
-        ListTile(
-          title: Text('${relation['name'] ?? 'Related record'}'),
-          subtitle: Text('${relation['kind'] ?? ''}'),
-        ),
+        _relationTile(relation, offline: offline),
     ],
   );
+
+  Widget _relationTile(Json relation, {required bool offline}) {
+    final name = '${relation['name'] ?? 'Related record'}';
+    final summary = {'id': relation['id'], 'name': name, 'full_name': name};
+    final page = relation['id'] is! int
+        ? null
+        : switch (relation['kind']) {
+            'contact' => CrmContactPage(
+              api: widget.api,
+              summary: summary,
+              offline: offline,
+              scopeHeaders: widget.scopeHeaders,
+              cacheScope: widget.cacheScope,
+            ),
+            'deal' => CrmDealPage(
+              api: widget.api,
+              summary: summary,
+              offline: offline,
+              scopeHeaders: widget.scopeHeaders,
+              cacheScope: widget.cacheScope,
+            ),
+            _ => null,
+          };
+    return ListTile(
+      title: Text(name),
+      subtitle: Text('${relation['kind'] ?? ''}'),
+      trailing: page == null ? null : const Icon(Icons.chevron_right),
+      onTap: page == null
+          ? null
+          : () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => page)),
+    );
+  }
 }
 
 class _CustomerFeed extends StatefulWidget {
@@ -258,6 +291,7 @@ class _CustomerFeedState extends State<_CustomerFeed> {
               for (final key in [
                 'title',
                 'source',
+                'source_id',
                 'status',
                 'due_at',
                 'occurred_at',
@@ -340,7 +374,8 @@ class _CustomerFeedState extends State<_CustomerFeed> {
                   widget.history ? 'No recorded history' : 'No linked work',
                 ),
               ),
-            for (final item in items) _entry(item),
+            for (final item in items)
+              _entry(item, offline: !snapshot.requireData.live),
             if ((record['sections'] as Json? ?? {}).values.contains(
               'restricted',
             ))
@@ -378,7 +413,7 @@ class _CustomerFeedState extends State<_CustomerFeed> {
     },
   );
 
-  Widget _entry(Json item) {
+  Widget _entry(Json item, {required bool offline}) {
     final title = Text('${item['title'] ?? ''}');
     final summary = Text(
       [
@@ -397,6 +432,22 @@ class _CustomerFeedState extends State<_CustomerFeed> {
         title: title,
         subtitle: summary,
         children: [ListTile(title: SelectableText(body))],
+      );
+    }
+    if (item['source_id'] case final int id
+        when item['source'] == 'service_followup') {
+      return ListTile(
+        title: title,
+        subtitle: summary,
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => showFollowUpDetail(
+          context,
+          api: widget.customer.api,
+          headers: widget.customer.scopeHeaders,
+          summary: {...item, 'id': id},
+          cacheScope: widget.customer.cacheScope,
+          offline: offline,
+        ),
       );
     }
     return ListTile(title: title, subtitle: summary);

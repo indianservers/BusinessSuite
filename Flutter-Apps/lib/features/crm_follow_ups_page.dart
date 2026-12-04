@@ -6,6 +6,47 @@ import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 import '../core/suite_read_cache.dart';
 
+Json _followUpSummary(Json row) => {
+  for (final key in [
+    'id',
+    'title',
+    'customer_name',
+    'due_at',
+    'status',
+    'priority',
+    'assigned_to',
+  ])
+    key: row[key],
+};
+
+Future<bool?> showFollowUpDetail(
+  BuildContext context, {
+  required ApiClient api,
+  required Map<String, String> headers,
+  required Json summary,
+  required String? cacheScope,
+  required bool offline,
+  bool canEdit = false,
+  bool canAssign = false,
+}) {
+  final revision = api.sessionRevision;
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _FollowUpDetail(
+      api: api,
+      path: '/follow-ups/${summary['id']}',
+      headers: headers,
+      summary: _followUpSummary(summary),
+      cacheScope: cacheScope,
+      offline: offline,
+      revision: revision,
+      canEdit: canEdit,
+      canAssign: canAssign,
+    ),
+  );
+}
+
 Future<bool?> showCreateFollowUp(
   BuildContext context, {
   required ApiClient api,
@@ -103,19 +144,6 @@ class _CrmFollowUpsPageState extends State<CrmFollowUpsPage> {
     ).showSnackBar(const SnackBar(content: Text('Follow-up scheduled.')));
   }
 
-  Json _summary(Json row) => {
-    for (final key in [
-      'id',
-      'title',
-      'customer_name',
-      'due_at',
-      'status',
-      'priority',
-      'assigned_to',
-    ])
-      key: row[key],
-  };
-
   Future<({Json? record, bool live})> _load() {
     final scope = widget.cacheScope;
     final generation = ++_generation;
@@ -147,7 +175,7 @@ class _CrmFollowUpsPageState extends State<CrmFollowUpsPage> {
         'total': record['total'],
         'items': [
           for (final row in (record['items'] as List).cast<Json>())
-            _summary(row),
+            _followUpSummary(row),
         ],
       },
     );
@@ -161,22 +189,16 @@ class _CrmFollowUpsPageState extends State<CrmFollowUpsPage> {
   }
 
   Future<void> _open(Json row, {required bool live}) async {
-    final id = row['id'] as int;
     final revision = widget.api.sessionRevision;
-    final changed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => _FollowUpDetail(
-        api: widget.api,
-        path: '$_path/$id',
-        headers: widget.headers,
-        summary: _summary(row),
-        cacheScope: widget.cacheScope,
-        offline: !live,
-        revision: revision,
-        canEdit: widget.canEdit,
-        canAssign: widget.canAssign,
-      ),
+    final changed = await showFollowUpDetail(
+      context,
+      api: widget.api,
+      headers: widget.headers,
+      summary: row,
+      cacheScope: widget.cacheScope,
+      offline: !live,
+      canEdit: widget.canEdit,
+      canAssign: widget.canAssign,
     );
     if (mounted && changed == true && revision == widget.api.sessionRevision) {
       setState(() {

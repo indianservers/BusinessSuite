@@ -5287,13 +5287,20 @@ void main() {
       transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
         requests.add(request.path);
         expectSync(request.headers['X-Suite-Branch'], '6');
-        if (request.path != orderPath) {
+        if (request.path.startsWith(customerPath)) {
           expectSync(request.queryParameters['source'], 'srm');
         }
         return switch (request.path) {
           orderPath => response({'order_number': 'QA-ORDER-1', 'customer_id': 19}),
-          customerPath => response({'name': 'QA Customer 360', 'fields': {'industry': 'Wholesale'}, 'can_schedule_follow_up': true}),
-          '$customerPath/work' => response({'items': [{'title': 'QA customer follow-up', 'source': 'crm_task'}]}),
+          customerPath => response({
+            'name': 'QA Customer 360',
+            'fields': {'industry': 'Wholesale'},
+            'can_schedule_follow_up': true,
+            'relations': [{'id': 14, 'kind': 'contact', 'name': 'QA buyer'}],
+          }),
+          '/crm/contacts/14' => response({'full_name': 'QA buyer', 'job_title': 'Purchasing lead'}),
+          '$customerPath/work' => response({'items': [{'title': 'QA customer follow-up', 'source': 'service_followup', 'source_id': 52}]}),
+          '/follow-ups/52' => response({'title': 'QA customer follow-up', 'status': 'Due', 'customer_name': 'QA Customer 360', 'activities': [{'action': 'created', 'actor_name': 'Sales coordinator'}]}),
           '$customerPath/events' => response({'items': [{'title': 'QA customer note', 'body': 'Confirmed delivery window', 'source': 'crm'}]}),
           _ => throw StateError(request.path),
         };
@@ -5318,8 +5325,17 @@ void main() {
       await tester.tap(await visible('Open customer 360'));
       await visible('Wholesale');
       expect(find.text('Schedule follow-up'), offline ? findsNothing : findsOneWidget);
+      await tester.tap(await visible('QA buyer'));
+      await visible('Purchasing lead');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back').hitTestable());
+      await tester.pumpAndSettle();
       await tester.tap(await visible('Focus'));
-      await visible('QA customer follow-up');
+      await tester.tap(await visible('QA customer follow-up'));
+      await visible('created');
+      if (offline) await visible('Saved activity history');
+      await tester.tap(await visible('Close'));
+      await tester.pumpAndSettle();
       await tester.tap(await visible('History'));
       await tester.tap(await visible('QA customer note'));
       await visible('Confirmed delivery window');
@@ -5327,10 +5343,12 @@ void main() {
       await tester.pumpAndSettle();
       await flushCrmDetailWrite('$scope:$orderPath:6');
       await flushCrmDetailWrite('$scope:$customerPath:6');
+      await flushCrmDetailWrite('$scope:/crm/contacts/14:6');
       await flushCrmDetailWrite('$scope:$customerPath/work:6:srm:all:');
+      await flushCrmDetailWrite('$scope:/follow-ups/52:6');
       await flushCrmDetailWrite('$scope:$customerPath/events:6:srm:all:');
     }
-    expect(requests, [orderPath, customerPath, '$customerPath/work', '$customerPath/events']);
+    expect(requests, [orderPath, customerPath, '/crm/contacts/14', '$customerPath/work', '/follow-ups/52', '$customerPath/events']);
   });
 
   testWidgets('Android saves and reopens stock, sales, and CRM details offline', (
