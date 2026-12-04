@@ -4,6 +4,7 @@ import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 import '../core/suite_read_cache.dart';
+import 'inventory_sales_product_links_page.dart';
 
 typedef _Catalog = ({String path, String name, String code});
 typedef _Result = ({Json? record, bool live});
@@ -48,6 +49,8 @@ class InventoryLedgerMappingDirectory extends StatelessWidget {
     required this.offline,
     required this.canEdit,
     this.salesProduct,
+    this.canLinkSalesProducts = false,
+    this.canRemoveSalesProductLinks = false,
   });
 
   final ApiClient api;
@@ -56,6 +59,7 @@ class InventoryLedgerMappingDirectory extends StatelessWidget {
   final bool offline;
   final bool canEdit;
   final String? salesProduct;
+  final bool canLinkSalesProducts, canRemoveSalesProductLinks;
 
   @override
   Widget build(BuildContext context) => _MappingChoices(
@@ -74,6 +78,8 @@ class InventoryLedgerMappingDirectory extends StatelessWidget {
           item: row['id'] as int,
           offline: !live,
           canEdit: canEdit,
+          canLinkSalesProducts: canLinkSalesProducts,
+          canRemoveSalesProductLinks: canRemoveSalesProductLinks,
         ),
       ),
     ),
@@ -215,6 +221,8 @@ class _InventoryLedgerMappingPage extends StatefulWidget {
     required this.item,
     required this.offline,
     required this.canEdit,
+    required this.canLinkSalesProducts,
+    required this.canRemoveSalesProductLinks,
   });
   final ApiClient api;
   final Map<String, String> headers;
@@ -222,6 +230,7 @@ class _InventoryLedgerMappingPage extends StatefulWidget {
   final int item;
   final bool offline;
   final bool canEdit;
+  final bool canLinkSalesProducts, canRemoveSalesProductLinks;
 
   @override
   State<_InventoryLedgerMappingPage> createState() =>
@@ -404,6 +413,27 @@ class _InventoryLedgerMappingPageState
             ListTile(
               title: Text('${record['item_name'] ?? 'Stock item'}'),
               subtitle: Text('${record['sku'] ?? ''}'),
+            ),
+            ListTile(
+              title: const Text('Linked Sales products'),
+              leading: const Icon(Icons.link),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _saving
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => InventorySalesProductLinksPage(
+                          api: widget.api,
+                          headers: widget.headers,
+                          cacheScope: widget.scope,
+                          item: widget.item,
+                          itemName: '${record['item_name'] ?? 'Stock item'}',
+                          offline: !live,
+                          canLink: widget.canLinkSalesProducts,
+                          canRemove: widget.canRemoveSalesProductLinks,
+                        ),
+                      ),
+                    ),
             ),
             if (!live)
               const ListTile(title: Text('Saved ledger mapping · Read-only')),

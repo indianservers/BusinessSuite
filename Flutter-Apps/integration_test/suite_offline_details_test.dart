@@ -68,12 +68,28 @@ void main() {
     var connected = true;
     final requests = <RequestOptions>[];
     final writes = <RequestOptions>[];
+    final linkWrites = <RequestOptions>[];
+    final linkedProducts = <Json>[
+      {'id': 91, 'product_id': null, 'label': 'Retired Sales item', 'available': false},
+    ];
     final api = ApiClient(
       baseUrl: 'https://ledger-map-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
       store: MemoryStore(),
       transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
         requests.add(request);
         if (!connected) throw StateError('Unexpected offline request ${request.path}');
+        if (request.path == '/fam/inventory/items/21/link' && request.method == 'POST') {
+          linkWrites.add(request);
+          linkedProducts.add({
+            'id': 92, 'product_id': 43, 'label': 'Sales carton (SALES-CARTON)', 'available': true,
+          });
+          return response({'id': 92});
+        }
+        if (request.path == '/fam/inventory/items/21/sales-products/91' && request.method == 'DELETE') {
+          linkWrites.add(request);
+          linkedProducts.removeWhere((row) => row['id'] == 91);
+          return response({'id': 91, 'active': false});
+        }
         if (request.method == 'PUT' && request.path == '/fam/inventory/items/21/ledger-mapping') {
           writes.add(request);
           mapping.addAll(request.data as Json);
@@ -85,8 +101,8 @@ void main() {
             'grants': {
               'fam': {
                 'enabled': true,
-                'permissions': ['fam_inventory_accounting_manage'],
-                'actions': ['view', 'edit'],
+                'permissions': ['fam_inventory_accounting_manage', 'fam_inventory_manage'],
+                'actions': ['view', 'edit', 'create', 'delete'],
               },
               'srm': {'enabled': true, 'permissions': ['srm_view']},
             },
@@ -98,6 +114,12 @@ void main() {
             'items': [{'id': 21, 'item_name': 'Finance packing carton', 'sku': 'FIN-CARTON'}],
           }),
           '/fam/inventory/items/21/ledger-mapping' => response(mapping),
+          '/fam/inventory/items/21/sales-products' => response({'items': linkedProducts}),
+          '/fam/inventory/sales-products' when request.queryParameters['page'] == 2 => response({
+            'items': [{'id': 43, 'label': 'Sales carton (SALES-CARTON)'}],
+            'has_more': false,
+          }),
+          '/fam/inventory/sales-products' => response({'items': [], 'has_more': true}),
           '/srm/sales-orders' => response([]),
           '/srm/inventory/items' => response([
             {'id': 43, 'item_name': 'Sales carton', 'sku': 'SALES-CARTON'},
@@ -162,6 +184,27 @@ void main() {
     await tap(find.text('Finance packing carton'));
     expect(find.text('Packaging inventory ledger · 102'), findsOneWidget);
     expect(writes, hasLength(1));
+    await tap(find.text('Linked Sales products'));
+    expect(find.text('Unavailable for new links'), findsOneWidget);
+    await tap(find.text('Choose Sales product'));
+    await tester.enterText(find.widgetWithText(TextField, 'Search Sales products'), 'carton');
+    await tap(find.byTooltip('Search products'));
+    await tap(find.text('More products'));
+    expect(requests.last.queryParameters, {'search': 'carton', 'page': 2});
+    await tap(find.text('Sales carton (SALES-CARTON)'));
+    await tap(find.widgetWithText(FilledButton, 'Link Sales product'));
+    expect(linkWrites.single.data, {
+      'stock_item_id': 21,
+      'target_module': 'srm',
+      'target_record_type': 'product',
+      'target_record_id': '43',
+    });
+    expect(find.text('Sales carton (SALES-CARTON)'), findsOneWidget);
+    await tap(find.byTooltip('Remove Retired Sales item'));
+    await tap(find.widgetWithText(FilledButton, 'Remove Sales product link'));
+    expect(linkWrites.last.method, 'DELETE');
+    expect(linkWrites.last.path, '/fam/inventory/items/21/sales-products/91');
+    expect(find.text('Retired Sales item'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
 
@@ -173,6 +216,12 @@ void main() {
     await tester.scrollUntilVisible(hsn.hitTestable(), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('4823'), findsOneWidget);
     expect(tester.widget<TextFormField>(hsn).enabled, false);
+    await tester.scrollUntilVisible(find.text('Linked Sales products').hitTestable(), -300,
+        scrollable: find.byType(Scrollable).first);
+    await tap(find.text('Linked Sales products'));
+    expect(find.text('Saved product links · Read-only'), findsOneWidget);
+    expect(find.text('Sales carton (SALES-CARTON)'), findsOneWidget);
+    expect(find.text('Choose Sales product'), findsNothing);
     expect(requests, hasLength(count));
     await tester.pumpWidget(const SizedBox.shrink());
     online.dispose();

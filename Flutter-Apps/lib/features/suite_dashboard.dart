@@ -4385,6 +4385,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   cacheScope: widget.cachePrefix,
                   offline: _offlineOnly || _usedSavedFallback,
                   canEdit: widget.canEditInventoryLedgerMapping,
+                  canLinkSalesProducts: widget.canCreateInventoryMaster,
+                  canRemoveSalesProductLinks: widget.canRetireInventoryMaster,
                 ),
               ),
             ),
@@ -5689,6 +5691,8 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                                                 widget.canEditInventoryProducts,
                                             canViewLedgerMapping: widget.canViewInventoryLedgerMapping,
                                             canEditLedgerMapping: widget.canEditInventoryLedgerMapping,
+                                            canLinkSalesProducts: widget.canCreateInventoryMaster,
+                                            canRemoveSalesProductLinks: widget.canRetireInventoryMaster,
                                             onStockChanged: _refreshStockLists,
                                             offline:
                                                 _offlineOnly ||
@@ -5842,6 +5846,8 @@ class InventoryProductPage extends StatefulWidget {
     this.canEditProduct = false,
     this.canViewLedgerMapping = false,
     this.canEditLedgerMapping = false,
+    this.canLinkSalesProducts = false,
+    this.canRemoveSalesProductLinks = false,
     this.onStockChanged,
   });
   final ApiClient api;
@@ -5852,6 +5858,7 @@ class InventoryProductPage extends StatefulWidget {
   final bool canRecordStock;
   final bool canEditProduct;
   final bool canViewLedgerMapping, canEditLedgerMapping;
+  final bool canLinkSalesProducts, canRemoveSalesProductLinks;
   final ValueChanged<Set<int>>? onStockChanged;
 
   @override
@@ -6175,6 +6182,8 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
                       cacheScope: widget.cacheScope,
                       offline: _offline || snapshot.data == null,
                       canEdit: widget.canEditLedgerMapping,
+                      canLinkSalesProducts: widget.canLinkSalesProducts,
+                      canRemoveSalesProductLinks: widget.canRemoveSalesProductLinks,
                       salesProduct: '${data['item_name'] ?? data['name'] ?? 'Product'}',
                     ),
                   ),
