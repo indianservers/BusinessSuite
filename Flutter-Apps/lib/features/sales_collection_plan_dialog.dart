@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sales_collection_drafts.dart';
 
 class SalesCollectionPlanDialog extends StatefulWidget {
   const SalesCollectionPlanDialog({
@@ -14,6 +15,7 @@ class SalesCollectionPlanDialog extends StatefulWidget {
     required this.invoiceId,
     required this.invoice,
     required this.owners,
+    this.offlineDrafts,
   });
 
   final ApiClient api;
@@ -21,6 +23,7 @@ class SalesCollectionPlanDialog extends StatefulWidget {
   final int invoiceId;
   final Json invoice;
   final List<Json> owners;
+  final SalesCollectionDrafts? offlineDrafts;
 
   static int? minorUnits(String amount) {
     if (!RegExp(r'^\d{1,12}(\.\d{1,2})?$').hasMatch(amount)) return null;
@@ -88,6 +91,8 @@ class _SalesCollectionPlanDialogState extends State<SalesCollectionPlanDialog> {
       'amount': _amount,
       'next_action': _action,
       'owner_id': _owner,
+      if (widget.invoice.containsKey('commitment_id'))
+        'expected_commitment_id': widget.invoice['commitment_id'],
     };
     final fingerprint = jsonEncode(payload);
     if (_lastPayload != fingerprint) {
@@ -99,17 +104,32 @@ class _SalesCollectionPlanDialogState extends State<SalesCollectionPlanDialog> {
       _error = null;
     });
     try {
-      await widget.api.request(
-        'PUT',
-        '/srm/dashboard-workspace/invoices/${widget.invoiceId}/commitment',
-        data: payload,
-        scopeHeaders: {...widget.headers, 'X-Offline-Operation': _operation!},
-      );
+      if (widget.offlineDrafts case final SalesCollectionDrafts drafts) {
+        await drafts.enqueue(
+          invoice: widget.invoiceId,
+          label: '${widget.invoice['label']}',
+          branch: widget.headers['X-Suite-Branch'],
+          operation: _operation!,
+          payload: payload,
+        );
+      } else {
+        await widget.api.request(
+          'PUT',
+          '/srm/dashboard-workspace/invoices/${widget.invoiceId}/commitment',
+          data: payload,
+          scopeHeaders: {...widget.headers, 'X-Offline-Operation': _operation!},
+        );
+      }
       if (mounted && _revision == widget.api.sessionRevision) {
         Navigator.of(context).pop(true);
       }
     } on ApiFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
+    } on StateError catch (error) {
+      if (mounted) setState(() => _error = '${error.message}');
+    } catch (_) {
+      if (mounted)
+        setState(() => _error = 'Could not save the payment promise.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -201,7 +221,13 @@ class _SalesCollectionPlanDialogState extends State<SalesCollectionPlanDialog> {
           ),
           FilledButton(
             onPressed: _saving ? null : _save,
-            child: Text(_saving ? 'Saving…' : 'Save payment promise'),
+            child: Text(
+              _saving
+                  ? 'Saving…'
+                  : widget.offlineDrafts == null
+                  ? 'Save payment promise'
+                  : 'Save promise for sync',
+            ),
           ),
         ],
       ),

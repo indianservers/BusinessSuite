@@ -49,17 +49,22 @@ def test_promises_audited_no_accounting_mutation_and_partial_fulfillment(client,
     path = BASE + f'/invoices/{invoice.id}/commitment'
     headers = {**h, 'X-Offline-Operation': str(uuid4())}
     payload = {'promised_date': str(today-timedelta(days=1)), 'amount': '100.00',
-               'next_action': 'Call customer', 'owner_id': u.id}
+               'next_action': 'Call customer', 'owner_id': u.id,
+               'expected_commitment_id': None}
     response = client.put(path, headers=headers, json=payload)
     assert response.status_code==200,response.text
     replay = client.put(path, headers=headers, json=payload)
     assert replay.status_code == 200
     assert replay.json() == response.json()
     assert client.put(path, headers=headers, json={**payload, 'amount': '120.00'}).status_code == 409
+    stale = client.put(path, headers={**h, 'X-Offline-Operation': str(uuid4())}, json=payload)
+    assert stale.status_code == 409
+    assert "Review the latest promise" in stale.json()['detail']
     assert db.get(SRMInvoice,invoice.id).balance_amount==750
     assert db.query(ServiceEvent).filter_by(entity_id=invoice.id,event_type='dashboard.payment_commitment').count()==1
     result=client.get(BASE+'/collections',headers=h,params={'period':'today'});assert result.status_code==200,result.text
     assert result.json()['rows'][0]['broken_promise'] is True
+    assert result.json()['rows'][0]['commitment_id'] is not None
     assert result.json()['rows'][0]['aging']=='31–60'
     invoice.paid_amount=300;invoice.balance_amount=650;db.commit()
     assert client.get(BASE+'/collections',headers=h,params={'period':'today'}).json()['rows'][0]['broken_promise'] is False

@@ -58,7 +58,7 @@ def sources(db,user,owner=None,team=None,customer=None,branch=None):
 def row(identity,label,href,**values):return {"id":str(identity),"label":label,"href":href,**values}
 def commitment_map(db,user,ids):
     events=db.query(ServiceEvent).filter_by(organization_id=organization_id_for(user),module_key="srm",event_type="dashboard.payment_commitment",entity_type="invoice").filter(ServiceEvent.entity_id.in_(ids)).order_by(ServiceEvent.id).all()
-    return {e.entity_id:e.payload_json for e in events}
+    return {e.entity_id: {**e.payload_json, "commitment_id": e.id} for e in events}
 def groups(records,amount):
     values=defaultdict(lambda:ZERO)
     for r in records:values[r.currency or "Unknown"]+=dec(amount(r))
@@ -89,6 +89,7 @@ class Commitment(BaseModel):
     amount:Decimal=Field(gt=0,max_digits=14,decimal_places=2)
     next_action:str=Field(min_length=3,max_length=500)
     owner_id:int|None=Field(None,gt=0)
+    expected_commitment_id: int | None = Field(None, gt=0)
 
 @router.put("/invoices/{identity}/commitment")
 def save_commitment(
@@ -110,9 +111,12 @@ def save_commitment(
 
     if isinstance(operation, UUID):
         from app.shared.offline_operations import perform_offline_operation
+        payload = data.model_dump(mode="json")
+        if "expected_commitment_id" not in data.model_fields_set:
+            payload.pop("expected_commitment_id")
         return perform_offline_operation(
             db, user, operation, ("sales_collection_commitment", identity),
-            data.model_dump(mode="json"),
+            payload,
             lambda: _record_commitment(db, user, visible_invoice(lock=True), data),
             lambda _: visible_invoice(),
         )
@@ -122,6 +126,10 @@ def save_commitment(
 
 
 def _record_commitment(db, user, invoice, data):
+    if "expected_commitment_id" in data.model_fields_set:
+        current = commitment_map(db, user, [invoice.id]).get(invoice.id, {})
+        if current.get("commitment_id") != data.expected_commitment_id:
+            raise HTTPException(409, "The payment promise changed. Review the latest promise before saving again.")
     if data.amount>dec(invoice.balance_amount):raise HTTPException(422,"Promise cannot exceed the current outstanding balance")
     if not data.next_action.strip():raise HTTPException(422,"Enter a next action")
     allowed={user.id}|{o.assigned_user_id for o in sales_order_query(db,user).all() if o.assigned_user_id}|{i.created_by for i in invoice_query(db,user).all() if i.created_by}
@@ -231,7 +239,7 @@ def section_data(section:Literal["summary","cash","collections","events","orders
             if owner:owner_ids.add(owner)
             f=actions.get(i.id);bad_rate=late[i.customer_id]/attempts[i.customer_id] if attempts[i.customer_id] else None
             risk=days*2+(30*bad_rate if bad_rate is not None else 0)+(50 if broken else 0)+float(20*balance/exposure[cur])
-            rows.append(row(i.id,i.invoice_number,f"/srm/invoices/{i.id}",currency=cur,total=money(i.total_amount),paid=money(i.paid_amount),balance=money(balance),due=i.due_date,overdue_days=days,aging=bucket,owner_id=owner,next_action=promise.get('next_action') or (f.title if f else "Not scheduled"),promised_date=promised,promised_amount=money(remaining),broken_promise=broken,risk_score=round(risk,1),late_payment_rate=round(100*bad_rate,1) if bad_rate is not None else None,collection_hold=i.collection_hold))
+            rows.append(row(i.id,i.invoice_number,f"/srm/invoices/{i.id}",currency=cur,total=money(i.total_amount),paid=money(i.paid_amount),balance=money(balance),due=i.due_date,overdue_days=days,aging=bucket,owner_id=owner,next_action=promise.get('next_action') or (f.title if f else "Not scheduled"),promised_date=promised,promised_amount=money(remaining),broken_promise=broken,risk_score=round(risk,1),late_payment_rate=round(100*bad_rate,1) if bad_rate is not None else None,collection_hold=i.collection_hold,commitment_id=promise.get("commitment_id")))
             predicted=forecast[cur];predicted['base']+=balance;predicted['count']+=1
             committed=min(remaining,balance) if promised and today<=promised<=today+timedelta(days=30) and not i.collection_hold else ZERO
             predicted['promised']+=committed

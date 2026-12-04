@@ -117,7 +117,9 @@ void main() {
                 'href': '/srm/invoices/14',
                 'currency': 'INR',
                 'balance': '240.00',
-                if (commitments.isNotEmpty) 'next_action': 'Call on Friday',
+                'commitment_id': commitments.isEmpty ? null : 77 + commitments.length,
+                if (commitments.isNotEmpty)
+                  'next_action': (commitments.last.data as Json)['next_action'],
               },
             ],
             'total_rows': 1,
@@ -217,6 +219,7 @@ void main() {
       'amount': '125.25',
       'next_action': 'Call on Friday',
       'owner_id': 18,
+      'expected_commitment_id': null,
     });
     expect(commitments.last.headers['X-Offline-Operation'], isNotEmpty);
     expect(commitments.last.headers['X-Offline-Operation'],
@@ -241,11 +244,39 @@ void main() {
     await tap(find.text('Collection priorities, aging & forecast').last);
     await tap(find.text('INV-14'));
     expect(find.text('Call on Friday'), findsOneWidget);
-    expect(find.text('Plan collection'), findsNothing);
+    await tap(find.text('Plan collection'));
+    await enter('Promised payment date', '2026-12-09');
+    await enter('Promised amount', '90.10');
+    await enter('Next collection action', 'Email follow-up');
+    await tap(find.text('Save promise for sync'));
+    await tap(find.byTooltip('Saved payment promises'));
+    expect(find.textContaining('Awaiting sync'), findsOneWidget);
+    await tap(find.text('Close'));
     expect(requests, hasLength(count));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    final restored = await open(offline: true);
+    await tap(find.byTooltip('Saved payment promises'));
+    expect(find.textContaining('90.10'), findsOneWidget);
+    await tap(find.text('Close'));
+    connected = true;
+    await tap(find.byTooltip('Refresh dashboard'));
+    expect(commitments, hasLength(3));
+    expect(commitments.last.data, {
+      'promised_date': '2026-12-09',
+      'amount': '90.10',
+      'next_action': 'Email follow-up',
+      'owner_id': null,
+      'expected_commitment_id': 79,
+    });
+    expect(commitments.last.headers['X-Offline-Operation'], isNotEmpty);
+    await tap(find.byTooltip('Saved payment promises'));
+    expect(find.text('No saved payment promises.'), findsOneWidget);
+    await tap(find.text('Close'));
     await tester.pumpWidget(const SizedBox.shrink());
     online.dispose();
     offline.dispose();
+    restored.dispose();
   });
 
   testWidgets('Android reads and filters saved Sales revenue events', (tester) async {

@@ -16,6 +16,7 @@ import '../core/inventory_offline_creates.dart';
 import '../core/inventory_stock_receipts.dart';
 import '../core/models.dart';
 import '../core/sales_order_drafts.dart';
+import '../core/sales_collection_drafts.dart';
 import '../core/suite_read_cache.dart';
 import 'notes_page.dart';
 import 'crm_lead_page.dart';
@@ -475,6 +476,12 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
             await edits.syncProjectTasks(controller.api);
           }
         }
+      }
+      if (_canViewRevenueEvents(access) &&
+          mounted &&
+          identical(_access, accessFuture) &&
+          revision == controller.api.sessionRevision) {
+        await SalesCollectionDrafts(scope).sync(controller.api);
       }
       if (_allowed(access, 'hrms') &&
           mounted &&

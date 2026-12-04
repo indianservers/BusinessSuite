@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
+import '../core/sales_collection_drafts.dart';
 import 'gst_invoice_page.dart';
 import 'sales_collection_plan_dialog.dart';
 import 'sales_order_page.dart';
@@ -151,9 +152,99 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
   }
 
   void _refresh() => setState(() {
-    _context = _load('context', const {}, offline: false);
+    _context = _refreshContext();
     _reloadSection();
   });
+
+  SalesCollectionDrafts? get _drafts => widget.cacheScope == null
+      ? null
+      : SalesCollectionDrafts(widget.cacheScope!);
+
+  Future<_DashboardResult> _refreshContext() async {
+    final revision = widget.api.sessionRevision;
+    final result = await _load('context', const {}, offline: false);
+    if (mounted &&
+        revision == widget.api.sessionRevision &&
+        result.live &&
+        result.record?['can_plan'] == true) {
+      try {
+        await _drafts?.sync(widget.api);
+      } catch (_) {
+        // An unavailable queue leaves the live reports accessible.
+      }
+    }
+    return result;
+  }
+
+  Future<void> _showDrafts() async {
+    final drafts = _drafts;
+    if (drafts == null) return;
+    var entries = drafts.entries();
+    String? error;
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (_, update) => AlertDialog(
+          title: const Text('Saved payment promises'),
+          content: FutureBuilder<List<Json>>(
+            future: entries,
+            builder: (_, snapshot) {
+              if (snapshot.hasError)
+                return const Text('Could not read saved promises.');
+              final rows = snapshot.data;
+              if (rows == null) return const LinearProgressIndicator();
+              if (rows.isEmpty) return const Text('No saved payment promises.');
+              return SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (error != null) Text(error!),
+                    for (final row in rows)
+                      ListTile(
+                        title: Text('${row['label']}'),
+                        subtitle: Text(
+                          '${row['payload']['promised_date']} · ${row['payload']['amount']}\n'
+                          '${row['error'] ?? 'Awaiting sync'}',
+                        ),
+                        trailing: row['error'] == null
+                            ? null
+                            : TextButton(
+                                onPressed: () async {
+                                  try {
+                                    await drafts.discardRejected(
+                                      row['operation'] as String,
+                                    );
+                                    if (dialog.mounted)
+                                      update(() {
+                                        error = null;
+                                        entries = drafts.entries();
+                                      });
+                                  } catch (_) {
+                                    if (dialog.mounted)
+                                      update(
+                                        () => error =
+                                            'Could not discard the promise.',
+                                      );
+                                  }
+                                },
+                                child: const Text('Discard'),
+                              ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Iterable<Json> _rows(Object? value) =>
       (value as List? ?? const []).whereType<Json>();
@@ -320,7 +411,11 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
           );
   }
 
-  Future<void> _planCollection(Json row, Json access) async {
+  Future<void> _planCollection(
+    Json row,
+    Json access, {
+    required bool offline,
+  }) async {
     final id = int.tryParse('${row['id']}');
     if (id == null || id <= 0 || row['href'] != '/srm/invoices/$id') return;
     final revision = widget.api.sessionRevision;
@@ -333,18 +428,22 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
         invoiceId: id,
         invoice: row,
         owners: _rows(access['owners']).toList(),
+        offlineDrafts: offline ? _drafts : null,
       ),
     );
     if (!mounted || saved != true || widget.api.sessionRevision != revision)
       return;
-    if (_cachePrefix case final String prefix) {
-      final section = jsonEncode([
-        widget.headers['X-Suite-Branch'],
-        'collections',
-      ]);
+    if (offline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Payment promise saved for sync.')),
+      );
+      return;
+    }
+    if (widget.cacheScope case final String scope) {
       try {
-        await clearCrmDetailSnapshots(
-          '$prefix${section.substring(0, section.length - 1)},',
+        await SalesCollectionDrafts.clearSavedCollections(
+          scope,
+          widget.headers['X-Suite-Branch'],
         );
       } catch (_) {
         // The payment promise is already saved on the server.
@@ -402,12 +501,14 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
               ).push(MaterialPageRoute<void>(builder: (_) => page)),
             ),
           if (collectionAccess != null &&
+              (!offline || row.containsKey('commitment_id')) &&
               (SalesCollectionPlanDialog.minorUnits('${row['balance']}') ?? 0) >
                   0)
             ListTile(
               title: const Text('Plan collection'),
               leading: const Icon(Icons.event_available_outlined),
-              onTap: () => _planCollection(row, collectionAccess),
+              onTap: () =>
+                  _planCollection(row, collectionAccess, offline: offline),
             ),
         ],
       ),
@@ -497,6 +598,12 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
               tooltip: 'Refresh dashboard',
               icon: const Icon(Icons.refresh),
             ),
+            if (access?['can_plan'] == true && _drafts != null)
+              IconButton(
+                onPressed: _showDrafts,
+                tooltip: 'Saved payment promises',
+                icon: const Icon(Icons.save_outlined),
+              ),
           ],
         ),
         body: FutureBuilder<_DashboardResult>(
@@ -561,10 +668,9 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                     loading || data?.live == false,
                     collectionAccess:
                         !loading &&
-                            data?.live == true &&
                             authorization.connectionState ==
                                 ConnectionState.done &&
-                            authorization.data?.live == true &&
+                            (data?.live == true || _drafts != null) &&
                             access?['can_plan'] == true &&
                             section == 'collections'
                         ? access
