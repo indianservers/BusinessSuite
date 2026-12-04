@@ -1493,6 +1493,12 @@ def srm_inventory_currency(product: SRMProduct) -> str | None:
     return code if len(code) == 3 and code.isascii() and code.isalpha() else None
 
 
+def _warehouse_stock_value(balance: SRMInventoryBalance) -> Decimal:
+    return (_decimal(balance.quantity) * _decimal(balance.average_cost)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+
+
 @router.get("/inventory/reports/warehouse-stock")
 def srm_inventory_warehouse_report(db: Session = Depends(get_db), current_user: User = Depends(RequirePermission("srm_view", "srm_manage", "srm_admin"))):
     org_id = _org(current_user)
@@ -1514,7 +1520,7 @@ def srm_inventory_warehouse_report(db: Session = Depends(get_db), current_user: 
         rows.append({"id": balance.id, "stock_item_id": product.id, "warehouse_id": warehouse.id,
                      "warehouse_name": warehouse.warehouse_name, "sku": product.sku, "item_name": product.item_name,
                      "quantity": float(quantity), "average_cost": float(cost),
-                     "stock_value": float((quantity * cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+                     "stock_value": float(_warehouse_stock_value(balance)),
                      "currency": srm_inventory_currency(product)})
     return {"items": rows, "total": len(rows), "valuation_basis": "warehouse_balance_average_cost"}
 
@@ -1644,8 +1650,14 @@ def get_srm_product(product_id: int, db: Session = Depends(get_db), current_user
         warehouses = dict(db.query(SRMWarehouse.id, SRMWarehouse.warehouse_name).filter(
             SRMWarehouse.organization_id == org_id, SRMWarehouse.id.in_(warehouse_ids),
         ).all())
+    stock_value = sum(
+        (_warehouse_stock_value(row) for row in balances if row.warehouse_id in warehouses),
+        Decimal("0"),
+    )
     return {
         **_product_payload(product),
+        "stock_value": float(stock_value),
+        "currency": srm_inventory_currency(product),
         "ledger": [{**_serialize(row), "warehouse_name": warehouses.get(row.warehouse_id)} for row in movements],
         "balances": [{**_serialize(row), "warehouse_name": warehouses.get(row.warehouse_id)} for row in balances],
     }

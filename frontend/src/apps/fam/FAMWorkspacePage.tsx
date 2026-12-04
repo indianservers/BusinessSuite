@@ -1714,7 +1714,10 @@ function InventoryItemDetailView({ ledger = false }: { ledger?: boolean }) {
   const query = useQuery({ queryKey: [isSrmInventory ? "srm" : "fam", ledger ? "inventoryItemLedger" : "inventoryItem", id], queryFn: () => isSrmInventory && !ledger ? srmApi.inventoryItem(id || "0") : ledger ? famApi.inventoryItemLedger(id || "0") : famApi.inventoryItem(id || "0"), refetchInterval: isSrmInventory ? 3000 : false, refetchIntervalInBackground: isSrmInventory, refetchOnWindowFocus: true });
   const data = (query.data || {}) as FAMRecord;
   const rows = ledger ? listItems(query.data) : ((data.ledger as FAMRecord[] | undefined) || []);
-  const stats: Array<[string, React.ReactNode]> = [["SKU", text(data.sku)], ["Quantity", text(data.current_quantity)], ["Average cost", text(data.average_cost)], ["Stock value", money(data.stock_value)]];
+  const stockValue = data.stock_value == null ? "—" : isSrmInventory
+    ? `${data.currency || "Unknown currency"} ${Number(data.stock_value).toFixed(2)}`
+    : money(data.stock_value);
+  const stats: Array<[string, React.ReactNode]> = [["SKU", text(data.sku)], ["Quantity", text(data.current_quantity)], ["Average cost", text(data.average_cost)], ["Stock value", stockValue]];
   return <Card><CardHeader><CardTitle className="text-base">{ledger ? "Item ledger" : text(data.item_name || "Item detail")}</CardTitle></CardHeader><CardContent className="space-y-3"><State label="item detail" isLoading={query.isLoading} isError={query.isError} />{!ledger ? <div className="grid gap-3 md:grid-cols-4">{stats.map(([label, value]) => <Card key={label}><CardContent className="p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="font-semibold">{value}</p></CardContent></Card>)}</div> : null}{!ledger&&id&&<Button asChild variant="outline"><Link to={`/${isSrmInventory?"srm":"fam"}/inventory/items/${id}/ledger-mapping`}>Map item accounts</Link></Button>}<>{isSrmInventory&&!ledger&&query.isSuccess&&id&&<StockAlertSettings key={`${scope}:${id}`} id={id} reorder={Number(data.reorder_level||0)} minimum={Number(data.min_stock||0)}/>}<DataTable rows={rows} columns={["movement_id", "warehouse_id", "quantity_in", "quantity_out", "rate", "value", "balance_quantity"]} /></></CardContent></Card>;
 }
 

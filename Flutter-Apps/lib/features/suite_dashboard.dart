@@ -5739,6 +5739,8 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
             'item_name',
             'name',
             'updated_at',
+            'stock_value',
+            'currency',
             ..._fields.keys,
           ])
             field: data[field],
@@ -6077,6 +6079,13 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
                   title: Text(field.value),
                   trailing: Text('${data[field.key]}'),
                 ),
+            if (num.tryParse('${data['stock_value']}') case final num value)
+              ListTile(
+                title: const Text('Stock value'),
+                trailing: Text(
+                  '${data['currency'] ?? 'Unknown currency'} ${value.toStringAsFixed(2)}',
+                ),
+              ),
             if (balances.isNotEmpty) ...[
               const Divider(),
               Text(

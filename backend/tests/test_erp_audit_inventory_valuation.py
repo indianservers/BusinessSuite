@@ -41,6 +41,11 @@ def test_sales_valuation_uses_warehouse_values_and_never_combines_currencies(cli
     assert totals=={'USD':Decimal('34.37'),'INR':Decimal('20.25')}
     assert data['currency'] is None and data['total_inventory_value'] is None
     assert data['valuation_basis']=='warehouse_balance_average_cost'
+    for key in ('USD', 'INR', 'UNKNOWN'):
+        detail = client.get(f"/api/v1/srm/inventory/items/{products[key]['id']}", headers=viewer)
+        assert detail.status_code == 200
+        assert detail.json()['stock_value'] == rows[f'QA-VAL-{key}']['stock_value']
+        assert detail.json()['currency'] == rows[f'QA-VAL-{key}']['currency']
     assert client.get(endpoint).status_code==403
     denied=auth_headers_for(client,db,'qa-valuation-denied@example.com','srm_sales_executive',permissions=['srm_sales_order_view'])
     assert client.get(endpoint,headers=denied).status_code==403
