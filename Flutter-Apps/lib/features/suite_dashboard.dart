@@ -875,6 +875,9 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
               }),
             ),
         canViewQuoteSalesOrders: app.grant == 'crm' && _allowed(access, 'srm'),
+        canSnapshotForecast: _canWriteCrm(access, 'create', const {
+          'crm_forecast_manage', 'crm_manage', 'crm_admin',
+        }),
         canCreateGuidedFlow:
             app.grant == 'crm' &&
             _canWriteCrm(access, 'create', const {
@@ -1912,6 +1915,7 @@ class _SuiteRecords extends StatefulWidget {
     this.canCancelQuotes = false,
     this.canCreateQuotes = false,
     this.canViewQuoteSalesOrders = false,
+    this.canSnapshotForecast = false,
     this.canApproveQuotes = false,
     this.canSendQuotes = false,
     this.canCreateOrder = false,
@@ -1962,6 +1966,7 @@ class _SuiteRecords extends StatefulWidget {
   final bool canCancelQuotes;
   final bool canCreateQuotes;
   final bool canViewQuoteSalesOrders;
+  final bool canSnapshotForecast;
   final bool canApproveQuotes;
   final bool canSendQuotes;
   final bool canCreateOrder;
@@ -3561,6 +3566,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   headers: widget.scopeHeaders,
                   scope: widget.cachePrefix,
                   offline: _offlineOnly || _usedSavedFallback,
+                  canSnapshotForecast: widget.canSnapshotForecast,
                 ),
               ),
             ),

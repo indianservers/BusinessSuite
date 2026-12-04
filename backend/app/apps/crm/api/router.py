@@ -7124,11 +7124,12 @@ def crm_forecast_by_owner(
     startDate: str | None = None,
     endDate: str | None = None,
     pipelineId: int | None = None,
+    currency: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(RequirePermission("crm_forecast_view", "crm_forecast_manage", "crm_view", "crm_manage", "crm_admin")),
 ):
     organization_id = _organization_id(db, current_user)
-    return _forecast_payload(db, organization_id, current_user, start_date=startDate, end_date=endDate, pipeline_id=pipelineId, group_by="owner")
+    return _forecast_payload(db, organization_id, current_user, start_date=startDate, end_date=endDate, pipeline_id=pipelineId, currency=currency, group_by="owner")
 
 
 @router.get("/forecast/by-team")
@@ -7136,11 +7137,12 @@ def crm_forecast_by_team(
     startDate: str | None = None,
     endDate: str | None = None,
     pipelineId: int | None = None,
+    currency: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(RequirePermission("crm_forecast_view", "crm_forecast_manage", "crm_view", "crm_manage", "crm_admin")),
 ):
     organization_id = _organization_id(db, current_user)
-    return _forecast_payload(db, organization_id, current_user, start_date=startDate, end_date=endDate, pipeline_id=pipelineId, group_by="team")
+    return _forecast_payload(db, organization_id, current_user, start_date=startDate, end_date=endDate, pipeline_id=pipelineId, currency=currency, group_by="team")
 
 
 @router.get("/forecast/by-territory")
@@ -7148,11 +7150,12 @@ def crm_forecast_by_territory(
     startDate: str | None = None,
     endDate: str | None = None,
     pipelineId: int | None = None,
+    currency: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(RequirePermission("crm_forecast_view", "crm_forecast_manage", "crm_view", "crm_manage", "crm_admin")),
 ):
     organization_id = _organization_id(db, current_user)
-    return _forecast_payload(db, organization_id, current_user, start_date=startDate, end_date=endDate, pipeline_id=pipelineId, group_by="territory")
+    return _forecast_payload(db, organization_id, current_user, start_date=startDate, end_date=endDate, pipeline_id=pipelineId, currency=currency, group_by="territory")
 
 
 @router.post("/forecast/snapshot", status_code=status.HTTP_201_CREATED)

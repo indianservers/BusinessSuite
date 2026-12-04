@@ -8,6 +8,7 @@ import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
 import 'crm_deal_page.dart';
 import 'crm_dashboard_work_panels.dart';
+import 'crm_forecast_page.dart';
 import 'crm_lead_page.dart';
 
 typedef _Result = ({Json? record, bool live});
@@ -19,12 +20,14 @@ class CrmStatisticsPage extends StatefulWidget {
     required this.headers,
     required this.scope,
     required this.offline,
+    this.canSnapshotForecast = false,
   });
 
   final ApiClient api;
   final Map<String, String> headers;
   final String? scope;
   final bool offline;
+  final bool canSnapshotForecast;
 
   @override
   State<CrmStatisticsPage> createState() => _CrmStatisticsPageState();
@@ -90,6 +93,21 @@ class _CrmStatisticsPageState extends State<CrmStatisticsPage> {
     appBar: AppBar(
       title: const Text('CRM Dashboard'),
       actions: [
+        IconButton(
+          tooltip: 'Forecasting',
+          icon: const Icon(LucideIcons.target),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => CrmForecastPage(
+                api: widget.api,
+                headers: widget.headers,
+                scope: widget.scope,
+                offline: _offline,
+                canSnapshot: widget.canSnapshotForecast,
+              ),
+            ),
+          ),
+        ),
         IconButton(
           tooltip: 'Refresh CRM dashboard',
           onPressed: _refresh,

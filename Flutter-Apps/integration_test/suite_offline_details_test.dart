@@ -55,6 +55,125 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android filters CRM forecasts by currency and opens saved breakdowns', (tester) async {
+    const identity = {'id': 983, 'email': 'forecast@example.test'};
+    var online = true;
+    final requests = <RequestOptions>[];
+    final snapshots = <RequestOptions>[];
+    Json forecast(RequestOptions request) => {
+      'filters': {
+        'startDate': request.queryParameters['startDate'] ?? '2026-12-01',
+        'endDate': request.queryParameters['endDate'] ?? '2026-12-31',
+        'currency': request.queryParameters['currency'] ?? 'INR',
+      },
+      'summary': {'pipelineAmount': 1000, 'weightedAmount': 800, 'scenarios': {'expected': 810}},
+      'items': [
+        {
+          'label': switch (request.path) {
+            '/crm/forecast/by-team' => 'Team 21',
+            '/crm/forecast/by-territory' => 'Territory 17',
+            _ => 'Owner 9',
+          },
+          'pipelineAmount': 990, 'dealCount': 4, 'weightedAmount': 750,
+        },
+      ],
+    };
+    final api = ApiClient(
+      baseUrl: 'https://crm-forecast-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        requests.add(request);
+        if (!online) throw StateError('Unexpected offline request ${request.path}');
+        if (request.path == '/crm/forecast/snapshot') {
+          snapshots.add(request);
+          return response({'id': 61}, 201);
+        }
+        return switch (request.path) {
+          '/access/me' => response({
+            'companyId': 35,
+            'managed': true,
+            'grants': {'crm': {
+              'enabled': true, 'permissions': ['crm_view', 'crm_forecast_manage'],
+              'actions': ['view', 'create'],
+            }},
+          }),
+          '/access/launcher-preferences' => response({'favorites': []}),
+          '/notifications/unread-count' => response({'unread': 0}),
+          '/crm/lead-management/leads' => response({'items': [], 'total': 0}),
+          '/crm/dashboard' => response({'period_statistics': {'leads_created': 7}}),
+          '/crm/forecast' || '/crm/forecast/by-team' || '/crm/forecast/by-territory' =>
+            response(forecast(request)),
+          _ => throw StateError('Unexpected request ${request.path}'),
+        };
+      }),
+    );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<AppController> open({bool offline = false}) async {
+      final controller = AppController(api, suiteLogin: true)
+        ..user = SessionUser.fromJson(identity)
+        ..loading = false
+        ..offline = offline;
+      await tester.pumpWidget(BusinessSuiteApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tap(find.text('VyaparaCRM'));
+      await tap(find.byTooltip('CRM Dashboard'));
+      await tap(find.byTooltip('Forecasting'));
+      return controller;
+    }
+
+    Future<void> applyFilters() async {
+      await tap(find.byTooltip('Forecast filters'));
+      await tester.enterText(find.widgetWithText(TextFormField, 'Start date'), '2026-11-01');
+      await tester.enterText(find.widgetWithText(TextFormField, 'End date'), '2026-12-20');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Currency'), 'usd');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tap(find.text('Apply filters'));
+    }
+
+    final first = await open();
+    expect(find.text('INR 1000'), findsOneWidget);
+    await applyFilters();
+    expect(find.text('USD 1000'), findsOneWidget);
+    const filters = {'startDate': '2026-11-01', 'endDate': '2026-12-20', 'currency': 'USD'};
+    await tap(find.text('Team'));
+    expect(requests.last.path, '/crm/forecast/by-team');
+    expect(requests.last.queryParameters, filters);
+    await tap(find.text('Snapshot forecast'));
+    await tap(find.text('Save snapshot'));
+    expect(snapshots.single.data, {...filters, 'snapshotName': 'Manual CRM forecast snapshot'});
+    await tester.scrollUntilVisible(find.text('Territory').hitTestable(), -250);
+    await tap(find.text('Territory'));
+    expect(requests.last.path, '/crm/forecast/by-territory');
+    expect(requests.last.queryParameters, filters);
+    await tester.scrollUntilVisible(find.text('Territory 17').hitTestable(), 300);
+    expect(find.text('Territory 17'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    online = false;
+    final count = requests.length;
+    final reopened = await open(offline: true);
+    expect(find.text('Saved forecast'), findsOneWidget);
+    await applyFilters();
+    await tap(find.text('Team'));
+    expect(find.text('USD 1000'), findsOneWidget);
+    expect(find.text('Snapshot forecast'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Team 21').hitTestable(), 300);
+    expect(find.text('Team 21'), findsOneWidget);
+    expect(requests, hasLength(count));
+    await tester.pumpWidget(const SizedBox.shrink());
+    first.dispose();
+    reopened.dispose();
+  });
+
   testWidgets('Android opens CRM dashboard metrics and cached worklists', (tester) async {
     const identity = {'id': 976, 'email': 'crm-dashboard@example.test'};
     var online = true;
