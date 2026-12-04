@@ -52,6 +52,104 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android retries an interrupted ticket with the original number', (
+    tester,
+  ) async {
+    const endpoint = '/crm/tickets';
+    const subject = 'QA interrupted support ticket';
+    const branch = '6';
+    final scope = 'ticket-replay-${DateTime.now().microsecondsSinceEpoch}';
+    final writes = <RequestOptions>[];
+    final lookups = <RequestOptions>[];
+    var connected = true;
+    Json? saved;
+    final api = ApiClient(
+      baseUrl: 'https://example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()
+        ..httpClientAdapter = FakeAdapter((request) async {
+          if (request.method == 'POST') {
+            writes.add(request);
+            if (saved != null) {
+              return response({'detail': 'Ticket already exists'}, 409);
+            }
+            saved = {'id': 81, ...request.data as Json};
+            connected = false;
+          }
+          if (!connected) {
+            throw DioException(
+              requestOptions: request,
+              type: DioExceptionType.connectionError,
+            );
+          }
+          if (request.queryParameters.containsKey('ticket_number')) {
+            lookups.add(request);
+          }
+          return response({'items': [?saved], 'pages': 1});
+        }),
+    );
+
+    Future<void> waitFor(Finder finder) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      while (finder.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(finder, findsOneWidget);
+    }
+
+    Future<void> open({required bool offline}) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CrmTicketsPage(
+            api: api,
+            headers: const {'X-Suite-Branch': branch},
+            cacheScope: scope,
+            offline: offline,
+            canCreate: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await open(offline: false);
+    final create = find.text('Create ticket');
+    await waitFor(create);
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Subject'),
+      subject,
+    );
+    final save = find.text('Save ticket');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    final pending = find.text('1 pending ticket');
+    await waitFor(pending);
+    await open(offline: true);
+    await waitFor(pending);
+    expect(writes, hasLength(1));
+
+    connected = true;
+    await tester.tap(find.text('Sync tickets'));
+    await tester.pumpAndSettle();
+    await waitFor(find.text(subject));
+    expect(pending, findsNothing);
+    expect(writes, hasLength(2));
+    expect(writes.map((write) => write.path), everyElement(endpoint));
+    expect(
+      writes.map((write) => write.headers['X-Suite-Branch']),
+      everyElement(branch),
+    );
+    expect(writes.last.data, writes.first.data);
+    expect(
+      lookups.single.queryParameters['ticket_number'],
+      saved!['ticket_number'],
+    );
+  });
+
   testWidgets('Android opens saved tickets while the server refreshes', (
     tester,
   ) async {
