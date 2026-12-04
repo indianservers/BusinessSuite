@@ -3632,6 +3632,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           for (final (mode, title, icon) in const [
             (InventoryMovementMode.delivery, 'Delivery Notes', LucideIcons.fileText),
             (InventoryMovementMode.transfer, 'Stock Transfers', LucideIcons.arrowLeftRight),
+            (InventoryMovementMode.adjustment, 'Stock Adjustments', LucideIcons.slidersHorizontal),
           ])
           IconButton(
             tooltip: title,

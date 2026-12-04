@@ -85,11 +85,11 @@ class _InventoryMovementProductsPageState
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(
-        widget.mode == InventoryMovementMode.transfer
-            ? 'Stock Transfers'
-            : 'Delivery Notes',
-      ),
+      title: Text(switch (widget.mode) {
+        InventoryMovementMode.transfer => 'Stock Transfers',
+        InventoryMovementMode.adjustment => 'Stock Adjustments',
+        _ => 'Delivery Notes',
+      }),
       actions: [
         IconButton(
           tooltip: 'Refresh stock items',

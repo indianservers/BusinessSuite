@@ -12,10 +12,17 @@ class InventoryStockReceipts {
   final String scope;
   static const storage = FlutterSecureStorage();
   static const endpoint = '/srm/inventory/stock-movements/offline-create';
-  static const transferEndpoint = '/srm/inventory/stock-transfers/offline-create';
+  static const transferEndpoint =
+      '/srm/inventory/stock-transfers/offline-create';
 
-  static String endpointFor(Json payload) =>
-      payload.containsKey('from_warehouse_id') ? transferEndpoint : endpoint;
+  static String endpointFor(Json payload) {
+    if (payload.containsKey('from_warehouse_id')) return transferEndpoint;
+    if (payload.containsKey('quantity_in')) {
+      return '/srm/inventory/stock-adjustments/offline-create';
+    }
+    return endpoint;
+  }
+
   static const warehouseStockEndpoint =
       '/srm/inventory/reports/warehouse-stock';
   static const valuationEndpoint = '/srm/inventory/reports/valuation';

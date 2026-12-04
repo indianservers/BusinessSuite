@@ -164,13 +164,15 @@ def test_srm_product_master_and_opening_stock_are_database_backed(client, db):
         )
         assert changed_transfer.status_code == 409, changed_transfer.text
 
-        adjustment = client.post(
-            "/api/v1/srm/inventory/stock-adjustments",
-            headers=headers,
-            json={"product_id": ops_product.json()["id"], "warehouse_id": reserve_warehouse.json()["id"], "quantity_in": 0, "quantity_out": 1, "rate": 21, "reason": "Cycle count"},
-        )
+        adjustment_path = "/api/v1/srm/inventory/stock-adjustments/offline-create"
+        adjustment_headers = {**headers, "X-Offline-Operation": str(uuid4())}
+        adjustment_data = {"product_id": ops_product.json()["id"], "warehouse_id": reserve_warehouse.json()["id"], "quantity_in": 0, "quantity_out": 1, "rate": 21, "reason": "Cycle count"}
+        adjustment = client.post(adjustment_path, headers=adjustment_headers, json=adjustment_data)
         assert adjustment.status_code == 201, adjustment.text
         assert adjustment.json()["product"]["current_quantity"] == 12.0
+        replayed_adjustment = client.post(adjustment_path, headers=adjustment_headers, json=adjustment_data)
+        assert replayed_adjustment.status_code == 201, replayed_adjustment.text
+        assert replayed_adjustment.json() == adjustment.json()
 
         ops_detail = client.get(f"/api/v1/srm/inventory/items/{ops_product.json()['id']}", headers=headers)
         assert ops_detail.status_code == 200, ops_detail.text

@@ -1862,6 +1862,37 @@ def _create_stock_transfer(data: SRMStockTransferCreate, db: Session, current_us
 
 @router.post("/inventory/stock-adjustments", status_code=201)
 def create_srm_stock_adjustment(data: SRMStockAdjustmentCreate, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission("srm_manage", "srm_admin"))):
+    return _create_stock_adjustment(data, db, current_user)
+
+
+@router.post("/inventory/stock-adjustments/offline-create", status_code=201)
+def create_srm_stock_adjustment_with_receipt(
+    data: SRMStockAdjustmentCreate,
+    offline_operation: UUID = Header(alias="X-Offline-Operation"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(RequirePermission("srm_manage", "srm_admin")),
+):
+    from app.access.service import check_background_access
+    from app.shared.offline_operations import perform_offline_operation
+
+    check_background_access(db, current_user, "srm", "create")
+    if not (data.reason or "").strip():
+        raise HTTPException(status_code=422, detail="Enter an adjustment reason")
+
+    def check_replay(receipt):
+        movement = db.get(SRMInventoryMovement, receipt["movement"]["id"])
+        if movement is None or movement.organization_id != _org(current_user):
+            raise HTTPException(status_code=404, detail="Stock adjustment not found")
+
+    return perform_offline_operation(
+        db, current_user, offline_operation, ("create_stock_adjustment", _org(current_user)),
+        data.model_dump(mode="json"),
+        lambda: _create_stock_adjustment(data, db, current_user, commit=False),
+        check_replay,
+    )
+
+
+def _create_stock_adjustment(data: SRMStockAdjustmentCreate, db: Session, current_user: User, *, commit=True):
     from app.apps.srm.services.commercial import lock_tenant
     lock_tenant(db, current_user)
     org_id = _org(current_user)
@@ -1885,7 +1916,10 @@ def create_srm_stock_adjustment(data: SRMStockAdjustmentCreate, db: Session = De
         current_user,
     )
     _audit(db, current_user, "inventory_adjustment", movement.id, movement_type.upper(), None, _serialize(movement))
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(product)
     return {"movement": _serialize(movement), "product": _product_payload(product)}
 

@@ -12,7 +12,8 @@ import '../core/suite_read_cache.dart';
 enum InventoryMovementMode {
   standard('Record stock movement'),
   delivery('Delivery note'),
-  transfer('Stock transfer');
+  transfer('Stock transfer'),
+  adjustment('Stock adjustment');
 
   const InventoryMovementMode(this.title);
   final String title;
@@ -48,11 +49,13 @@ class _InventoryStockMovementPageState
   final _rate = TextEditingController();
   final _reference = TextEditingController();
   final _notes = TextEditingController();
+  final _reason = TextEditingController();
   DateTime _date = DateUtils.dateOnly(DateTime.now());
   late Future<dynamic> _warehouses = _loadWarehouses();
   int? _warehouse;
   int? _destination;
   bool get _transfer => widget.mode == InventoryMovementMode.transfer;
+  bool get _adjustment => widget.mode == InventoryMovementMode.adjustment;
   bool get _document => widget.mode != InventoryMovementMode.standard;
   late String _type = widget.mode == InventoryMovementMode.delivery
       ? 'delivery_note'
@@ -168,11 +171,18 @@ class _InventoryStockMovementPageState
             if (_transfer) ...{
               'from_warehouse_id': _warehouse,
               'to_warehouse_id': _destination,
+            } else if (_adjustment) ...{
+              'warehouse_id': _warehouse,
+              'quantity_in': _type == 'stock_in' ? _quantity.text.trim() : '0',
+              'quantity_out': _type == 'stock_out'
+                  ? _quantity.text.trim()
+                  : '0',
+              'reason': _reason.text.trim(),
             } else ...{
               'warehouse_id': _warehouse,
               'movement_type': _type,
             },
-            'quantity': _quantity.text.trim(),
+            if (!_adjustment) 'quantity': _quantity.text.trim(),
             if (_rate.text.trim().isNotEmpty) 'rate': _rate.text.trim(),
             if (_reference.text.trim().isNotEmpty)
               'reference_number': _reference.text.trim(),
@@ -284,6 +294,7 @@ class _InventoryStockMovementPageState
     _rate.dispose();
     _reference.dispose();
     _notes.dispose();
+    _reason.dispose();
     super.dispose();
   }
 
@@ -309,9 +320,9 @@ class _InventoryStockMovementPageState
                     'stock_in' => 'Stock in',
                     'delivery_note' => 'Delivery note',
                     'stock_out' => 'Stock out',
-                    _ => 'Stock transfer',
+                    _ => attempt.payload.containsKey('quantity_in') ? 'Stock adjustment' : 'Stock transfer',
                   }}"
-                  " · ${attempt.payload['quantity']} · "
+                  " · ${attempt.payload['quantity'] ?? (attempt.payload['quantity_in'] == '0' ? '-${attempt.payload['quantity_out']}' : '+${attempt.payload['quantity_in']}')} · "
                   "${attempt.payload.containsKey('from_warehouse_id') ? 'Warehouse #${attempt.payload['from_warehouse_id']} → #${attempt.payload['to_warehouse_id']}' : 'Warehouse #${attempt.payload['warehouse_id']}'}",
                 ),
                 if (attempt.payload['movement_date'] != null)
@@ -361,10 +372,14 @@ class _InventoryStockMovementPageState
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                if (!_document)
+                if (!_document || _adjustment)
                   DropdownButtonFormField<String>(
                     initialValue: _type,
-                    decoration: const InputDecoration(labelText: 'Movement'),
+                    decoration: InputDecoration(
+                      labelText: _adjustment
+                          ? 'Adjustment direction'
+                          : 'Movement',
+                    ),
                     items: const [
                       DropdownMenuItem(
                         value: 'stock_in',
@@ -378,6 +393,17 @@ class _InventoryStockMovementPageState
                     onChanged: _saving
                         ? null
                         : (value) => setState(() => _type = value!),
+                  ),
+                if (_adjustment)
+                  TextFormField(
+                    controller: _reason,
+                    enabled: !_saving,
+                    decoration: const InputDecoration(
+                      labelText: 'Adjustment reason',
+                    ),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Enter an adjustment reason'
+                        : null,
                   ),
                 if (_document)
                   ListTile(
@@ -498,6 +524,8 @@ class _InventoryStockMovementPageState
                             InventoryMovementMode.delivery =>
                               'Post delivery note',
                             InventoryMovementMode.transfer => 'Post transfer',
+                            InventoryMovementMode.adjustment =>
+                              'Post adjustment',
                             InventoryMovementMode.standard => 'Save movement',
                           },
                   ),
