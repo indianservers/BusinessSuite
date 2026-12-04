@@ -22,6 +22,7 @@ type AttendanceRow = {
   attendance_date?: string;
   status?: string;
   hours_worked?: number | string;
+  total_hours?: number | string;
   overtime_hours?: number | string;
   check_in?: string;
   check_out?: string;
@@ -73,7 +74,7 @@ export default function MyAttendancePage() {
         <p className="text-sm text-muted-foreground">View your attendance, hours, and overtime without register or lock controls.</p>
       </div>
 
-      {mobile && <section className="rounded-2xl border bg-card p-4 space-y-3" aria-label="Attendance home"><h2 className="font-semibold">Today · {isoDate(today)}</h2>{todayQuery.isPending ? <p role="status">Checking attendance…</p> : todayQuery.isError ? <p role="alert">Attendance unavailable. <Button type="submit" variant="outline" onClick={() => todayQuery.refetch()}>Retry</Button></p> : <><p>{todayRecord?.check_out ? "Checked out" : todayRecord?.check_in ? "Checked in" : "Not checked in"} · {todayRecord?.hours_worked ?? 0} hours</p><p className="text-sm text-muted-foreground">Last punch: {todayRecord?.check_out || todayRecord?.check_in ? formatDateTime((todayRecord?.check_out || todayRecord?.check_in)!) : "No punch today"}</p>{!!user?.employee_id && !todayRecord?.check_out && <Button className="w-full" disabled={punch.isPending} onClick={() => punch.mutate(todayRecord?.check_in ? "out" : "in")}>{punch.isPending ? "Saving…" : todayRecord?.check_in ? "Check Out" : "Check In"}</Button>}</>}{punch.isError && <p role="alert" className="text-destructive text-sm">{(punch.error as {response?:{data?:{detail?:string}}})?.response?.data?.detail || "Unable to save attendance. Try again."}</p>}</section>}
+      {mobile && <section className="rounded-2xl border bg-card p-4 space-y-3" aria-label="Attendance home"><h2 className="font-semibold">Today · {isoDate(today)}</h2>{todayQuery.isPending ? <p role="status">Checking attendance…</p> : todayQuery.isError ? <p role="alert">Attendance unavailable. <Button type="submit" variant="outline" onClick={() => todayQuery.refetch()}>Retry</Button></p> : <><p>{todayRecord?.check_out ? "Checked out" : todayRecord?.check_in ? "Checked in" : "Not checked in"} · {todayRecord?.hours_worked ?? todayRecord?.total_hours ?? 0} hours</p><p className="text-sm text-muted-foreground">Last punch: {todayRecord?.check_out || todayRecord?.check_in ? formatDateTime((todayRecord?.check_out || todayRecord?.check_in)!) : "No punch today"}</p>{!!user?.employee_id && !todayRecord?.check_out && <Button className="w-full" disabled={punch.isPending} onClick={() => punch.mutate(todayRecord?.check_in ? "out" : "in")}>{punch.isPending ? "Saving…" : todayRecord?.check_in ? "Check Out" : "Check In"}</Button>}</>}{punch.isError && <p role="alert" className="text-destructive text-sm">{(punch.error as {response?:{data?:{detail?:string}}})?.response?.data?.detail || "Unable to save attendance. Try again."}</p>}</section>}
       <div className="hrms-my-attendance-kpis grid gap-4 md:grid-cols-4">
         {[
           ["Present", summary.data?.present_days],
@@ -113,7 +114,7 @@ export default function MyAttendancePage() {
           </div>
           <div>
             <p className="text-muted-foreground">Hours</p>
-            <p>{todayRecord?.hours_worked ?? "-"}</p>
+            <p>{todayRecord?.hours_worked ?? todayRecord?.total_hours ?? "-"}</p>
           </div>
         </CardContent>
       </Card></MobileDisclosure>
@@ -141,7 +142,7 @@ export default function MyAttendancePage() {
                     <Badge className={statusColor(row.status || "Not Marked")}>{row.status || "Not Marked"}</Badge>
                   </header>
                   <dl className="grid grid-cols-2 gap-2 text-sm">
-                    <div><dt>Hours worked</dt><dd>{row.hours_worked ?? "–"}</dd></div>
+                    <div><dt>Hours worked</dt><dd>{row.hours_worked ?? row.total_hours ?? "–"}</dd></div>
                     <div><dt>Overtime hours</dt><dd>{row.overtime_hours ?? 0}</dd></div>
                     {row.remarks && <div className="col-span-2"><dt>Remarks</dt><dd>{row.remarks}</dd></div>}
                   </dl>
@@ -165,7 +166,7 @@ export default function MyAttendancePage() {
                   <tr {...recordPreviewProps(row)} key={row.id || `${row.date}-${index}`} className="border-b last:border-0">
                     <td className="py-3 pr-4">{row.attendance_date || row.date || "-"}</td>
                     <td className="py-3 pr-4"><Badge className={statusColor(row.status || "Not Marked")}>{row.status || "Not Marked"}</Badge></td>
-                    <td className="py-3 pr-4">{row.hours_worked ?? "-"}</td>
+                    <td className="py-3 pr-4">{row.hours_worked ?? row.total_hours ?? "-"}</td>
                     <td className="py-3 pr-4">{row.overtime_hours ?? 0}</td>
                     <td className="py-3 pr-4">{row.remarks || "-"}</td>
                   </tr>

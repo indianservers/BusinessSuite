@@ -4632,17 +4632,28 @@ void main() {
     tester,
   ) async {
     var checkedIn = false;
+    var checkedOut = false;
     final dio = Dio()
       ..httpClientAdapter = FakeAdapter((request) async {
         switch (request.path) {
           case '/attendance/today':
             return response({
-              'attendance': {if (checkedIn) 'check_in': '2026-11-27T08:00:00Z'},
+              'attendance': {
+                if (checkedIn) 'check_in': '2026-11-27T08:00:00Z',
+                if (checkedOut) ...{
+                  'check_out': '2026-11-27T16:00:00Z',
+                  'total_hours': '8.00',
+                },
+              },
             });
           case '/attendance/check-in':
             expectSync(request.method, 'POST');
             expectSync(request.data, {'source': 'Mobile'});
             checkedIn = true;
+            return response({});
+          case '/attendance/check-out':
+            expectSync(request.method, 'POST');
+            checkedOut = true;
             return response({});
           case '/attendance/my':
           case '/leave/my-requests':
@@ -4679,8 +4690,12 @@ void main() {
     final checkIn = find.text('Check In');
     await waitFor(checkIn);
     await tester.tap(checkIn);
-    await waitFor(find.text('Check Out'));
+    final checkOut = find.text('Check Out');
+    await waitFor(checkOut);
     expect(checkedIn, isTrue);
+    await tester.tap(checkOut);
+    await waitFor(find.text('8.00 hours'));
+    expect(checkedOut, isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(MaterialApp(home: MyLeavePage(api: api)));
     await waitFor(find.text('QA Annual leave'));

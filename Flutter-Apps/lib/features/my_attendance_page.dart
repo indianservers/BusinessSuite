@@ -87,7 +87,7 @@ class _MyAttendancePageState extends State<MyAttendancePage> {
     return (rows: rows, saved: true);
   }
 
-  static const _punchFields = ['check_in', 'check_out', 'hours_worked'];
+  static const _punchFields = ['check_in', 'check_out', 'hours_worked', 'total_hours'];
 
   Future<_AttendanceSnapshot> _loadToday() =>
       _read('/attendance/today', _date(DateTime.now()), _punchFields);
@@ -137,7 +137,6 @@ class _MyAttendancePageState extends State<MyAttendancePage> {
         'date',
         'status',
         'overtime_hours',
-        'total_hours',
       ],
       query: {'from_date': start, 'to_date': end},
     );
@@ -230,7 +229,7 @@ class _MyAttendancePageState extends State<MyAttendancePage> {
                   subtitle: Text(
                     '${data.saved ? 'Saved · ' : ''}Last punch · ${_punchTime(row['check_out'] ?? row['check_in'])}',
                   ),
-                  trailing: Text('${row['hours_worked'] ?? 0} hours'),
+                  trailing: Text('${row['hours_worked'] ?? row['total_hours'] ?? 0} hours'),
                 ),
                 if (!checkedOut && !data.saved)
                   FilledButton(

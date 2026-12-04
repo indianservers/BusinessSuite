@@ -43,7 +43,7 @@ void main() {
                 .where((part) => part.startsWith('/attendance/'))
                 .single) {
               '/attendance/today' => [
-                {'check_in': '2026-11-27T09:00:00Z'},
+                {'check_in': '2026-11-27T09:00:00Z', 'total_hours': '8.00'},
               ],
               '/attendance/my' => [
                 {'date': '2026-11-26', 'status': 'Present'},
@@ -84,6 +84,7 @@ void main() {
       expect(reads, hasLength(3));
       expect(reads.every((key) => key.startsWith('$scope:')), isTrue);
       expect(find.text('Checked in'), findsOneWidget);
+      expect(find.text('8.00 hours'), findsOneWidget);
       expect(find.text('Check Out'), findsNothing);
       expect(find.textContaining('Saved · Present 4'), findsOneWidget);
       expect(find.text('Saved attendance history'), findsOneWidget);
