@@ -5281,6 +5281,8 @@ void main() {
       '/srm/inventory/items/1': {
         'item_name': 'QA stock',
         'unit_code': 'EA',
+        'average_cost': '12.50',
+        'min_stock': '3.25',
         'balances': [
           {'warehouse_id': 41, 'warehouse_name': 'QA warehouse', 'quantity': 5},
         ],
@@ -5289,6 +5291,8 @@ void main() {
             'movement_number': 'QA movement',
             'warehouse_name': 'QA warehouse',
             'quantity_in': 5,
+            'rate': '12.50',
+            'value': '62.50',
           },
         ],
       },
@@ -5421,9 +5425,11 @@ void main() {
         await findDetail('Payment due in 30 days');
       }
       if (expected == 'QA movement') {
+        await findDetail('12.50');
+        await findDetail('3.25');
         await findDetail('QA warehouse');
         await findDetail('5 EA');
-        await findDetail('QA warehouse · In 5 · Out 0');
+        await findDetail('QA warehouse · In 5 · Out 0 · Rate 12.50 · Value 62.50');
       }
       await findDetail(expected);
       if (expected == 'QA order line') {

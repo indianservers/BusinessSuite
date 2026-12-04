@@ -5708,7 +5708,9 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
     'sku': 'SKU',
     'unit_code': 'Unit',
     'current_quantity': 'On hand',
+    'average_cost': 'Average cost',
     'reorder_level': 'Reorder level',
+    'min_stock': 'Minimum stock',
     'barcode': 'Barcode',
     'category_name': 'Category',
     'hsn_code': 'HSN code',
@@ -5762,6 +5764,8 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
                   'warehouse_name',
                   'quantity_in',
                   'quantity_out',
+                  'rate',
+                  'value',
                 ])
                   field: row[field],
               },
@@ -6013,6 +6017,8 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
                               if (changes['reorder_level']
                                   case final String level)
                                 'Reorder level: $level',
+                              if (changes['min_stock'] case final String minimum)
+                                'Minimum stock: $minimum',
                             ].join('\n'),
                       ),
                       trailing: TextButton(
@@ -6110,6 +6116,8 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
                       if (row['movement_date'] != null) row['movement_date'],
                       'In ${row['quantity_in'] ?? 0}',
                       'Out ${row['quantity_out'] ?? 0}',
+                      if (row['rate'] case final Object rate) 'Rate $rate',
+                      if (row['value'] case final Object value) 'Value $value',
                     ].join(' · '),
                   ),
                 ),
@@ -6139,9 +6147,14 @@ class _InventoryProductEditDialog extends StatefulWidget {
 
 class _InventoryProductEditDialogState
     extends State<_InventoryProductEditDialog> {
+  static final _thresholdPattern = RegExp(r'^\d{1,11}(\.\d{1,3})?$');
+  static const _thresholds = {
+    'reorder_level': 'Reorder level',
+    'min_stock': 'Minimum stock',
+  };
   final _form = GlobalKey<FormState>();
   late final _changes = <String, dynamic>{
-    for (final field in ['item_name', 'description', 'reorder_level'])
+    for (final field in ['item_name', 'description', ..._thresholds.keys])
       if (widget.proposed?[field] case final String value
           when value != '${widget.product[field] ?? ''}')
         field: value,
@@ -6194,20 +6207,20 @@ class _InventoryProductEditDialogState
             ),
             onChanged: (value) => _track('description', value),
           ),
-          TextFormField(
-            initialValue:
-                '${widget.proposed?['reorder_level'] ?? widget.product['reorder_level'] ?? 0}',
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: 'Reorder level',
-              helperText: _current('reorder_level'),
+          for (final field in _thresholds.entries)
+            TextFormField(
+              initialValue:
+                  '${widget.proposed?[field.key] ?? widget.product[field.key] ?? 0}',
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: field.value,
+                helperText: _current(field.key),
+              ),
+              validator: (value) => _thresholdPattern.hasMatch(value?.trim() ?? '')
+                  ? null
+                  : 'Enter a nonnegative amount with up to 3 decimal places',
+              onChanged: (value) => _track(field.key, value),
             ),
-            validator: (value) =>
-                RegExp(r'^\d{1,11}(\.\d{1,3})?$').hasMatch(value?.trim() ?? '')
-                ? null
-                : 'Enter a nonnegative amount with up to 3 decimal places',
-            onChanged: (value) => _track('reorder_level', value),
-          ),
         ],
       ),
     ),
