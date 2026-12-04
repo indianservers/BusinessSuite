@@ -532,6 +532,10 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
       );
     }
     final drafts = widget.drafts;
+    if (drafts != null && widget.product && widget.offline && !widget.orderPicker) {
+      final rows = await drafts.savedInventoryProducts(widget.api, search);
+      return (rows: rows.where(_selectable).toList(), next: false);
+    }
     if (drafts != null) {
       final rows = widget.product
           ? await drafts.products(

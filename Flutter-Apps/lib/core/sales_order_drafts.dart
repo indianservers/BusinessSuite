@@ -104,6 +104,23 @@ class SalesOrderDrafts {
   Future<List<Json>> writableBranches(ApiClient api, {required bool offline}) =>
       InventoryOfflineCreates(_scope).writableBranches(api, offline: offline);
 
+  Future<List<Json>> savedInventoryProducts(ApiClient api, String search) async {
+    final revision = api.sessionRevision;
+    final snapshot = await SuiteReadCache.snapshot('$_scope:$productsEndpoint');
+    if (revision != api.sessionRevision) {
+      throw ApiFailure('Your session ended. Sign in again.', 401);
+    }
+    final cutoff = DateTime.now().subtract(const Duration(days: 1));
+    if (snapshot == null || snapshot.savedAt.isBefore(cutoff)) return [];
+    final term = search.toLowerCase();
+    return snapshot.rows.where((row) => _matchesProduct(row, term)).toList();
+  }
+
+  static bool _matchesProduct(Json row, String term) =>
+      '${row['item_name']} ${row['sku'] ?? ''} ${row['barcode'] ?? ''}'
+          .toLowerCase()
+          .contains(term);
+
   Future<List<Json>> products(
     ApiClient api,
     String search, {
@@ -210,11 +227,7 @@ class SalesOrderDrafts {
     }
     return saved.values
         .map((entry) => entry.$2)
-        .where(
-          (row) => '${row['item_name']} ${row['sku']} ${row['barcode']}'
-              .toLowerCase()
-              .contains(term),
-        )
+        .where((row) => _matchesProduct(row, term))
         .toList();
   }
 
