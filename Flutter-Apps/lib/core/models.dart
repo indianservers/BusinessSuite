@@ -36,6 +36,7 @@ class WorkTask {
     required this.priority,
     this.description = '',
     this.dueDate,
+    this.updatedAt,
   });
   factory WorkTask.fromJson(Json json) => WorkTask(
     id: json['id'] as int,
@@ -46,11 +47,13 @@ class WorkTask {
     priority: json['priority'] as String,
     description: json['description'] as String? ?? '',
     dueDate: json['due_date'] as String?,
+    updatedAt: json['updated_at'] as String?,
   );
   final int id;
   final int projectId;
   final String key, title, status, priority, description;
   final String? dueDate;
+  final String? updatedAt;
   bool get isDone =>
       const {'Done', 'Completed', 'Closed', 'Resolved'}.contains(status);
 }

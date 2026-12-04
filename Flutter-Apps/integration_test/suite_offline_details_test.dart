@@ -73,6 +73,7 @@ void main() {
           'title': 'Review launch checklist',
           'status': 'To Do',
           'priority': 'High',
+          'updated_at': '2026-12-04T08:00:00Z',
           'description': 'Confirm the launch checklist with the team.',
         },
       ],
@@ -80,11 +81,22 @@ void main() {
     var connected = true;
     var changed = false;
     var accessRevoked = false;
+    final statusWrites = <RequestOptions>[];
     Completer<void>? overviewGate;
     final requests = <String>[];
     final dio = Dio()..httpClientAdapter = FakeAdapter((request) async {
       requests.add(request.path);
       if (!connected) throw StateError('Offline request ${request.path}');
+      if (request.method == 'PATCH' &&
+          request.path == '/project-management/tasks/73') {
+        statusWrites.add(request);
+        changed = true;
+        return response({
+          ...(overview['tasks'] as List<Json>).single,
+          'status': 'Done',
+          'updated_at': '2026-12-04T08:01:00Z',
+        });
+      }
       if (request.path.endsWith('/overview')) await overviewGate?.future;
       if (accessRevoked && request.path.endsWith('/overview')) {
         return response({'detail': 'Workspace access was removed'}, 403);
@@ -149,12 +161,12 @@ void main() {
       }
     }
     expect(find.text('Studio launch'), findsOneWidget);
-    expect(find.text('Saved workspace · Read-only'), findsOneWidget);
+    expect(find.text('Saved workspace'), findsOneWidget);
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(requests.where((path) => path.endsWith('/overview')), hasLength(2));
     overviewGate.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Saved workspace · Read-only'), findsNothing);
+    expect(find.text('Saved workspace'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
 
@@ -165,21 +177,29 @@ void main() {
       ..loading = false
       ..offline = true;
     await open(offline);
-    expect(find.text('Saved workspace · Read-only'), findsOneWidget);
+    expect(find.text('Saved workspace'), findsOneWidget);
     expect(find.byType(FloatingActionButton), findsNothing);
     await tap(find.text('Review launch checklist'));
     expect(find.text('Confirm the launch checklist with the team.'), findsOneWidget);
-    expect(
-      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save status')).onPressed,
-      isNull,
-    );
+    await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Status'));
+    await tap(find.text('Done').last);
+    await tap(find.text('Save status for sync'));
+    expect(find.text('Status awaiting sync: Done'), findsOneWidget);
     expect(requests, hasLength(previousRequests));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    changed = true;
+    await tap(find.text('Review launch checklist'));
+    expect(find.text('Status awaiting sync: Done'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     connected = true;
     await tap(find.byTooltip('Refresh workspaces'));
-    expect(find.text('Saved workspace · Read-only'), findsNothing);
+    expect(statusWrites.single.data, {
+      'status': 'Done',
+      'expected_updated_at': '2026-12-04T08:00:00Z',
+    });
+    expect(statusWrites.single.headers['X-Offline-Operation'], isNotEmpty);
+    expect(find.text('Saved workspace'), findsNothing);
     expect(find.text('STUDIO-1 · Done · High'), findsOneWidget);
     accessRevoked = true;
     await tester.binding.handlePopRoute();

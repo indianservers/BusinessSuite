@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_controller.dart';
+import '../core/crm_offline_edits.dart';
 import '../core/models.dart';
 import '../core/notes_offline_cache.dart';
 import 'people_page.dart';
@@ -314,6 +315,14 @@ class _WorkspacePageState extends State<WorkspacePage> {
     FocusManager.instance.primaryFocus?.unfocus();
     final task = _savedWorkspace ? summary : await c.taskDetails(summary.id);
     if (!mounted || task == null || c.selected?.id != workspaceId) return;
+    final queue = _taskEdits;
+    Json? pending;
+    try {
+      pending = await queue?.pendingTask(task.id);
+    } catch (_) {
+      // The live task remains viewable if local storage is unavailable.
+    }
+    if (!mounted || c.selected?.id != workspaceId) return;
     var status = task.status;
     var saving = false;
     String? error;
@@ -324,11 +333,14 @@ class _WorkspacePageState extends State<WorkspacePage> {
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, update) {
           final editable =
-              !_savedWorkspace &&
               c.selected?.id == workspaceId &&
               c.overview != null &&
               c.selected!.canEdit &&
-              !c.busy;
+              const {'Owner', 'Admin', 'Member'}.contains(c.overview!.role) &&
+              !c.busy &&
+              !c.loading &&
+              pending == null &&
+              (!_savedWorkspace || (queue != null && task.updatedAt != null));
           return PopScope(
             canPop: !saving,
             child: Padding(
@@ -383,7 +395,37 @@ class _WorkspacePageState extends State<WorkspacePage> {
                           ? (s) => update(() => status = s!)
                           : null,
                     ),
-                    if (!editable)
+                    if (pending != null)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          pending?['error'] as String? ??
+                              'Status awaiting sync: ${(pending?['body'] as Json?)?['status']}',
+                        ),
+                        trailing: pending?['error'] == null
+                            ? null
+                            : TextButton(
+                                onPressed: saving
+                                    ? null
+                                    : () async {
+                                        update(() => saving = true);
+                                        try {
+                                          await queue!.discardTask(task.id);
+                                          if (sheetContext.mounted)
+                                            Navigator.pop(sheetContext);
+                                        } catch (_) {
+                                          if (sheetContext.mounted)
+                                            update(() {
+                                              saving = false;
+                                              error =
+                                                  'Could not clear the saved status change.';
+                                            });
+                                        }
+                                      },
+                                child: const Text('Discard'),
+                              ),
+                      )
+                    else if (!editable)
                       const Padding(
                         padding: EdgeInsets.only(top: 12),
                         child: Text(
@@ -402,13 +444,38 @@ class _WorkspacePageState extends State<WorkspacePage> {
                       ),
                     const SizedBox(height: 20),
                     FilledButton(
-                      onPressed: !editable || saving
+                      onPressed: !editable || saving || status == task.status
                           ? null
                           : () async {
                               update(() {
                                 saving = true;
                                 error = null;
                               });
+                              if (_savedWorkspace) {
+                                try {
+                                  await queue!.enqueueTaskStatus(
+                                    task.id,
+                                    status,
+                                    task.updatedAt!,
+                                    '',
+                                  );
+                                  if (sheetContext.mounted)
+                                    update(() {
+                                      pending = {
+                                        'body': {'status': status},
+                                      };
+                                      saving = false;
+                                    });
+                                } catch (_) {
+                                  if (sheetContext.mounted)
+                                    update(() {
+                                      saving = false;
+                                      error =
+                                          'Could not save the status change.';
+                                    });
+                                }
+                                return;
+                              }
                               final ok = await c.mutate(
                                 () => c.repository.setStatus(task.id, status),
                               );
@@ -422,7 +489,13 @@ class _WorkspacePageState extends State<WorkspacePage> {
                                 });
                               }
                             },
-                      child: Text(saving ? 'Saving…' : 'Save status'),
+                      child: Text(
+                        saving
+                            ? 'Saving…'
+                            : _savedWorkspace
+                            ? 'Save status for sync'
+                            : 'Save status',
+                      ),
                     ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
@@ -454,11 +527,38 @@ class _WorkspacePageState extends State<WorkspacePage> {
   }
 
   bool get _savedWorkspace => c.offline || c.workspaceFromCache;
+  CrmOfflineEdits? get _taskEdits => switch (widget.notesCacheScope) {
+    final String scope => CrmOfflineEdits.withTaskSnapshots(scope),
+    null => null,
+  };
 
   Future<void> _refresh() async {
     await c.loadAccount(restoreOffline: true);
     if (mounted && c.offline) {
       await c.openWorkspaces(widget.notesCacheScope);
+    } else if (mounted &&
+        c.user != null &&
+        c.error == null &&
+        !_savedWorkspace) {
+      final queue = _taskEdits;
+      final workspace = c.selected;
+      if (queue == null || workspace == null) return;
+      final revision = c.api.sessionRevision;
+      try {
+        final ids = await queue.pendingTaskIds({
+          for (final task in c.overview?.tasks ?? const <WorkTask>[]) task.id,
+        });
+        if (ids.isEmpty || !mounted || revision != c.api.sessionRevision)
+          return;
+        await queue.sync(c.api, taskIds: ids);
+        if (mounted &&
+            revision == c.api.sessionRevision &&
+            c.selected?.id == workspace.id) {
+          await c.selectWorkspace(workspace);
+        }
+      } catch (_) {
+        // An unavailable queue leaves the current server view usable.
+      }
     }
   }
 
@@ -603,7 +703,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
             if (_savedWorkspace)
               const ListTile(
                 leading: Icon(Icons.wifi_off),
-                title: Text('Saved workspace · Read-only'),
+                title: Text('Saved workspace'),
               ),
             Expanded(
               child: c.loading && overview == null

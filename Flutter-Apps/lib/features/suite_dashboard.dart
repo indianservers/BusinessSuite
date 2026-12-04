@@ -462,6 +462,11 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           identical(_access, accessFuture) &&
           revision == controller.api.sessionRevision) {
         await NotesOfflineCache(scope).sync(controller.api);
+        if (mounted &&
+            identical(_access, accessFuture) &&
+            revision == controller.api.sessionRevision) {
+          await edits.sync(controller.api, onlyTasks: true);
+        }
       }
       if (_allowed(access, 'hrms') &&
           mounted &&

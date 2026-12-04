@@ -36,6 +36,7 @@ class CrmOfflineEdits {
         id: id,
         status: status,
         updatedAt: updatedAt,
+        workspacePrefix: '$scope:pms:overview:',
       );
     },
   );
@@ -87,6 +88,15 @@ class CrmOfflineEdits {
   });
   Future<Json?> pendingTask(int id) async =>
       (await _read())['task:$id'] as Json?;
+
+  Future<Set<int>> pendingTaskIds(Set<int> candidates) async {
+    final rows = await _read();
+    return {
+      for (final id in candidates)
+        if (rows['task:$id'] case final Json edit when edit['error'] == null)
+          id,
+    };
+  }
 
   Future<void> enqueueTaskStatus(
     int id,
@@ -319,6 +329,8 @@ class CrmOfflineEdits {
     ApiClient api, {
     int? leadId,
     int? onlyTask,
+    bool onlyTasks = false,
+    Set<int>? taskIds,
     int? onlyCustomer,
     bool onlyCalendarTasks = false,
     String? calendarBranch,
@@ -369,6 +381,8 @@ class CrmOfflineEdits {
         final taskId = id.startsWith('task:')
             ? int.tryParse(id.substring(5))
             : null;
+        if (onlyTasks && taskId == null) continue;
+        if (taskIds != null && !taskIds.contains(taskId)) continue;
         Json? confirmedTask;
         Json? confirmedCustomer;
         try {

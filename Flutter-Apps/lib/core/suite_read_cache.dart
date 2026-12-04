@@ -206,6 +206,7 @@ class SuiteReadCache {
     required int id,
     required String status,
     required String updatedAt,
+    String? workspacePrefix,
   }) async {
     final confirmedAt = DateTime.tryParse(updatedAt);
     if (confirmedAt == null) return;
@@ -213,15 +214,25 @@ class SuiteReadCache {
       final snapshots = await tx.query(
         'snapshots',
         columns: ['scope', 'rows'],
-        where: '($_pageScopeFilter) OR scope = ?',
-        whereArgs: [..._pageScopeArgs(listScope), detailScope],
+        where: '($_pageScopeFilter) OR scope = ?'
+            '${workspacePrefix == null ? '' : ' OR substr(scope, 1, length(?)) = ?'}',
+        whereArgs: [
+          ..._pageScopeArgs(listScope),
+          detailScope,
+          if (workspacePrefix != null) ...[workspacePrefix, workspacePrefix],
+        ],
       );
       for (final snapshot in snapshots) {
         final detail = snapshot['scope'] == detailScope;
         final rows = (jsonDecode(snapshot['rows'] as String) as List)
             .cast<Json>();
+        final workspace = workspacePrefix != null &&
+            (snapshot['scope'] as String).startsWith(workspacePrefix);
+        final tasks = workspace
+            ? (rows.firstOrNull?['tasks'] as List?)?.cast<Json>() ?? const <Json>[]
+            : rows;
         var changed = false;
-        for (final row in rows) {
+        for (final row in tasks) {
           if (!detail && row['id'] != id) continue;
           final previous = DateTime.tryParse(
             row['updated_at']?.toString() ?? '',
