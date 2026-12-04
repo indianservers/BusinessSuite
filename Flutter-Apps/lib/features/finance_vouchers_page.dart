@@ -34,6 +34,8 @@ class FinanceVouchersPage extends StatefulWidget {
 class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
   static const _path = '/fam/vouchers';
   late var _register = _load(offline: widget.offline);
+  Json? _savedRegister;
+  int _loadGeneration = 0;
   String _search = '';
 
   Future<void> _create() async {
@@ -66,13 +68,20 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
       key: row[key],
   };
 
-  Future<({Json? record, bool live})> _load({required bool offline}) =>
-      loadCrmDetail(
+  Future<({Json? record, bool live})> _load({required bool offline}) {
+    final generation = ++_loadGeneration;
+    _savedRegister = null;
+    return loadCrmDetail(
         api: widget.api,
         path: _path,
         scope: widget.cacheScope,
         headers: widget.scopeHeaders,
         offline: offline,
+        onCached: (record) {
+          if (mounted && generation == _loadGeneration) {
+            setState(() => _savedRegister = record);
+          }
+        },
         project: (data) => {
           'items': [
             for (final row in (data['items'] as List).cast<Json>())
@@ -80,6 +89,7 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
           ],
         },
       );
+  }
 
   void _open(Json row, bool offline) {
     final id = row['id'];
@@ -449,12 +459,15 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
     body: FutureBuilder(
       future: _register,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
+        final loading = snapshot.connectionState != ConnectionState.done;
+        if (loading && _savedRegister == null) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
-        final result = snapshot.requireData;
-        final data = result.record;
+        if (!loading && snapshot.hasError) {
+          return Center(child: Text('${snapshot.error}'));
+        }
+        final live = !loading && snapshot.requireData.live;
+        final data = loading ? _savedRegister : snapshot.requireData.record;
         if (data == null) {
           return const Center(
             child: Text(
@@ -478,8 +491,9 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
             .toList();
         return Column(
           children: [
-            if (!result.live) const ListTile(title: Text('Saved vouchers')),
-            if (result.live && widget.canCreate)
+            if (loading) const LinearProgressIndicator(),
+            if (!live) const ListTile(title: Text('Saved vouchers')),
+            if (live && widget.canCreate)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                 child: FilledButton.icon(
@@ -512,7 +526,7 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
                             '${row['voucher_date']} · ${row['status']}',
                           ),
                           trailing: Text('${row['source_module'] ?? ''}'),
-                          onTap: () => _open(row, !result.live),
+                          onTap: loading ? null : () => _open(row, !live),
                         );
                       },
                     ),

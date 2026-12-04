@@ -4221,6 +4221,7 @@ void main() {
     tester,
   ) async {
     final requests = <String>[];
+    Completer<void>? refresh;
     Future<void> waitFor(Finder finder) async {
       final deadline = DateTime.now().add(const Duration(seconds: 10));
       while (finder.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
@@ -4241,6 +4242,7 @@ void main() {
       transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
         requests.add(request.path);
         expectSync(request.headers['X-Suite-Branch'], branch);
+        if (request.path == path) await refresh?.future;
         return switch (request.path) {
           path => response({'items': [summary]}),
           detailPath => response({
@@ -4262,19 +4264,31 @@ void main() {
         };
       }),
     );
-    for (final offline in [false, true]) {
+    for (final (offline, delayed) in [(false, false), (false, true), (true, false)]) {
+      refresh = delayed ? Completer<void>() : null;
       await tester.pumpWidget(
         MaterialApp(
           home: FinanceVouchersPage(
             api: api,
             cacheScope: scope,
             offline: offline,
+            canCreate: true,
             scopeHeaders: const {'X-Suite-Branch': branch},
           ),
         ),
       );
       final voucher = find.text('V-007');
       await waitFor(voucher);
+      if (delayed) {
+        expect(find.text('Saved vouchers'), findsOneWidget);
+        expect(find.text('New voucher'), findsNothing);
+        refresh!.complete();
+        await waitFor(find.text('New voucher'));
+        expect(find.text('Saved vouchers'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        continue;
+      }
       await tester.tap(voucher);
       await waitFor(find.text('Journal'));
       await tester.pumpAndSettle();
@@ -4295,7 +4309,7 @@ void main() {
       await flushCrmDetailWrite('$scope:$path:$branch');
       await flushCrmDetailWrite('$scope:$detailPath:$branch');
     }
-    expect(requests, [path, detailPath]);
+    expect(requests, [path, detailPath, path]);
   });
 
   testWidgets('Android keeps business record search results offline', (
