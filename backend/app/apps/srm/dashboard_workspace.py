@@ -310,6 +310,7 @@ def section_data(section:Literal["summary","cash","collections","events","orders
                 achieved=sum((dec(o.total_amount) for o in matched),ZERO)
                 rows.append(row(t.id,f"{t.target_owner_type} #{t.target_owner_id}","/crm/targets",currency=t.currency,target=money(t.target_amount),achieved=money(achieved),attainment=round(float(achieved/dec(t.target_amount)*100),1) if dec(t.target_amount)>0 else None,from_date=t.period_start,to_date=t.period_end))
             notes=['Target attainment uses confirmed/delivery/completed order value over each target’s full period and visible owner/team scope. It does not claim to match a differently defined CRM revenue target. Customer/branch-filtered subsets omit full targets.']
-    if currency:rows=[r for r in rows if r.get('currency')==currency]
+    if currency:
+        rows = [result for result in rows if (result.get("currency") or "Unknown") == currency]
     total=len(rows)
     return {'section':section,'context':{**ctx,'start_date':start,'end_date':end,'previous_start':prior_start,'previous_end':prior_end},'metrics':metrics,'series':series,'rows':rows[:250],'total_rows':total,'notes':notes}

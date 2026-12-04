@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../core/sales_collection_drafts.dart';
 import 'gst_invoice_page.dart';
 import 'sales_collection_plan_dialog.dart';
+import 'sales_dashboard_event_chart.dart';
 import 'sales_order_page.dart';
 
 typedef _DashboardResult = ({Json? record, bool live});
@@ -65,6 +66,7 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
 
   Json _filters = {'period': 'month'};
   String? _selected;
+  ({String metric, String currency})? _invoiceDrill;
   Json? _savedSection;
   int _generation = 0;
   late var _context = _load('context', const {}, offline: widget.offline);
@@ -127,6 +129,7 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
     final generation = ++_generation;
     final selected = _selected;
     final filters = _filters;
+    final drill = _invoiceDrill;
     final authorized = await _context;
     if (!mounted || generation != _generation) {
       return (record: null, live: false);
@@ -136,7 +139,13 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
     if (section == null) return (record: null, live: false);
     return _load(
       section,
-      filters,
+      {
+        ...filters,
+        if (section == 'summary' && drill != null) ...{
+          'metric': drill.metric,
+          'currency': drill.currency,
+        },
+      },
       offline: !authorized.live,
       onCached: (record) {
         if (mounted && generation == _generation) {
@@ -362,6 +371,7 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
     if (!mounted || result == null) return;
     setState(() {
       _filters = result;
+      _invoiceDrill = null;
       _reloadSection();
     });
   }
@@ -461,6 +471,7 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
     required bool offline,
     bool linked = false,
     Json? collectionAccess,
+    VoidCallback? reviewInvoices,
   }) {
     final page = linked ? _recordPage(row, offline) : null;
     final title =
@@ -500,6 +511,12 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                 context,
               ).push(MaterialPageRoute<void>(builder: (_) => page)),
             ),
+          if (reviewInvoices != null)
+            ListTile(
+              title: const Text('View matching invoices'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: reviewInvoices,
+            ),
           if (collectionAccess != null &&
               (!offline || row.containsKey('commitment_id')) &&
               (SalesCollectionPlanDialog.minorUnits('${row['balance']}') ?? 0) >
@@ -518,12 +535,30 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
   List<Widget> _sectionBody(
     Json record,
     bool offline, {
+    required String? section,
     Json? collectionAccess,
   }) {
     final records = _rows(record['rows']);
     final metrics = record['metrics'] as Json? ?? {};
     final series = _rows(record['series']);
     final context = record['context'] as Json? ?? {};
+    final drilling = section == 'summary' && _invoiceDrill != null;
+    final recordCards = [
+      if (records.isNotEmpty)
+        Text(
+          '${records.length} shown of ${record['total_rows'] ?? records.length} matching records',
+        ),
+      for (final row in records)
+        _dataCard(
+          row,
+          linked: true,
+          offline: offline,
+          collectionAccess: collectionAccess,
+        ),
+      if (records.isEmpty &&
+          (drilling || (series.isEmpty && section != 'events')))
+        const ListTile(title: Text('No matching records.')),
+    ];
     return [
       if (offline)
         const ListTile(
@@ -534,7 +569,27 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
         Text(
           '${context['start_date'] ?? 'All time'} through ${context['end_date']}',
         ),
-      for (final item in series) _dataCard(item, offline: offline),
+      if (drilling) ...recordCards,
+      if (section == 'events')
+        SalesDashboardEventChart(events: series.toList())
+      else
+        for (final item in series)
+          _dataCard(
+            item,
+            offline: offline,
+            reviewInvoices:
+                section == 'summary' &&
+                    item['metric'] is String &&
+                    item['currency'] is String
+                ? () => setState(() {
+                    _invoiceDrill = (
+                      metric: item['metric'] as String,
+                      currency: item['currency'] as String,
+                    );
+                    _reloadSection();
+                  })
+                : null,
+          ),
       for (final metric in metrics.entries)
         if (metric.value is List) ...[
           Text(
@@ -553,19 +608,7 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
             title: Text(_label(metric.key)),
             subtitle: Text(_display(metric.value)),
           ),
-      if (records.isNotEmpty)
-        Text(
-          '${records.length} shown of ${record['total_rows'] ?? records.length} matching records',
-        ),
-      for (final row in records)
-        _dataCard(
-          row,
-          linked: true,
-          offline: offline,
-          collectionAccess: collectionAccess,
-        ),
-      if (records.isEmpty && series.isEmpty)
-        const ListTile(title: Text('No matching records.')),
+      if (!drilling) ...recordCards,
       for (final note
           in (record['notes'] as List? ?? const []).whereType<String>())
         Padding(
@@ -635,6 +678,7 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                     ],
                     onChanged: (value) => setState(() {
                       _selected = value;
+                      _invoiceDrill = null;
                       _reloadSection();
                     }),
                   ),
@@ -646,6 +690,20 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                         )
                       : null,
                 ),
+                if (section == 'summary' && _invoiceDrill != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: InputChip(
+                      label: Text(
+                        '${_label(_invoiceDrill!.metric)} · ${_invoiceDrill!.currency}',
+                      ),
+                      deleteButtonTooltipMessage: 'Clear invoice drill-down',
+                      onDeleted: () => setState(() {
+                        _invoiceDrill = null;
+                        _reloadSection();
+                      }),
+                    ),
+                  ),
                 if (_scopeFields.keys.any(_filters.containsKey))
                   Wrap(
                     spacing: 8,
@@ -666,6 +724,7 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                   ..._sectionBody(
                     report,
                     loading || data?.live == false,
+                    section: section,
                     collectionAccess:
                         !loading &&
                             authorization.connectionState ==

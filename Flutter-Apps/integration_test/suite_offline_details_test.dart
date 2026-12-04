@@ -79,7 +79,7 @@ void main() {
           '/notifications/unread-count' => response({'unread': 0}),
           '/srm/sales-orders' => response([]),
           '/srm/dashboard-workspace/context' => response({
-            'sections': ['summary', 'orders', 'collections'],
+            'sections': ['summary', 'orders', 'collections', 'events'],
             'can_plan': true,
             'owners': [{'id': 18, 'name': 'Collections owner'}],
             'customers': [{'id': 72, 'name': 'Studio customer'}],
@@ -94,6 +94,31 @@ void main() {
               if (request.queryParameters['customer_id'] == null)
                 {'metric': 'invoiced', 'amount': '90.00', 'currency': 'USD'},
             ],
+            if (request.queryParameters['metric'] == 'invoiced' &&
+                request.queryParameters['currency'] == 'INR') 'rows': [
+              {
+                'id': '31', 'label': 'INV-31', 'href': '/srm/invoices/31',
+                'currency': 'INR', 'total': '450.00', 'balance': '320.00',
+              },
+            ],
+          }),
+          '/srm/dashboard-workspace/events' => response({
+            'series': [
+              {'date': '2026-12-01', 'event_type': 'invoice_issued', 'currency': 'INR', 'amount': '100.00'},
+              {'date': '2026-12-02', 'event_type': 'credit_note', 'currency': 'USD', 'amount': '-70.00'},
+              {'date': '2026-12-03', 'event_type': 'credit_note', 'currency': 'USD', 'amount': '-35.00'},
+              for (var day = 1; day <= 26; day++)
+                {
+                  'date': '2026-11-${day.toString().padLeft(2, '0')}',
+                  'event_type': 'credit_note',
+                  'currency': 'EUR',
+                  'amount': '-9.00',
+                },
+            ],
+          }),
+          '/srm/invoices/31' => response({
+            'id': 31, 'invoice_number': 'INV-31', 'status': 'sent',
+            'currency': 'INR', 'total_amount': '450.00', 'balance_amount': '320.00',
           }),
           '/srm/dashboard-workspace/orders' => response({
             'series': [{'status': 'pending_approval', 'count': 1}],
@@ -164,9 +189,56 @@ void main() {
       await tap(find.text('Apply filters'));
     }
 
+    Future<void> drillInvoices() async {
+      await tap(find.text('INR 450.00'));
+      await tap(find.text('View matching invoices'));
+      expect(find.text('INV-31'), findsOneWidget);
+      expect(find.text('Gross invoiced · INR'), findsOneWidget);
+    }
+
+    Future<void> filterEventChart() async {
+      await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
+      await tap(find.text('Commercial event trends').last);
+      final countBeforeFilter = requests.length;
+      await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Event currency'));
+      await tap(find.text('USD').last);
+      await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Event type'));
+      await tap(find.text('credit note').last);
+      expect(find.text('2026-12-02 · USD -70.00'), findsOneWidget);
+      expect(find.text('2026-12-03 · USD -35.00'), findsOneWidget);
+      expect(find.text('2026-12-01 · INR 100.00'), findsNothing);
+      expect(
+        tester.widgetList<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+            .map((indicator) => indicator.value),
+        [1, 0.5],
+      );
+      await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Event currency'));
+      await tap(find.text('EUR').last);
+      expect(find.text('2026-11-26 · EUR -9.00'), findsNothing);
+      final more = find.text('Show more events (25 of 26)');
+      await tester.scrollUntilVisible(more.hitTestable(), 350);
+      await tap(more);
+      expect(find.text('2026-11-26 · EUR -9.00'), findsOneWidget);
+      expect(requests, hasLength(countBeforeFilter));
+      await tester.scrollUntilVisible(
+        find.widgetWithText(DropdownButtonFormField<String>, 'Report section').hitTestable(),
+        -400,
+      );
+    }
+
     final online = await open();
     expect(find.text('INR 450.00'), findsOneWidget);
     expect(find.text('USD 90.00'), findsOneWidget);
+    await drillInvoices();
+    expect(requests.last.queryParameters, {
+      'period': 'month', 'metric': 'invoiced', 'currency': 'INR',
+    });
+    await tap(find.text('INV-31'));
+    await tap(find.text('Open record'));
+    expect(find.text('Sales invoice'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(find.byTooltip('Clear invoice drill-down'));
     await scopeReport();
     expect(find.text('INR 120.00'), findsOneWidget);
     expect(find.text('USD 90.00'), findsNothing);
@@ -182,6 +254,7 @@ void main() {
     summaryGate.complete();
     await tester.pumpAndSettle();
     expect(find.text('Saved dashboard results'), findsNothing);
+    await filterEventChart();
     await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
     expect(find.text('Sales target attainment'), findsNothing);
     await tap(find.text('Order pipeline & fulfillment').last);
@@ -235,8 +308,11 @@ void main() {
     final offline = await open(offline: true);
     expect(find.text('Saved dashboard results'), findsOneWidget);
     expect(find.text('INR 450.00'), findsOneWidget);
+    await drillInvoices();
+    await tap(find.byTooltip('Clear invoice drill-down'));
     await scopeReport();
     expect(find.text('INR 120.00'), findsOneWidget);
+    await filterEventChart();
     await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
     await tap(find.text('Order pipeline & fulfillment').last);
     expect(find.text('SO-6'), findsOneWidget);

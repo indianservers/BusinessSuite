@@ -70,6 +70,19 @@ def test_promises_audited_no_accounting_mutation_and_partial_fulfillment(client,
     assert client.get(BASE+'/collections',headers=h,params={'period':'today'}).json()['rows'][0]['broken_promise'] is False
     assert client.put(BASE+f'/invoices/{invoice.id}/commitment',headers=h,json={'promised_date':str(today),'amount':'99999','next_action':'Call customer'}).status_code==422
 
+def test_invoice_drill_includes_invoices_in_the_unknown_currency_bucket(client, db, sales):
+    headers, _, _, _, invoice, _ = sales
+    invoice.currency = None
+    db.commit()
+    report = client.get(
+        BASE + '/summary',
+        headers=headers,
+        params={'period': 'today', 'metric': 'invoiced', 'currency': 'Unknown'},
+    )
+    assert report.status_code == 200, report.text
+    assert report.json()['rows'][0]['id'] == str(invoice.id)
+    assert report.json()['total_rows'] == 1
+
 def test_filters_date_validation_events_and_unbilled(client,db,sales):
     h,u,today,order,invoice,customer=sales
     assert client.get(BASE+'/summary',headers=h,params={'customer_id':999999}).json()['rows']==[]
