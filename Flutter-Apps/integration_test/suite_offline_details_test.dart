@@ -288,6 +288,17 @@ void main() {
     await tester.pumpAndSettle();
     await tap(find.text('Sales Funnel'));
     expect(find.textContaining('From previous stage 50%'), findsOneWidget);
+    if (const bool.fromEnvironment('CRM_FUNNEL_DEVICE_EXPORT')) {
+      final export = find.widgetWithText(OutlinedButton, 'Export funnel');
+      await tap(export);
+      final deadline = DateTime.now().add(const Duration(minutes: 2));
+      while (tester.widget<OutlinedButton>(export).onPressed == null &&
+          DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(tester.widget<OutlinedButton>(export).onPressed, isNotNull);
+      expect(find.text('Could not save the funnel export.'), findsNothing);
+    }
     await tap(find.text('Conversion chart'));
     expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
     await tester.pumpWidget(const SizedBox.shrink());
