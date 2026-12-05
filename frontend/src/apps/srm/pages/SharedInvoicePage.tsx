@@ -7,6 +7,7 @@ import MobilePdfActions from "@/components/mobile/MobilePdfActions";
 import CompactForm from "@/components/forms/CompactForm";
 import { RichTextContent } from "@/components/rich-text/RichTextContent";
 import { InvoicePaymentForm } from "./ConnectedCollectionsPage";
+import InvoiceDispatch from "./InvoiceDispatch";
 import { useAuthStore } from "@/store/authStore";
 import {lazy, Suspense, useState} from "react";
 import { Link, useParams } from "react-router-dom";
@@ -221,6 +222,9 @@ function InvoiceWorkspace({ id, scope }: { id?: string; scope: string }) {
           )}
         </CardContent>
       </Card>
+      {id && r.document_status === "issued" && (r.can_edit || r.challan_draft) && (
+        <InvoiceDispatch invoiceId={id} draft={r.challan_draft} canCreate={r.can_edit && allowCreate} sandboxAvailable={r.mastergst_sandbox_available && allowApprove} reload={() => { if (owns()) void query.refetch(); }} />
+      )}
       {r.can_record_payment && allowApprove && <PaymentRequestButton source="srm_invoice" sourceId={Number(id)}/>}
       {r.can_record_payment && allowCollect &&
         r.document_status === "issued" &&

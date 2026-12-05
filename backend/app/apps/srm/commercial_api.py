@@ -1,4 +1,4 @@
-from app.core.rich_text import rich_text_type
+from app.core.rich_text import rich_text_plain, rich_text_type
 """Module entry points for the same commercial records and services."""
 from app.access.catalog import permission_objects
 
@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
@@ -26,6 +26,7 @@ from app.apps.srm.commercial_models import (
     CustomerLink,
     ProjectCommercial,
     InvoiceContext,
+    InvoiceChallanDraft,
     InvoiceDelivery,
     SellerGrant,
     TimeBillingAllocation,
@@ -42,6 +43,7 @@ from app.apps.srm.services.commercial import (
     invoice_for,
     invoice_query,
 )
+from app.apps.srm.services import mastergst_sandbox
 
 router = APIRouter()
 DIRECTORY = (
@@ -790,8 +792,13 @@ def invoice_detail(
     if selected is not None and selected.pack_key == 'construction' and payload.get('source_type') == 'industry_measurement':
         payload['construction_measurement_id'] = payload['source_id']
     from app.apps.srm.payments import can_record
+    challan = db.get(InvoiceChallanDraft, invoice_id)
     return payload | {
         "context": output(ctx) if ctx else None,
+        "challan_draft": output(challan) if challan else None,
+        "mastergst_sandbox_available": mastergst_sandbox.enabled(invoice) and (
+            user.is_superuser or bool(names.intersection({"srm_invoice_approve", "srm_admin"}))
+        ),
         "history": [
             output(r)
             for r in db.query(SRMInvoiceHistory)
@@ -812,6 +819,136 @@ def invoice_detail(
         "can_edit": user.is_superuser
         or bool(names.intersection({"srm_invoice_create", "srm_admin"})),
     }
+
+
+class ChallanDraftInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    dispatch_address: str = Field(min_length=3, max_length=500)
+    purpose: str = Field(min_length=3, max_length=200)
+
+
+@router.post("/business/invoices/{invoice_id}/challan-draft")
+def create_challan_draft(
+    invoice_id: int, data: ChallanDraftInput, db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    require(user, "srm_invoice_create", "srm_admin")
+    invoice = invoice_for(db, invoice_id, user, lock=True)
+    ctx = db.get(InvoiceContext, invoice_id)
+    if not ctx or not ctx.issued_at or invoice.status in {"draft", "pending_approval", "cancelled", "archived"}:
+        raise HTTPException(409, "Issue an active invoice before preparing dispatch documents")
+    existing = db.get(InvoiceChallanDraft, invoice.id)
+    if existing:
+        if any(existing.snapshot[key] != value for key, value in data.model_dump().items()):
+            raise HTTPException(409, "This invoice already has a saved delivery challan draft")
+        return output(existing)
+    if not invoice.lines:
+        raise HTTPException(422, "The invoice has no lines to copy")
+    draft = InvoiceChallanDraft(
+        invoice_id=invoice.id,
+        created_by=user.id,
+        snapshot={
+            **data.model_dump(),
+            "invoice_number": invoice.invoice_number,
+            "seller": ctx.seller_snapshot or {},
+            "customer": ctx.customer_snapshot or {},
+            "lines": [
+                {"description": line.description, "quantity": str(line.quantity)}
+                for line in sorted(invoice.lines, key=lambda line: line.id)
+            ],
+        },
+    )
+    db.add(draft)
+    db.commit()
+    return output(draft)
+
+
+@router.post("/business/invoices/{invoice_id}/mastergst-sandbox")
+def generate_mastergst_sandbox(
+    invoice_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+):
+    require(user, "srm_invoice_approve", "srm_admin")
+    invoice = invoice_for(db, invoice_id, user, lock=True)
+    draft = db.get(InvoiceChallanDraft, invoice.id)
+    ctx = db.get(InvoiceContext, invoice.id)
+    if not draft or not ctx or not ctx.issued_at or invoice.status in {"draft", "pending_approval", "cancelled", "archived"}:
+        raise HTTPException(409, "Prepare a dispatch copy for an active issued test invoice")
+    if not mastergst_sandbox.enabled(invoice):
+        raise HTTPException(409, "MasterGST sandbox is not configured for this test invoice")
+    result = draft.snapshot.get("mastergst_sandbox")
+    if result:
+        if result.get("status") == "generated":
+            return result
+        raise HTTPException(409, "Check the previous attempt in MasterGST before submitting again")
+    payload = mastergst_sandbox.payload_for(invoice)
+    headers = mastergst_sandbox.authenticate()
+    draft.snapshot = {**draft.snapshot, "mastergst_sandbox": {"status": "pending"}}
+    db.commit()
+
+    number = mastergst_sandbox.submit(headers, payload)
+    result = {"status": "generated", "number": number} if number else {"status": "unconfirmed"}
+    draft.snapshot = {**draft.snapshot, "mastergst_sandbox": result}
+    db.commit()
+    if not number:
+        raise HTTPException(502, "No sandbox e-way bill number was confirmed. Reconcile the attempt in MasterGST.")
+    return result
+
+
+@router.get("/business/invoices/{invoice_id}/challan-draft/pdf")
+def challan_dispatch_pdf(
+    invoice_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+):
+    from io import BytesIO
+    from xml.sax.saxutils import escape
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+    require(user, *FINANCE)
+    invoice = invoice_for(db, invoice_id, user)
+    draft = db.get(InvoiceChallanDraft, invoice.id)
+    if not draft:
+        raise HTTPException(404, "Delivery challan has not been prepared for this invoice")
+    if invoice.status in {"cancelled", "archived"}:
+        raise HTTPException(409, "Dispatch copy is unavailable for an inactive invoice")
+    snapshot = draft.snapshot
+    styles = getSampleStyleSheet()
+
+    def paragraph(value, style="BodyText"):
+        return Paragraph(escape(str(value)).replace("\n", "<br/>"), styles[style])
+
+    parts = [
+        paragraph("Delivery Challan — Dispatch Copy", "Title"),
+        paragraph("Accompanies the issued invoice. Use the invoice as the GST document."),
+        paragraph(f"Invoice number: {snapshot['invoice_number']}"),
+        paragraph(f"Invoice date: {invoice.issue_date or 'Unavailable'}"),
+        paragraph(f"Prepared: {draft.created_at.date().isoformat()}"),
+    ]
+    for label, party in (("Consignor", snapshot["seller"]), ("Consignee", snapshot["customer"])):
+        parts.append(paragraph(label, "Heading2"))
+        parts.append(paragraph(party.get("legal_name") or party.get("name") or "Unavailable"))
+        if party.get("address"):
+            parts.append(paragraph(party["address"]))
+        if party.get("gstin"):
+            parts.append(paragraph(f"GSTIN: {party['gstin']}"))
+    parts.extend([
+        paragraph("Delivery address", "Heading2"),
+        paragraph(snapshot["dispatch_address"]),
+        paragraph(f"Purpose: {snapshot['purpose']}"),
+        paragraph("Items and quantities", "Heading2"),
+    ])
+    for index, line in enumerate(snapshot["lines"], 1):
+        description = rich_text_plain(line["description"])
+        quantity = format(Decimal(line["quantity"]).normalize(), "f")
+        parts.append(paragraph(f"{index}. {description} · Quantity: {quantity}"))
+    parts.extend([Spacer(1, 24), paragraph("Dispatch signature: ____________________")])
+    pdf = BytesIO()
+    SimpleDocTemplate(pdf, pagesize=A4, title="Delivery Challan — Dispatch Copy").build(parts)
+    return Response(pdf.getvalue(), media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="delivery-challan-invoice-{invoice.id}.pdf"',
+        "Cache-Control": "private, no-store",
+    })
 
 
 class LinePatch(BaseModel):

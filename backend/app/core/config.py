@@ -1,5 +1,5 @@
 from typing import Any, List, Optional, Union
-from pydantic import AnyHttpUrl, EmailStr, Field, field_validator, model_validator
+from pydantic import AnyHttpUrl, EmailStr, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 import json
 import secrets
@@ -7,6 +7,17 @@ from sqlalchemy.engine import URL, make_url
 
 
 class Settings(BaseSettings):
+    MASTERGST_SANDBOX_ORGANIZATION_ID: int | None = None
+    MASTERGST_SANDBOX_INVOICE_ID: int | None = None
+    MASTERGST_SANDBOX_EMAIL: str = ""
+    MASTERGST_SANDBOX_USERNAME: str = ""
+    MASTERGST_SANDBOX_PASSWORD: SecretStr = SecretStr("")
+    MASTERGST_SANDBOX_CLIENT_ID: str = ""
+    MASTERGST_SANDBOX_CLIENT_SECRET: SecretStr = SecretStr("")
+    MASTERGST_SANDBOX_EGRESS_IP: str = ""
+    MASTERGST_SANDBOX_FROM_GSTIN: str = ""
+    MASTERGST_SANDBOX_TO_GSTIN: str = ""
+    MASTERGST_SANDBOX_PAYLOAD_FILE: str = ""
     POWER_TELEGRAM_WORKER_ENABLED: bool = False
     TELEGRAM_DEFAULT_BOT_TOKEN: str = ""
     LOCAL_NLP_MODEL_DIR: str = ""

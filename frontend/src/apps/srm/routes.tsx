@@ -23,6 +23,7 @@ import type { FAMViewKind } from "@/apps/fam/types";
 import { inventorySourceAppPaths } from "@/apps/inventory/sourceCatalog";
 
 const MobileQuotesWorkspace = lazyRoute(() => import("@/components/mobile/MobileQuotesWorkspace"));
+const GSTBillingHome = lazyRoute(() => import("./pages/GSTBillingHome"));
 const CRMWorkspacePage = lazyRoute(() => import("@/apps/crm/CRMWorkspacePage"));
 const SRMWorkspacePage = lazyRoute(() => import("./pages/SRMWorkspacePage"));
 const SharedInvoicePage = lazyRoute(() => import("./pages/SharedInvoicePage"));
@@ -63,6 +64,7 @@ const inventorySourceRoute = (path: string): FrontendRoute => ({
 
 const CompaniesPage = lazyRoute(()=>import("@/shared/master-data/CompaniesPage"));
 const nativeSrmRoutes: FrontendRoute[] = [
+  { path: "srm/gst-billing", element: <GSTBillingHome /> },
   { path: "srm/service-scheduling", element: <ServiceSchedulingWorkspace /> },
   { path: "srm/appointments", element: <IndustryOperationsPage mode="appointments" /> },
   { path: "srm/scheduled-services", element: <ScheduledServicesPage /> },

@@ -10,7 +10,9 @@ if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(bridge||''))throw new Error('Disposable A
  const origin='https://commercial.test';
  const browser=await chromium.launch();let checks=0,closing=false;
  try{
-  const context=await browser.newContext(),page=await context.newPage(),errors=[],failures=[],trace=[];
+  const billingOnly=process.env.RUN_GST_BILLING_BROWSER==='1';
+  const phone=billingOnly&&source==='srm';
+  const context=await browser.newContext(phone?{viewport:{width:390,height:844},isMobile:true,hasTouch:true}:{}),page=await context.newPage(),errors=[],failures=[],trace=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(auth=>{window.qaAuth=auth;window.__AI_HRMS_CONFIG__={apiBaseUrl:'/api/v1'};},auth);
   await page.route(origin+'/**',async route=>{
@@ -58,15 +60,42 @@ if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(bridge||''))throw new Error('Disposable A
    const orderId=accepted.srmConversion.conversionLog.srm_sales_order_id;
    await page.getByRole('link',{name:'Open sales order',exact:true}).click();
    await expect(page).toHaveURL(new RegExp(`/common/sales-orders/${orderId}\\?module=${source}`));
-   await expect(page.getByRole('heading',{name:'Sales Order Detail',exact:true})).toBeVisible();checks++;
+   await expect(page.getByRole('heading',{name:'Sales Order Detail',exact:true}).first()).toBeVisible();checks++;
    const drafted=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith(`/draft-from-sales-order/${orderId}`)&&r.request().method()==='POST');
    await page.getByRole('button',{name:'Create invoice draft',exact:true}).click();
    const response=await drafted;expect(response.status()).toBe(201);const invoice=await response.json();expect(invoice.total_amount).toBe(2124);checks++;
    await page.getByRole('link',{name:'Open invoice',exact:true}).click();
    await expect(page).toHaveURL(new RegExp(`/common/invoices/${invoice.id}\\?module=${source}`));
-   await expect(page.getByRole('heading',{name:invoice.invoice_number,exact:true})).toBeVisible();checks++;
+   await expect(page.getByRole('heading',{name:invoice.invoice_number,exact:true}).first()).toBeVisible();checks++;
    await changed('/approve',()=>page.getByRole('button',{name:'Issue invoice',exact:true}).click());
    await expect(page.getByText('Invoice issued.',{exact:true})).toBeVisible();
+   if(billingOnly){
+    await page.getByLabel('Delivery address').fill('42 Market Road, Pune');
+    await page.getByLabel('Purpose of movement').fill('Dispatch review');
+    await changed('/challan-draft',()=>page.getByRole('button',{name:'Create delivery challan draft'}).click());
+    await expect(page.getByRole('region',{name:'Saved delivery challan draft'})).toContainText('42 Market Road, Pune');
+    await page.reload();
+    await expect(page.getByRole('region',{name:'Saved delivery challan draft'})).toContainText(invoice.invoice_number);
+    const dispatchDownload=page.waitForEvent('download');
+    await page.getByRole('button',{name:'Download dispatch copy'}).click();
+    expect((await dispatchDownload).suggestedFilename()).toBe(`delivery-challan-invoice-${invoice.id}.pdf`);
+    await changed('/mastergst-sandbox',()=>page.getByRole('button',{name:'Generate MasterGST sandbox e-way bill'}).click());
+    await expect(page.getByText('123456789012',{exact:true})).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('123456789012',{exact:true})).toBeVisible();
+    const repeated=await page.evaluate(async id=>(await window.qaApi.post(`/srm/business/invoices/${id}/mastergst-sandbox`)).data,invoice.id);
+    expect(repeated).toEqual({status:'generated',number:'123456789012'});
+    await page.getByText('Payment and collection actions',{exact:true}).click();
+    await page.getByLabel('Amount received').fill('2124');
+    const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/payments')&&r.request().method()==='POST');
+    await page.getByRole('button',{name:'Record received payment'}).click();
+    expect((await response).status()).toBe(201);
+    await expect(page.getByText(/Receipt #\d+ saved and applied/)).toBeVisible();
+    expect(errors).toEqual([]);
+    expect(failures).toEqual([]);
+    console.log(`PASS (${phone?'mobile viewport':'desktop viewport'}): invoice, dispatch PDF, simulated MasterGST reply and payment`);
+    return;
+   }
    const managers=[['quotations','Quotations'],['contracts','Contracts'],['purchase-orders','Purchase orders'],['sales-orders','Sales orders'],['invoices','Invoices'],['invoice-drafts','Invoice drafts'],['billing-plans','Billing plans'],['collections','Collections'],['engagements','Engagements'],['payment-requests','Payment requests']];
    const headings={};
    for(const module of ['crm','srm']){

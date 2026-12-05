@@ -609,7 +609,7 @@ function canAccessSrmPath(pathname: string, role?: string | null, isSuperuser = 
   if (["/srm/appointments", "/srm/scheduled-services", "/srm/salon", "/srm/construction", "/srm/inventory/stock-management", "/srm/products-services", "/srm/products", "/srm/services", "/srm/pos/products"].includes(normalizedPath)) {
     return isSrmSalesRole(role, isSuperuser) || isSrmFinanceRole(role, isSuperuser) || normalizedRole === "srm_viewer";
   }
-  if (normalizedPath === "/srm" || normalizedPath === "/srm/dashboard" || normalizedPath === "/srm/profile") return true;
+  if (["/srm", "/srm/dashboard", "/srm/profile", "/srm/gst-billing"].includes(normalizedPath)) return true;
   if (normalizedPath === "/srm/settings" || normalizedPath === "/srm/membership-expiry" || normalizedPath === "/srm/send-reminders") return true;
   if (normalizedPath === "/srm/reports" || normalizedPath === "/srm/sales-report") return isSrmFinanceRole(role, isSuperuser) || normalizedRole === "srm_viewer";
   if (srmCollectionOnlyPaths.some((path) => normalizedPath === path || normalizedPath.startsWith(`${path}/`))) {
@@ -1014,6 +1014,7 @@ const srmNav: RoleNavItem[] = [
   { label: "POS Returns", icon: RotateCcw, to: "/srm/pos/returns", group: "Sales & Inventory" },
   { label: "Billing Plans", icon: CalendarDays, to: "/srm/billing-plans", group: "Billing" },
   { label: "Invoice Drafts", icon: FileText, to: "/srm/invoice-drafts", group: "Billing" },
+  { label: "GST Billing", icon: Receipt, to: "/srm/gst-billing", group: "Billing" },
   { label: "Invoices", icon: DollarSign, to: "/srm/invoices", group: "Billing" },
   { label: "Payment requests", icon: DollarSign, to: "/srm/payment-requests", group: "Billing" },
   { label: "Collections", icon: Landmark, to: "/srm/collections", group: "Collections" },

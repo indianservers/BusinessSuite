@@ -1834,6 +1834,8 @@ void main() {
     }
     expect(find.text('Studio launch'), findsOneWidget);
     expect(find.text('Saved workspace'), findsOneWidget);
+    // The previous workspace action can remain in the scaffold while it animates out.
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(requests.where((path) => path.endsWith('/overview')), hasLength(2));
     overviewGate.complete();

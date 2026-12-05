@@ -15,6 +15,15 @@ from sqlalchemy.sql import func
 from app.db.base_class import Base
 
 
+class InvoiceChallanDraft(Base):
+    __tablename__ = "srm_invoice_challan_drafts"
+
+    invoice_id = Column(Integer, ForeignKey("srm_invoices.id", ondelete="CASCADE"), primary_key=True)
+    snapshot = Column(JSON, nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class CustomerLink(Base):
     __tablename__ = "business_customer_links"
     __table_args__ = (

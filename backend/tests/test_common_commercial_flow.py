@@ -1,7 +1,9 @@
 """One real HTTP lifecycle behind the Sales and CRM shared commercial pages."""
 from datetime import date, timedelta
 from decimal import Decimal
+from uuid import uuid4
 import json
+import os
 import pytest
 
 from tests.rich_text_test_utils import organization_context
@@ -51,8 +53,34 @@ def test_quote_order_invoice_preserves_money_and_identity(client, db, superuser_
     assert Decimal(str(invoice["total_amount"])) == Decimal("2124")
     assert Decimal(str(invoice["tax_amount"])) == Decimal("324")
     assert invoice["customer_id"] == 101 and invoice["sales_order_id"] == order_id
+    invoice_path = f"/api/v1/srm/business/invoices/{invoice['id']}"
+    challan = {"dispatch_address": "42 Market Road, Pune", "purpose": "Goods dispatch review"}
+    assert client.post(invoice_path + "/challan-draft", headers=superuser_headers, json=challan).status_code == 409
     approved = client.post(f"/api/v1/srm/invoices/{invoice['id']}/approve", headers=superuser_headers)
     assert approved.status_code == 200, approved.text
+    pdf_url = invoice_path + "/challan-draft/pdf"
+    assert client.get(pdf_url, headers=superuser_headers).status_code == 404
+    saved = client.post(invoice_path + "/challan-draft", headers=superuser_headers, json=challan)
+    assert saved.status_code == 200, saved.text
+    saved = saved.json()
+    assert saved["snapshot"]["invoice_number"] == invoice["invoice_number"]
+    assert Decimal(saved["snapshot"]["lines"][0]["quantity"]) == 2
+    pdf = client.get(pdf_url, headers=superuser_headers)
+    assert pdf.status_code == 200, pdf.text
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert pdf.headers["cache-control"] == "private, no-store"
+    assert pdf.content.startswith(b"%PDF-")
+    repeated = client.post(invoice_path + "/challan-draft", headers=superuser_headers, json=challan)
+    assert repeated.json() == saved
+    amended = client.post(invoice_path + "/challan-draft", headers=superuser_headers, json={**challan, "purpose": "Different purpose"})
+    assert amended.status_code == 409
+    payment = client.post(invoice_path + "/payments", headers=superuser_headers, json={
+        "request_id": str(uuid4()), "amount": "2124", "reference": "Synthetic checkout",
+    })
+    assert payment.status_code == 201, payment.text
+    detail = client.get(invoice_path, headers=superuser_headers).json()
+    assert detail["challan_draft"] == saved
+    assert Decimal(str(detail["balance_amount"])) == 0
     assert client.get(f"/api/v1/srm/invoices/{invoice['id']}/pdf", headers=superuser_headers).status_code == 200
     assert client.post(path+"/convert-to-srm", headers=superuser_headers).json()["idempotent"] is True
     assert client.post(f"/api/v1/srm/invoices/draft-from-sales-order/{order_id}", headers=superuser_headers).status_code == 409
@@ -61,7 +89,7 @@ def test_quote_order_invoice_preserves_money_and_identity(client, db, superuser_
 
 
 @pytest.mark.parametrize("module", ["crm", "srm"])
-def test_shared_commercial_managers_real_browser(client, db, superuser_headers, monkeypatch, module):
+def test_shared_commercial_managers_real_browser(client, db, superuser_headers, monkeypatch, tmp_path, module):
     from app.core.config import settings
     monkeypatch.setattr(settings, 'COMMUNICATION_EMAIL_PROVIDER', 'stub')
     from tests.test_control_browser import test_control_center_real_browser
@@ -71,6 +99,46 @@ def test_shared_commercial_managers_real_browser(client, db, superuser_headers, 
     from test_identity_utils import attach_workflow_branch
     branch = attach_workflow_branch(db, actor)
     db.commit()
+    if os.getenv("RUN_GST_BILLING_BROWSER") == "1":
+        from pydantic import SecretStr
+        from app.apps.srm.services import mastergst_sandbox
+
+        fixture = tmp_path / "mastergst.json"
+        fixture.write_text(json.dumps({
+            "supplyType": "O", "subSupplyType": "1", "cgstValue": 162, "sgstValue": 162,
+            "itemList": [{"quantity": 2, "taxableAmount": 1800}],
+        }), encoding="utf-8")
+        for name, value in {
+            "ORGANIZATION_ID": 1, "INVOICE_ID": 1, "EMAIL": "sandbox@example.com",
+            "USERNAME": "test-user", "PASSWORD": SecretStr("test-only"),
+            "CLIENT_ID": "test-id", "CLIENT_SECRET": SecretStr("test-only"),
+            "EGRESS_IP": "192.0.2.1", "FROM_GSTIN": "27AAAAA0000A1Z1",
+            "TO_GSTIN": "27BBBBB0000B1Z2", "PAYLOAD_FILE": str(fixture),
+        }.items():
+            monkeypatch.setattr(settings, f"MASTERGST_SANDBOX_{name}", value)
+        calls = []
+
+        class ProviderResponse:
+            status_code = 200
+
+            def json(self):
+                return {"status_cd": "1", "data": {"ewayBillNo": 123456789012}}
+
+        def provider_request(method, url, **kwargs):
+            assert url.startswith(mastergst_sandbox.BASE_URL + "/")
+            assert kwargs["allow_redirects"] is False
+            calls.append(method)
+            if method == "POST":
+                payload = kwargs["json"]
+                assert payload["docType"] == "INV"
+                assert payload["docNo"] == db.get(SRMInvoice, 1).invoice_number
+                assert payload["fromGstin"] == "27AAAAA0000A1Z1"
+                assert payload["totInvValue"] == 2124
+            return ProviderResponse()
+
+        monkeypatch.setattr(mastergst_sandbox.requests, "request", provider_request)
     monkeypatch.setenv("CONTROL_BROWSER_SCRIPT", "common-commercial-live.cjs")
     monkeypatch.setenv("SUITE_QA_AUTH", json.dumps({"token":superuser_headers["Authorization"].split(" ",1)[1], "user_id":actor.id, "branch":str(branch.id), "deal_id":deal.id, "module":module}))
     test_control_center_real_browser(client, db, None, superuser_headers)
+    if os.getenv("RUN_GST_BILLING_BROWSER") == "1":
+        assert calls == ["GET", "POST"]
