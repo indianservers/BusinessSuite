@@ -175,6 +175,7 @@ void main() {
     var online = true;
     var targetsAvailable = true;
     Completer<ResponseBody>? lostAnalysisRefresh;
+    var salesPerformanceStatus = 200;
     Json? target;
     final requests = <RequestOptions>[];
     final writes = <RequestOptions>[];
@@ -221,6 +222,8 @@ void main() {
               {'stage': 'Receipt Collected', 'count': 2, 'amount': 650, 'stageToStageRate': 50},
             ],
           }),
+          '/crm/sales-performance' when salesPerformanceStatus != 200 =>
+            response({'detail': 'Sales performance unavailable'}, salesPerformanceStatus),
           '/crm/sales-performance' => response({
             'summary': {'pipelineAmount': 2200, 'weightedAmount': 1400},
             'items': [
@@ -360,6 +363,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Lost analysis access was removed'), findsOneWidget);
     expect(find.text('Lost renewal'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.byTooltip('Sales Performance'));
+    salesPerformanceStatus = 503;
+    await tap(find.byTooltip('Refresh sales performance'));
+    expect(find.text('Saved sales performance'), findsOneWidget);
+    expect(find.text('QA Owner'), findsOneWidget);
+    salesPerformanceStatus = 403;
+    await tap(find.byTooltip('Refresh sales performance'));
+    expect(find.text('Sales performance unavailable'), findsOneWidget);
+    expect(find.text('QA Owner'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.byTooltip('Sales Performance'));
+    expect(find.text('No saved sales performance.'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tap(find.byTooltip('Sales Targets'));

@@ -47,7 +47,7 @@ class _CrmSalesPerformancePageState extends State<CrmSalesPerformancePage> {
 
   Future<({Json? record, bool live})> _load(bool offline) {
     final generation = ++_generation;
-    return loadCrmDetail(
+    final report = loadCrmDetail(
       api: widget.api,
       path: '/crm/sales-performance',
       scope: widget.scope,
@@ -60,6 +60,8 @@ class _CrmSalesPerformancePageState extends State<CrmSalesPerformancePage> {
         }
       },
     );
+    report.ignore(); // FutureBuilder renders failures on repaint.
+    return report;
   }
 
   @override
@@ -82,7 +84,7 @@ class _CrmSalesPerformancePageState extends State<CrmSalesPerformancePage> {
       builder: (context, snapshot) {
         final loading = snapshot.connectionState != ConnectionState.done;
         final result = snapshot.data;
-        final record = loading ? _saved : result?.record;
+        final record = loading ? _saved ?? result?.record : result?.record;
         final summary = record?['summary'] as Json?;
         final owners = (record?['items'] as List? ?? const [])
             .whereType<Json>();
