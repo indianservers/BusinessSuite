@@ -124,14 +124,21 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
   Future<void> _previewMessage(Json row, String channel) async {
     final revision = widget.api.sessionRevision;
     final label = channel == 'sms' ? 'SMS' : 'WhatsApp';
-    final preview = widget.api.request(
-      'POST',
-      '$_path/${row['id']}/message',
-      scopeHeaders: widget.headers,
-      query: {'source': widget.source, 'kind': _kind},
-      data: {'channel': channel},
-    );
-    preview.ignore(); // The dialog displays failures after it mounts.
+    final preview = widget.api
+        .request(
+          'POST',
+          '$_path/${row['id']}/message',
+          scopeHeaders: widget.headers,
+          query: {'source': widget.source, 'kind': _kind},
+          data: {'channel': channel},
+        )
+        .then<({Json? record, ApiFailure? error})>(
+          (response) => (record: response as Json, error: null),
+          onError: (Object error) {
+            if (error is ApiFailure) return (record: null, error: error);
+            throw error;
+          },
+        );
     String? edited;
     String? launchError;
     await showDialog<void>(
@@ -140,7 +147,8 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
         builder: (context, update) => FutureBuilder(
           future: preview,
           builder: (context, snapshot) {
-            final data = snapshot.data as Json?;
+            final data = snapshot.data?.record;
+            final error = snapshot.error ?? snapshot.data?.error;
             final phone = data?['destination']?.toString() ?? '';
             final body = edited ?? data?['body']?.toString() ?? '';
             final validPhone = RegExp(r'^\+?[0-9]{7,15}$').hasMatch(phone);
@@ -154,8 +162,8 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
                   children: [
                     if (!current)
                       const Text('Your session changed. Reopen this message.')
-                    else if (snapshot.hasError)
-                      Text('${snapshot.error}')
+                    else if (error != null)
+                      Text('$error')
                     else if (data == null)
                       const LinearProgressIndicator()
                     else if (!validPhone)

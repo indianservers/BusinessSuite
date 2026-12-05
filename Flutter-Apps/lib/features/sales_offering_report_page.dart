@@ -51,7 +51,7 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
   int _generation = 0;
   String _day(DateTime date) => date.toIso8601String().split('T').first;
 
-  Future<({Json? record, bool live})> _load() {
+  Future<({Json? record, bool live, ApiFailure? error})> _load() async {
     final generation = ++_generation;
     _saved = null;
     final query = <String, dynamic>{
@@ -85,8 +85,12 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
           ? null
           : () => clearCrmDetailSnapshots(prefix),
     );
-    report.ignore(); // FutureBuilder renders failures on repaint.
-    return report;
+    try {
+      final result = await report;
+      return (record: result.record, live: result.live, error: null);
+    } on ApiFailure catch (error) {
+      return (record: null, live: false, error: error);
+    }
   }
 
   void _changePage(int page) => setState(() {
@@ -137,6 +141,7 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
       builder: (context, snapshot) {
         final loading = snapshot.connectionState != ConnectionState.done;
         final data = loading ? _saved : snapshot.data?.record;
+        final error = snapshot.error ?? snapshot.data?.error;
         final items = (data?['items'] as List? ?? const []).whereType<Json>();
         final totals = (data?['totals'] as List? ?? const []).whereType<Json>();
         final hasMore = data?['has_more'] == true;
@@ -181,8 +186,8 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
               ],
             ),
             if (loading) const LinearProgressIndicator(),
-            if (!loading && snapshot.hasError)
-              ListTile(title: Text('${snapshot.error}'))
+            if (!loading && error != null)
+              ListTile(title: Text('$error'))
             else if (data != null) ...[
               if (loading || snapshot.data?.live == false)
                 const ListTile(title: Text('Saved sales report')),
