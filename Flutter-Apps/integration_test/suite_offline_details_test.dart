@@ -1303,6 +1303,26 @@ void main() {
         expect(find.text('To +12025550123'), findsOneWidget);
         expect(find.text('Your plan expires soon.'), findsOneWidget);
         expect(find.text('Open SMS'), findsOneWidget);
+        if (const bool.fromEnvironment('EXPIRY_SMS_DEVICE_HANDOFF')) {
+          await tester.enterText(
+            find.widgetWithText(TextFormField, 'Message'),
+            'Business Suite QA renewal draft & review',
+          );
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Open SMS'));
+          await tester.pump();
+          final deadline = DateTime.now().add(const Duration(seconds: 90));
+          var leftApp = false;
+          while (DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            final state = tester.binding.lifecycleState;
+            if (state != AppLifecycleState.resumed) leftApp = true;
+            if (leftApp && state == AppLifecycleState.resumed) break;
+          }
+          expect(leftApp, isTrue);
+          expect(tester.binding.lifecycleState, AppLifecycleState.resumed);
+        }
         await tap(find.text('Close'));
         await tap(find.text('WhatsApp'));
         expect(requests.last.data, {'channel': 'whatsapp'});
