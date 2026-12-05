@@ -204,6 +204,12 @@ void main() {
           '/crm/lead-management/leads' => response({'items': [], 'total': 0}),
           '/crm/dashboard' => response({'period_statistics': {'leads_created': 7}}),
           '/crm/targets' when !targetsAvailable => response({}, 503),
+          '/crm/funnel' => response({
+            'items': [
+              {'stage': 'Lead', 'count': 8, 'amount': 2200, 'conversionRate': 100},
+              {'stage': 'Receipt Collected', 'count': 2, 'amount': 650, 'stageToStageRate': 50},
+            ],
+          }),
           '/crm/sales-performance' => response({
             'summary': {'pipelineAmount': 2200, 'weightedAmount': 1400},
             'items': [
@@ -278,6 +284,12 @@ void main() {
     expect(find.text('2200'), findsOneWidget);
     await tap(find.text('QA Owner'));
     expect(find.text('50%'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.text('Sales Funnel'));
+    expect(find.textContaining('From previous stage 50%'), findsOneWidget);
+    await tap(find.text('Conversion chart'));
+    expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
 
@@ -295,6 +307,11 @@ void main() {
     await tap(find.byTooltip('Sales Performance'));
     expect(find.text('Saved sales performance'), findsOneWidget);
     expect(find.text('QA Owner'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.text('Sales Funnel'));
+    expect(find.text('Saved sales funnel'), findsOneWidget);
+    expect(find.text('Receipt Collected'), findsOneWidget);
     expect(requests, hasLength(count));
     await tester.pageBack();
     await tester.pumpAndSettle();

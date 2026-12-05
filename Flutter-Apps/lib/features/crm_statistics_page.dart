@@ -9,6 +9,7 @@ import '../core/models.dart';
 import 'crm_deal_page.dart';
 import 'crm_dashboard_work_panels.dart';
 import 'crm_forecast_page.dart';
+import 'crm_sales_funnel_page.dart';
 import 'crm_sales_performance_page.dart';
 import 'crm_sales_targets_page.dart';
 import 'crm_lead_page.dart';
@@ -161,6 +162,21 @@ class _CrmStatisticsPageState extends State<CrmStatisticsPage> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            ListTile(
+              leading: const Icon(LucideIcons.filter),
+              title: const Text('Sales Funnel'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CrmSalesFunnelPage(
+                    api: widget.api,
+                    headers: widget.headers,
+                    scope: widget.scope,
+                    offline: _offline,
+                  ),
+                ),
+              ),
+            ),
             DropdownButtonFormField<String>(
               initialValue: _period,
               decoration: const InputDecoration(labelText: 'Dashboard range'),
