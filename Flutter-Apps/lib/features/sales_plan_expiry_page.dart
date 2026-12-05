@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
 import '../core/models.dart';
+import 'crm_follow_ups_page.dart';
 import 'sales_customer_360_page.dart';
 
 class SalesPlanExpiryPage extends StatefulWidget {
@@ -213,7 +214,7 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
     var lead = 14;
     var saving = false;
     String? error;
-    final scheduled = await showDialog<DateTime>(
+    final scheduled = await showDialog<Json>(
       context: context,
       barrierDismissible: false,
       builder: (dialog) => StatefulBuilder(
@@ -269,16 +270,16 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
                                     'POST',
                                     '$_path/${row['id']}/reminder',
                                     scopeHeaders: widget.headers,
-                                    query: {'source': widget.source, 'kind': kind},
+                                    query: {
+                                      'source': widget.source,
+                                      'kind': kind,
+                                    },
                                     data: {'lead_days': lead},
                                   )
                                   as Json;
                           if (dialog.mounted &&
                               revision == widget.api.sessionRevision) {
-                            Navigator.pop(
-                              dialog,
-                              DateTime.parse('${result['remind_at']}'),
-                            );
+                            Navigator.pop(dialog, result);
                           }
                         } on ApiFailure catch (failure) {
                           if (dialog.mounted)
@@ -297,12 +298,39 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
     );
     if (!mounted || scheduled == null || revision != widget.api.sessionRevision)
       return;
-    final date = MaterialLocalizations.of(
-      context,
-    ).formatMediumDate(scheduled.toLocal());
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Reminder saved for $date.')));
+    final time = DateTime.tryParse('${scheduled['remind_at']}');
+    final date = time == null
+        ? null
+        : MaterialLocalizations.of(context).formatMediumDate(time.toLocal());
+    final id = scheduled['id'];
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          date == null ? 'Reminder saved.' : 'Reminder saved for $date.',
+        ),
+        action: id is int
+            ? SnackBarAction(
+                label: 'View reminder',
+                onPressed: () {
+                  if (!mounted || revision != widget.api.sessionRevision)
+                    return;
+                  showFollowUpDetail(
+                    context,
+                    api: widget.api,
+                    headers: widget.headers,
+                    summary: {
+                      'id': id,
+                      'title': 'Expiry reminder',
+                      'customer_name': row['customer'],
+                    },
+                    cacheScope: widget.scope,
+                    offline: false,
+                  );
+                },
+              )
+            : null,
+      ),
+    );
   }
 
   @override
@@ -314,6 +342,21 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
             : 'Subscription Expiry Report',
       ),
       actions: [
+        IconButton(
+          tooltip: 'Reminders',
+          icon: const Icon(Icons.notifications_outlined),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => CrmFollowUpsPage(
+                api: widget.api,
+                headers: widget.headers,
+                cacheScope: widget.scope,
+                offline: _offline,
+                canEdit: false,
+              ),
+            ),
+          ),
+        ),
         IconButton(
           tooltip: 'Refresh expiry report',
           onPressed: () => setState(() {

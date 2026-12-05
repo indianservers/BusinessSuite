@@ -1249,6 +1249,9 @@ void main() {
           '/customer-plans/expiry-report/7/reminder' => response({
             'id': 22, 'remind_at': '2026-12-08T09:00:00Z',
           }),
+          '/follow-ups/22' => response({
+            'id': 22, 'title': 'Subscription expiry follow-up', 'status': 'Due',
+          }),
           '/customer-plans/expiry-report/7/message' =>
             request.data['channel'] == 'sms'
                 ? response({'destination': '+12025550123', 'body': 'Your plan expires soon.'})
@@ -1324,6 +1327,10 @@ void main() {
         expect(requests.last.queryParameters, {'source': 'srm', 'kind': 'subscription'});
         expect(requests.last.data, {'lead_days': 7});
         expect(find.textContaining('Reminder saved for'), findsOneWidget);
+        await tap(find.text('View reminder'));
+        expect(requests.last.path, '/follow-ups/22');
+        expect(find.text('Subscription expiry follow-up'), findsOneWidget);
+        await tap(find.text('Close'));
         await tap(find.text('SMS'));
         expect(requests.last.data, {'channel': 'sms'});
         expect(find.text('To +12025550123'), findsOneWidget);
