@@ -1249,12 +1249,30 @@ void main() {
     }
 
     final salesReport = await open(report: 'Sales Report');
+    Future<void> applySalesDates() async {
+      await tap(find.text('Report dates'));
+      final picker = find.byType(DateRangePickerDialog);
+      final labels = MaterialLocalizations.of(tester.element(picker));
+      await tap(find.byTooltip(labels.inputDateModeButtonLabel));
+      final fields = find.descendant(of: picker, matching: find.byType(TextField));
+      expect(fields, findsNWidgets(2));
+      await tester.enterText(fields.first, '11/15/2026');
+      await tester.enterText(fields.last, '11/30/2026');
+      await tap(find.text(labels.okButtonLabel));
+    }
     expect(find.text('Total sales · USD'), findsOneWidget);
     await tap(find.text('All sales'));
     await tap(find.text('Services').last);
     expect(requests.last.queryParameters, containsPair('kind', 'service'));
     await tap(find.text('Next'));
     expect(find.text('Service page 2'), findsOneWidget);
+    await applySalesDates();
+    expect(requests.last.queryParameters, {
+      'kind': 'service', 'start': '2026-11-15', 'end': '2026-11-30', 'page': 1,
+    });
+    expect(find.text('Service page 1'), findsOneWidget);
+    await tap(find.text('Last 30 days'));
+    expect(requests.last.queryParameters, {'kind': 'service', 'page': 1});
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
     connected = false;
@@ -1265,6 +1283,9 @@ void main() {
     await tap(find.text('Next'));
     expect(find.text('Saved sales report'), findsOneWidget);
     expect(find.text('Service page 2'), findsOneWidget);
+    await applySalesDates();
+    expect(find.text('Saved sales report'), findsOneWidget);
+    expect(find.text('Service page 1'), findsOneWidget);
     expect(requests, hasLength(beforeOfflineReport));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
