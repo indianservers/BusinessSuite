@@ -16,7 +16,9 @@ from tests.tenant_test_utils import assign_company
 
 
 @pytest.fixture
-def report_case(db):
+def report_case(db, monkeypatch):
+    # The seeded closing balance is current as of the November 18 fixture.
+    monkeypatch.setattr(r, 'business_day', lambda db, user: date(2026, 11, 18))
     if not db.get(Company,1):db.add(Company(id=1,name='Reporting Company',default_timezone='Asia/Kolkata',default_currency='INR'))
     role=Role(name='srm_admin');db.add(role);db.flush()
     user=User(email='report-owner@example.com',hashed_password='unused',role_id=role.id,is_superuser=True,is_active=True)
