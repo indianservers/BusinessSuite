@@ -103,6 +103,105 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
     ),
   );
 
+  Future<void> _setReminder(Json row) async {
+    final kind = _kind;
+    final revision = widget.api.sessionRevision;
+    final form = GlobalKey<FormState>();
+    var lead = 14;
+    var saving = false;
+    String? error;
+    final scheduled = await showDialog<DateTime>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => PopScope(
+          canPop: !saving,
+          child: AlertDialog(
+            title: const Text('Set expiry reminder'),
+            content: Form(
+              key: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('${row['customer']} · ${row[kind]} · ${row['expiry']}'),
+                  TextFormField(
+                    initialValue: '14',
+                    enabled: !saving,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Days before expiry',
+                    ),
+                    validator: (value) {
+                      final days = int.tryParse(value?.trim() ?? '');
+                      return days == null || days < 0 || days > 365
+                          ? 'Enter a whole number from 0 to 365'
+                          : null;
+                    },
+                    onSaved: (value) => lead = int.parse(value!.trim()),
+                  ),
+                  if (error != null) Text(error!),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dialog),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!form.currentState!.validate() ||
+                            revision != widget.api.sessionRevision)
+                          return;
+                        form.currentState!.save();
+                        update(() {
+                          saving = true;
+                          error = null;
+                        });
+                        try {
+                          final result =
+                              await widget.api.request(
+                                    'POST',
+                                    '$_path/${row['id']}/reminder',
+                                    scopeHeaders: widget.headers,
+                                    query: {'source': 'srm', 'kind': kind},
+                                    data: {'lead_days': lead},
+                                  )
+                                  as Json;
+                          if (dialog.mounted &&
+                              revision == widget.api.sessionRevision) {
+                            Navigator.pop(
+                              dialog,
+                              DateTime.parse('${result['remind_at']}'),
+                            );
+                          }
+                        } on ApiFailure catch (failure) {
+                          if (dialog.mounted)
+                            update(() {
+                              saving = false;
+                              error = failure.message;
+                            });
+                        }
+                      },
+                child: const Text('Save reminder'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || scheduled == null || revision != widget.api.sessionRevision)
+      return;
+    final date = MaterialLocalizations.of(
+      context,
+    ).formatMediumDate(scheduled.toLocal());
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Reminder saved for $date.')));
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -186,15 +285,35 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
                 ),
               for (final row in items)
                 Card(
-                  child: ListTile(
-                    title: Text('${row['customer']}'),
-                    subtitle: Text(
-                      '${row[_kind]} · ${row['number']}\nExpires ${row['expiry']} · ${row['status']}',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: row['customer_id'] is int
-                        ? () => _openCustomer(row['customer_id'] as int, !live)
-                        : null,
+                  child: Column(
+                    children: [
+                      ListTile(
+                        title: Text('${row['customer']}'),
+                        subtitle: Text(
+                          '${row[_kind]} · ${row['number']}\nExpires ${row['expiry']} · ${row['status']}',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: row['customer_id'] is int
+                            ? () => _openCustomer(
+                                row['customer_id'] as int,
+                                !live,
+                              )
+                            : null,
+                      ),
+                      if (live &&
+                          data['can_remind'] == true &&
+                          row['id'] is int &&
+                          row['expiry'] is String &&
+                          data['today'] is String &&
+                          (row['expiry'] as String).compareTo(
+                                data['today'] as String,
+                              ) >=
+                              0)
+                        TextButton(
+                          onPressed: () => _setReminder(row),
+                          child: const Text('Set reminder'),
+                        ),
+                    ],
                   ),
                 ),
               if (_page > 1 || data['has_more'] == true)

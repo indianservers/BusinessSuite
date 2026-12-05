@@ -1212,11 +1212,15 @@ void main() {
             response({'detail': 'Sales Report access was removed'}, 403),
           '/customer-plans/expiry-report' => response({
             'start': '2026-12-05', 'end': '2027-02-05',
+            'today': '2026-12-05', 'can_remind': true,
             'items': [{
               'id': 7, 'customer_id': 19, 'customer': 'Expiry customer',
               request.queryParameters['kind'] as String: 'Renewal plan',
               'number': 'QA-7', 'expiry': '2026-12-15', 'status': 'active',
             }],
+          }),
+          '/customer-plans/expiry-report/7/reminder' => response({
+            'id': 22, 'remind_at': '2026-12-08T09:00:00Z',
           }),
           '/srm/reporting/offering-sales' when salesReportRefresh != null =>
             await salesReportRefresh!.future,
@@ -1272,10 +1276,22 @@ void main() {
       expect(find.textContaining('Renewal plan'), findsOneWidget);
       if (offline) {
         expect(find.text('Saved expiry report'), findsOneWidget);
+        expect(find.text('Set reminder'), findsNothing);
       } else {
         expect(requests.last.queryParameters, {
           'source': 'srm', 'kind': 'subscription', 'period': 'two_months', 'page': 1,
         });
+        await tap(find.text('Set reminder'));
+        final days = find.widgetWithText(TextFormField, 'Days before expiry');
+        await tester.enterText(days, '7');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        await tap(find.text('Save reminder'));
+        expect(requests.last.method, 'POST');
+        expect(requests.last.path, '/customer-plans/expiry-report/7/reminder');
+        expect(requests.last.queryParameters, {'source': 'srm', 'kind': 'subscription'});
+        expect(requests.last.data, {'lead_days': 7});
+        expect(find.textContaining('Reminder saved for'), findsOneWidget);
       }
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
