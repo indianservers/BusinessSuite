@@ -48,6 +48,7 @@ import 'sales_order_page.dart';
 import 'sales_profitability_page.dart';
 import 'sales_dashboard_page.dart';
 import 'sales_revenue_events_page.dart';
+import 'sales_offering_report_page.dart';
 import 'sales_contract_page.dart';
 import 'sales_engagement_page.dart';
 import 'payment_requests_page.dart';
@@ -3439,6 +3440,19 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                 );
                 return;
               }
+              if (action == 'offering-sales') {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SalesOfferingReportPage(
+                      api: widget.controller.api,
+                      headers: widget.scopeHeaders,
+                      scope: widget.cachePrefix,
+                      offline: _offlineOnly || _usedSavedFallback,
+                    ),
+                  ),
+                );
+                return;
+              }
               if (action == 'revenue-events') {
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -3561,6 +3575,11 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                 const PopupMenuItem(
                   value: 'sales-dashboard',
                   child: Text('Sales dashboard'),
+                ),
+              if (widget.canViewRevenueEvents)
+                const PopupMenuItem(
+                  value: 'offering-sales',
+                  child: Text('Sales Report'),
                 ),
               if (widget.canViewRevenueEvents)
                 const PopupMenuItem(

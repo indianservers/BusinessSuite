@@ -1206,6 +1206,15 @@ void main() {
               {'event_type': 'milestone_approved', 'date': '2026-12-03', 'amount': 250, 'currency': 'USD'},
             ],
           }),
+          '/srm/reporting/offering-sales' => response({
+            'start': '2026-11-05', 'end': '2026-12-04',
+            'has_more': request.queryParameters['page'] == 1,
+            'totals': [{'currency': 'USD', 'gross': '75.00'}],
+            'items': [{
+              'kind': 'service', 'name': 'Service page ${request.queryParameters['page']}',
+              'currency': 'USD', 'quantity': 2, 'tax': '5.00', 'gross': '75.00',
+            }],
+          }),
           '/srm/reports/lead-to-cash' when summaryDenied =>
             response({'detail': 'Lead-to-cash access was removed'}, 403),
           '/srm/reports/lead-to-cash' => response({
@@ -1226,7 +1235,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<AppController> open({bool offline = false}) async {
+    Future<AppController> open({bool offline = false, String report = 'Revenue Events'}) async {
       final controller = AppController(api, suiteLogin: true)
         ..user = SessionUser.fromJson(identity)
         ..loading = false
@@ -1235,9 +1244,33 @@ void main() {
       await tester.pumpAndSettle();
       await tap(find.text('Sales & POS'));
       await tap(find.byTooltip('Sales order actions'));
-      await tap(find.text('Revenue Events'));
+      await tap(find.text(report));
       return controller;
     }
+
+    final salesReport = await open(report: 'Sales Report');
+    expect(find.text('Total sales · USD'), findsOneWidget);
+    await tap(find.text('All sales'));
+    await tap(find.text('Services').last);
+    expect(requests.last.queryParameters, containsPair('kind', 'service'));
+    await tap(find.text('Next'));
+    expect(find.text('Service page 2'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    connected = false;
+    final beforeOfflineReport = requests.length;
+    final savedSales = await open(offline: true, report: 'Sales Report');
+    await tap(find.text('All sales'));
+    await tap(find.text('Services').last);
+    await tap(find.text('Next'));
+    expect(find.text('Saved sales report'), findsOneWidget);
+    expect(find.text('Service page 2'), findsOneWidget);
+    expect(requests, hasLength(beforeOfflineReport));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    salesReport.dispose();
+    savedSales.dispose();
+    connected = true;
 
     final online = await open();
     expect(find.widgetWithText(ListTile, 'Receipts'), findsOneWidget);
