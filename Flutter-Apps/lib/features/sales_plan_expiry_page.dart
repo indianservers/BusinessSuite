@@ -37,10 +37,14 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
   int _page = 1;
   late bool _offline = widget.offline;
   late var _report = _load();
+  Json? _saved;
+  int _generation = 0;
 
   String _day(DateTime date) => date.toIso8601String().split('T').first;
 
   Future<({Json? record, bool live})> _load() {
+    final generation = ++_generation;
+    _saved = null;
     final range = _period == 'custom' ? _range : null;
     final query = <String, dynamic>{
       'source': widget.source,
@@ -64,6 +68,14 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
       query: query,
       offline: _offline,
       project: (data) => data,
+      onCached: (record) {
+        if (mounted && generation == _generation) {
+          setState(() => _saved = record);
+        }
+      },
+      onUnavailable: () {
+        if (mounted && generation == _generation) _offline = true;
+      },
       clearDeniedSnapshots: widget.scope == null
           ? null
           : () => clearCrmDetailSnapshots(prefix),
@@ -371,8 +383,8 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
       future: _report,
       builder: (context, snapshot) {
         final loading = snapshot.connectionState != ConnectionState.done;
-        final data = loading ? null : snapshot.data?.record;
-        final live = snapshot.data?.live == true;
+        final data = loading ? _saved : snapshot.data?.record;
+        final live = !loading && snapshot.data?.live == true;
         final items = (data?['items'] as List? ?? const []).whereType<Json>();
         return ListView(
           padding: const EdgeInsets.all(16),
@@ -414,15 +426,10 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
                   ),
               ],
             ),
-            if (loading)
-              const LinearProgressIndicator()
-            else if (snapshot.hasError)
+            if (loading) const LinearProgressIndicator(),
+            if (!loading && snapshot.hasError)
               ListTile(title: Text('${snapshot.error}'))
-            else if (data == null)
-              const ListTile(
-                title: Text('No saved expiry report for this view.'),
-              )
-            else ...[
+            else if (data != null) ...[
               if (!live) const ListTile(title: Text('Saved expiry report')),
               Text('${data['start']} to ${data['end']}, inclusive'),
               if (items.isEmpty)
@@ -476,7 +483,7 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
                     ],
                   ),
                 ),
-              if (_page > 1 || data['has_more'] == true)
+              if (!loading && (_page > 1 || data['has_more'] == true))
                 Wrap(
                   spacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -496,7 +503,10 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
                     ),
                   ],
                 ),
-            ],
+            ] else if (!loading)
+              const ListTile(
+                title: Text('No saved expiry report for this view.'),
+              ),
           ],
         );
       },

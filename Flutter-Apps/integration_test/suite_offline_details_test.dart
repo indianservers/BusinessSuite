@@ -1211,6 +1211,7 @@ void main() {
     var summaryDenied = false;
     Completer<ResponseBody>? salesReportRefresh;
     var offeringReportDenied = false;
+    Completer<ResponseBody>? expiryRefresh;
     final requests = <RequestOptions>[];
     final api = ApiClient(
       baseUrl: 'https://revenue-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
@@ -1236,6 +1237,8 @@ void main() {
           }),
           '/srm/reporting/offering-sales' when offeringReportDenied =>
             response({'detail': 'Sales Report access was removed'}, 403),
+          '/customer-plans/expiry-report' when expiryRefresh != null =>
+            await expiryRefresh!.future,
           '/customer-plans/expiry-report' => response({
             'start': '2026-12-05', 'end': '2027-02-05',
             'today': '2026-12-05', 'can_remind': true,
@@ -1320,6 +1323,26 @@ void main() {
         expect(requests.last.queryParameters, {
           'source': 'srm', 'kind': 'subscription', 'period': 'two_months', 'page': 1,
         });
+        final pending = expiryRefresh = Completer<ResponseBody>();
+        await tester.tap(find.byTooltip('Refresh expiry report'));
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        while (find.text('Saved expiry report').evaluate().isEmpty &&
+            DateTime.now().isBefore(deadline)) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(find.text('Expiry customer'), findsOneWidget);
+        expect(find.text('Set reminder'), findsNothing);
+        pending.complete(response({
+          'start': '2026-12-05', 'end': '2027-02-05',
+          'today': '2026-12-05', 'can_remind': true,
+          'items': [{
+            'id': 7, 'customer_id': 19, 'customer': 'Expiry customer',
+            'subscription': 'Renewal plan', 'number': 'QA-7',
+            'expiry': '2026-12-15', 'status': 'active', 'has_phone': true,
+          }],
+        }));
+        await tester.pumpAndSettle();
+        expiryRefresh = null;
         await tap(find.text('Set reminder'));
         final days = find.widgetWithText(TextFormField, 'Days before expiry');
         await tester.enterText(days, '7');
