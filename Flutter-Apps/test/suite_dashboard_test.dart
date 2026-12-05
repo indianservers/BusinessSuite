@@ -6094,6 +6094,55 @@ void main() {
     expect(find.text('9.250 EA'), findsOneWidget);
     expect(find.text('MOV-12'), findsOneWidget);
   });
+  testWidgets('inventory edits barcode and clears HSN with a versioned update', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    mockUnavailableSqlite(tester);
+    final writes = <RequestOptions>[];
+    final product = <String, dynamic>{
+      'id': 12, 'item_name': 'Packaging', 'sku': 'PACK', 'barcode': 'OLD',
+      'hsn_code': '4819', 'updated_at': '2026-12-05T00:00:00Z',
+    };
+    final api = ApiClient(
+      baseUrl: 'https://inventory-identifiers.example.test/api/v1',
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        if (request.path == '/branches/context') {
+          return response({'branches': [{'id': 3, 'name': 'Main', 'can_write': true, 'is_active': true}]});
+        }
+        expect(request.path, '/srm/inventory/items/12');
+        if (request.method == 'PUT') {
+          writes.add(request);
+          product.addAll(request.data as Json);
+        }
+        return response(product);
+      }),
+    );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
+    await tester.pumpWidget(MaterialApp(home: InventoryProductPage(
+      api: api, summary: const {'id': 12}, offline: false, canEditProduct: true,
+      cacheScope: '["https://inventory-identifiers.example.test/api/v1",8,9]',
+      scopeHeaders: const {'X-Suite-Branch': '3'},
+    )));
+    await tester.pumpAndSettle();
+    final edit = find.text('Edit product details');
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    for (final (label, value) in [('Barcode', '000123'), ('HSN code', '')]) {
+      final field = find.widgetWithText(TextFormField, label);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+    }
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(writes.single.data, {
+      'barcode': '000123', 'hsn_code': null, 'expected_updated_at': '2026-12-05T00:00:00Z',
+    });
+    expect(writes.single.headers['X-Suite-Branch'], '3');
+  });
+
   testWidgets('inventory records a stock movement in the selected branch', (
     tester,
   ) async {

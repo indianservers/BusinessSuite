@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import String, and_, case, cast, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.apps.fam.models import FAMPostingJob, FAMSRMMapping
@@ -1718,7 +1719,15 @@ def _update_inventory_product(db, current_user, product_id, data):
     if not product.mrp:
         product.mrp = product.sales_rate
     _audit(db, current_user, "product", product.id, "UPDATE", before, _product_payload(product))
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as error:
+        if "barcode" in patch and (
+            getattr(getattr(error.orig, "diag", None), "constraint_name", None) == "uq_srm_product_org_barcode"
+            or "srm_products.organization_id, srm_products.barcode" in str(error.orig)
+        ):
+            raise HTTPException(409, "SRM product barcode already exists") from error
+        raise
     db.refresh(product)
     return _product_payload(product)
 

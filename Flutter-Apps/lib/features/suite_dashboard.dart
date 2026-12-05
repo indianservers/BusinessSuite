@@ -6484,12 +6484,17 @@ class _InventoryProductEditDialogState
     'reorder_level': 'Reorder level',
     'min_stock': 'Minimum stock',
   };
+  static const _identifiers = {'barcode': ('Barcode', 120), 'hsn_code': ('HSN code', 30)};
   final _form = GlobalKey<FormState>();
   late final _changes = <String, dynamic>{
     for (final field in ['item_name', 'description', ..._thresholds.keys])
       if (widget.proposed?[field] case final String value
           when value != '${widget.product[field] ?? ''}')
         field: value,
+    for (final field in _identifiers.keys)
+      if (widget.proposed?.containsKey(field) == true &&
+          widget.proposed![field] != widget.product[field])
+        field: widget.proposed![field],
   };
 
   String? _current(String field) => widget.proposed?.containsKey(field) == true
@@ -6539,6 +6544,21 @@ class _InventoryProductEditDialogState
             ),
             onChanged: (value) => _track('description', value),
           ),
+          for (final entry in _identifiers.entries)
+            TextFormField(
+              initialValue: '${(widget.proposed?.containsKey(entry.key) == true ? widget.proposed![entry.key] : widget.product[entry.key]) ?? ''}',
+              maxLength: entry.value.$2,
+              decoration: InputDecoration(labelText: entry.value.$1, helperText: _current(entry.key)),
+              onChanged: (input) {
+                final text = input.trim();
+                final value = text.isEmpty ? null : text;
+                if (value == widget.product[entry.key]) {
+                  _changes.remove(entry.key);
+                } else {
+                  _changes[entry.key] = value;
+                }
+              },
+            ),
           for (final field in _thresholds.entries)
             TextFormField(
               initialValue:

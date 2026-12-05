@@ -192,12 +192,12 @@ class SRMProductUpdate(BaseModel):
     category_id: int | None = None
     default_warehouse_id: int | None = None
     item_name: str | None = None
-    barcode: str | None = None
+    barcode: str | None = Field(default=None, max_length=120)
     description: str | None = None
     product_type: str | None = None
     category_name: str | None = None
     unit_code: str | None = None
-    hsn_code: str | None = None
+    hsn_code: str | None = Field(default=None, max_length=30)
     gst_rate: Decimal | None = Field(default=None, ge=0, le=100)
     purchase_rate: Decimal | None = Field(default=None, ge=0)
     sales_rate: Decimal | None = Field(default=None, ge=0)

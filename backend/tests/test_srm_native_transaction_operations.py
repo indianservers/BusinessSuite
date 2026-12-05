@@ -69,6 +69,25 @@ def make_invoice(db, user, order):
     return invoice
 
 
+def test_inventory_barcode_conflict_leaves_the_product_unchanged(client, db, catalog):
+    headers, _, products = catalog
+    first, second = (db.get(SRMProduct, product_id) for product_id in products[:2])
+    first.barcode = "000123"
+    db.commit()
+    version = second.updated_at.isoformat() if second.updated_at is not None else None
+    path = f"/api/v1/srm/inventory/items/{second.id}"
+    duplicate = client.put(path, headers={**headers, "X-Offline-Operation": str(uuid4())}, json={
+        "barcode": "000123", "expected_updated_at": version,
+    })
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["detail"] == "SRM product barcode already exists"
+    updated = client.put(path, headers={**headers, "X-Offline-Operation": str(uuid4())}, json={
+        "barcode": "000124", "hsn_code": None, "expected_updated_at": version,
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["barcode"] == "000124"
+
+
 def test_noncommitting_order_and_invoice_issue_are_rolled_back_with_outer_transaction(client, db, catalog):
     seed_invoice_parties(db)
     actor = db.query(User).filter_by(email='testadmin@test.com').one()
