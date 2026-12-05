@@ -6344,6 +6344,10 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
                                 'Reorder level: $level',
                               if (changes['min_stock'] case final String minimum)
                                 'Minimum stock: $minimum',
+                              if (changes.containsKey('barcode'))
+                                'Barcode: ${changes['barcode'] ?? 'Cleared'}',
+                              if (changes.containsKey('hsn_code'))
+                                'HSN code: ${changes['hsn_code'] ?? 'Cleared'}',
                             ].join('\n'),
                       ),
                       trailing: TextButton(

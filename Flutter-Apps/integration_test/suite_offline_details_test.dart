@@ -56,6 +56,91 @@ import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('Android queues and syncs inventory barcode and HSN edits', (tester) async {
+    final base = 'https://inventory-identifiers-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1';
+    const branch = {'X-Suite-Branch': '3'};
+    const path = '/srm/inventory/items/12';
+    final scope = jsonEncode([base, 8, 9]);
+    final requests = <RequestOptions>[];
+    final product = <String, dynamic>{
+      'id': 12, 'item_name': 'Packaging', 'sku': 'PACK', 'barcode': 'OLD',
+      'hsn_code': '4819', 'updated_at': '2026-12-05T00:00:00Z',
+    };
+    var connected = true;
+    final api = ApiClient(
+      baseUrl: base,
+      store: MemoryStore(),
+      transport: Dio()..httpClientAdapter = FakeAdapter((request) async {
+        requests.add(request);
+        if (!connected) throw StateError('Unexpected offline request ${request.path}');
+        if (request.path == '/branches/context') {
+          return response({'branches': [{'id': 3, 'name': 'Main', 'can_write': true, 'is_active': true}]});
+        }
+        expectSync(request.path, path);
+        if (request.method == 'PUT') product.addAll(request.data as Json);
+        return response(product);
+      }),
+    );
+    await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
+    Future<void> open({required bool offline}) async {
+      await tester.pumpWidget(MaterialApp(home: InventoryProductPage(
+        api: api, summary: const {'id': 12}, offline: offline, canEditProduct: true,
+        cacheScope: scope, scopeHeaders: branch,
+      )));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> waitFor(Finder finder) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      while (finder.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(finder, findsOneWidget, reason: 'Requests: ${requests.map((r) => r.path)}. '
+          'Screen: ${tester.widgetList<Text>(find.byType(Text)).map((text) => text.data)}');
+    }
+    await open(offline: false);
+    await waitFor(find.text('Packaging'));
+    await flushCrmDetailWrite('$scope:$path:3');
+    expect((await SuiteReadCache.read('$scope:$path:3'))?.single['barcode'], 'OLD');
+    await InventoryOfflineCreates(scope).writableBranches(api);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    connected = false;
+    final count = requests.length;
+    await open(offline: true);
+    await waitFor(find.text('Packaging'));
+    final edit = find.text('Edit product details');
+    await waitFor(edit);
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    for (final (label, value) in [('Barcode', '000123'), ('HSN code', '')]) {
+      final field = find.widgetWithText(TextFormField, label);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save edit offline'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await open(offline: true);
+    await waitFor(find.textContaining('Barcode: 000123'));
+    expect(find.textContaining('HSN code: Cleared'), findsOneWidget);
+    expect(requests, hasLength(count));
+    connected = true;
+    await tester.tap(find.text('Sync now'));
+    await tester.pumpAndSettle();
+    final update = requests.singleWhere((request) => request.method == 'PUT');
+    expect(update.data, {
+      'barcode': '000123', 'hsn_code': null, 'expected_updated_at': '2026-12-05T00:00:00Z',
+    });
+    expect(update.headers['X-Suite-Branch'], '3');
+    expect(update.headers['X-Offline-Operation'], isNotEmpty);
+    expect(await InventoryOfflineCreates(scope).entries(), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Android launcher shows seven applications and opens Settings', (
     tester,
   ) async {
