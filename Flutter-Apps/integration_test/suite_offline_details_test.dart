@@ -1210,6 +1210,14 @@ void main() {
           }),
           '/srm/reporting/offering-sales' when offeringReportDenied =>
             response({'detail': 'Sales Report access was removed'}, 403),
+          '/customer-plans/expiry-report' => response({
+            'start': '2026-12-05', 'end': '2027-02-05',
+            'items': [{
+              'id': 7, 'customer_id': 19, 'customer': 'Expiry customer',
+              request.queryParameters['kind'] as String: 'Renewal plan',
+              'number': 'QA-7', 'expiry': '2026-12-15', 'status': 'active',
+            }],
+          }),
           '/srm/reporting/offering-sales' when salesReportRefresh != null =>
             await salesReportRefresh!.future,
           '/srm/reporting/offering-sales' => response({
@@ -1254,6 +1262,32 @@ void main() {
       return controller;
     }
 
+    Future<void> checkExpiry({required bool offline}) async {
+      final controller = await open(offline: offline, report: 'Membership Expiry Report');
+      expect(find.text('Expiry customer'), findsOneWidget);
+      await tap(find.text('Memberships'));
+      await tap(find.text('Subscriptions').last);
+      await tap(find.text('Next 2 months'));
+      expect(find.text('Subscription Expiry Report'), findsOneWidget);
+      expect(find.textContaining('Renewal plan'), findsOneWidget);
+      if (offline) {
+        expect(find.text('Saved expiry report'), findsOneWidget);
+      } else {
+        expect(requests.last.queryParameters, {
+          'source': 'srm', 'kind': 'subscription', 'period': 'two_months', 'page': 1,
+        });
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      controller.dispose();
+    }
+
+    await checkExpiry(offline: false);
+    connected = false;
+    final beforeExpiry = requests.length;
+    await checkExpiry(offline: true);
+    expect(requests, hasLength(beforeExpiry));
+    connected = true;
     final salesReport = await open(report: 'Sales Report');
     Future<void> applySalesDates() async {
       await tap(find.text('Report dates'));
