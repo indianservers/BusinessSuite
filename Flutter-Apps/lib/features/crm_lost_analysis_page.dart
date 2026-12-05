@@ -44,14 +44,22 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
     ),
   ];
   late var _report = _load(widget.offline);
+  Json? _saved;
+  int _generation = 0;
 
   Future<({Json? record, bool live})> _load(bool offline) {
+    final generation = ++_generation;
     final report = loadCrmDetail(
       api: widget.api,
       path: '/crm/lost-analysis',
       scope: widget.scope,
       headers: widget.headers,
       offline: offline,
+      onCached: (record) {
+        if (mounted && generation == _generation) {
+          setState(() => _saved = record);
+        }
+      },
       project: (record) => {
         'summary': {
           'lostDeals': (record['summary'] as Json?)?['lostDeals'],
@@ -103,6 +111,7 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
         IconButton(
           tooltip: 'Refresh lost analysis',
           onPressed: () => setState(() {
+            _saved = null;
             _report = _load(false);
           }),
           icon: const Icon(Icons.refresh),
@@ -112,13 +121,14 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
     body: FutureBuilder(
       future: _report,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
+        final loading = snapshot.connectionState != ConnectionState.done;
+        final result = snapshot.data;
+        final record = loading ? _saved ?? result?.record : result?.record;
+        if (loading && record == null) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError)
+        if (!loading && snapshot.hasError)
           return ListTile(title: Text('${snapshot.error}'));
-        final result = snapshot.data;
-        final record = result?.record;
         if (record == null)
           return const ListTile(title: Text('No saved lost analysis.'));
         final summary = record['summary'] as Json?;
@@ -126,7 +136,8 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (result?.live == false)
+            if (loading) const LinearProgressIndicator(),
+            if (loading || result?.live == false)
               const ListTile(title: Text('Saved lost analysis')),
             ListTile(
               title: const Text('Lost deals'),
@@ -186,7 +197,7 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
                         '${deal['currency'] ?? ''} ${deal['amount']}'.trim(),
                       ),
                 onTap: deal['id'] is int
-                    ? () => _openDeal(deal, result?.live != true)
+                    ? () => _openDeal(deal, loading || result?.live != true)
                     : null,
               ),
           ],

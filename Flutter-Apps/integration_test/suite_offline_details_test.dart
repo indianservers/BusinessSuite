@@ -174,6 +174,7 @@ void main() {
     const identity = {'id': 984, 'email': 'targets@example.test'};
     var online = true;
     var targetsAvailable = true;
+    Completer<ResponseBody>? lostAnalysisRefresh;
     Json? target;
     final requests = <RequestOptions>[];
     final writes = <RequestOptions>[];
@@ -204,6 +205,8 @@ void main() {
           '/crm/lead-management/leads' => response({'items': [], 'total': 0}),
           '/crm/dashboard' => response({'period_statistics': {'leads_created': 7}}),
           '/crm/targets' when !targetsAvailable => response({}, 503),
+          '/crm/lost-analysis' when lostAnalysisRefresh != null =>
+            await lostAnalysisRefresh!.future,
           '/crm/lost-analysis' => response({
             'summary': {'lostDeals': 1, 'lostAmount': 350},
             'lostReasonBreakdown': [{'reason': 'Budget', 'count': 1}],
@@ -347,6 +350,16 @@ void main() {
     expect(find.text('Saved lost analysis'), findsOneWidget);
     expect(find.text('Lost renewal'), findsOneWidget);
     expect(requests, hasLength(count));
+    online = true;
+    final denied = lostAnalysisRefresh = Completer<ResponseBody>();
+    await tester.tap(find.byTooltip('Refresh lost analysis'));
+    await tester.pump();
+    expect(find.text('Lost renewal'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    denied.complete(response({'detail': 'Lost analysis access was removed'}, 403));
+    await tester.pumpAndSettle();
+    expect(find.text('Lost analysis access was removed'), findsOneWidget);
+    expect(find.text('Lost renewal'), findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tap(find.byTooltip('Sales Targets'));
