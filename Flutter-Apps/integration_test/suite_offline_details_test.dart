@@ -3786,7 +3786,7 @@ void main() {
       {'id': 22, 'name': 'Saved supplier'},
     ]);
     await SuiteReadCache.write('$choices:product', [
-      {'id': 3, 'item_name': 'Saved paper', 'sku': 'PAPER-3'},
+      {'id': 3, 'item_name': 'Saved paper', 'sku': 'PAPER-3', 'barcode': '0004819'},
     ]);
     await SuiteReadCache.write('$choices:warehouses', [
       {'id': 6, 'warehouse_name': 'Saved warehouse'},
@@ -3836,6 +3836,9 @@ void main() {
     await tap('Choose vendor');
     await tap('Saved supplier');
     await tap('Choose product');
+    await tester.enterText(find.byType(TextField).last, '0004819');
+    await tester.tap(find.byTooltip('Search products'));
+    await tester.pumpAndSettle();
     await tap('Saved paper');
     await tap('Warehouse');
     await tap('Saved warehouse');
@@ -5531,6 +5534,7 @@ void main() {
               'id': 9,
               'item_name': 'Picker cable',
               'sku': 'SKU-9',
+              'barcode': '000819',
               'sales_rate': 19,
             },
           ],
@@ -5560,6 +5564,7 @@ void main() {
       19,
     );
     expect(requests, 1);
+    expect((await reopened.products(api, '000819', offline: true)).single['id'], 9);
     expect(await reopened.products(api, 'cable', offline: true, branch: '7'), isEmpty);
     await reopened.products(api, 'cable', offline: false, branch: '7');
     expect((await reopened.products(api, 'cable', offline: true, branch: '7')).single['id'], 10);

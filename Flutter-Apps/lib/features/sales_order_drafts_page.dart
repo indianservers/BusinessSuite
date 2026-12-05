@@ -523,7 +523,7 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
         rows: saved
             .where(_selectable)
             .where(
-              (row) => "${row[_nameField]} ${row['sku'] ?? ''}"
+              (row) => "${row[_nameField]} ${row['sku'] ?? ''} ${row['barcode'] ?? ''}"
                   .toLowerCase()
                   .contains(term),
             )
@@ -610,6 +610,7 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
               'id': row['id'],
               _nameField: row[_nameField],
               'sku': row['sku'],
+              if (widget.product) 'barcode': row['barcode'],
               'active': row['active'],
             },
         ], retainRecent: 200);
