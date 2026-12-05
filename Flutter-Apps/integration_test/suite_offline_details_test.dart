@@ -1184,6 +1184,7 @@ void main() {
     var connected = true;
     var summaryDenied = false;
     Completer<ResponseBody>? salesReportRefresh;
+    var offeringReportDenied = false;
     final requests = <RequestOptions>[];
     final api = ApiClient(
       baseUrl: 'https://revenue-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
@@ -1207,6 +1208,8 @@ void main() {
               {'event_type': 'milestone_approved', 'date': '2026-12-03', 'amount': 250, 'currency': 'USD'},
             ],
           }),
+          '/srm/reporting/offering-sales' when offeringReportDenied =>
+            response({'detail': 'Sales Report access was removed'}, 403),
           '/srm/reporting/offering-sales' when salesReportRefresh != null =>
             await salesReportRefresh!.future,
           '/srm/reporting/offering-sales' => response({
@@ -1303,6 +1306,22 @@ void main() {
     expect(find.text('Saved sales report'), findsOneWidget);
     expect(find.text('Service page 1'), findsOneWidget);
     expect(requests, hasLength(beforeOfflineReport));
+    connected = true;
+    offeringReportDenied = true;
+    await tap(find.byTooltip('Refresh sales report'));
+    expect(find.text('Sales Report access was removed'), findsOneWidget);
+    expect(find.text('Service page 1'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    connected = false;
+    final afterOfferingDenial = requests.length;
+    await tap(find.byTooltip('Sales order actions'));
+    await tap(find.text('Sales Report'));
+    expect(find.text('No saved sales for this view.'), findsOneWidget);
+    await tap(find.text('All sales'));
+    await tap(find.text('Services').last);
+    expect(find.text('No saved sales for this view.'), findsOneWidget);
+    expect(requests, hasLength(afterOfferingDenial));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
     salesReport.dispose();
