@@ -1217,11 +1217,16 @@ void main() {
               'id': 7, 'customer_id': 19, 'customer': 'Expiry customer',
               request.queryParameters['kind'] as String: 'Renewal plan',
               'number': 'QA-7', 'expiry': '2026-12-15', 'status': 'active',
+              'has_phone': true,
             }],
           }),
           '/customer-plans/expiry-report/7/reminder' => response({
             'id': 22, 'remind_at': '2026-12-08T09:00:00Z',
           }),
+          '/customer-plans/expiry-report/7/message' =>
+            request.data['channel'] == 'sms'
+                ? response({'destination': '+12025550123', 'body': 'Your plan expires soon.'})
+                : response({'detail': 'The customer opted out of WhatsApp'}, 409),
           '/srm/reporting/offering-sales' when salesReportRefresh != null =>
             await salesReportRefresh!.future,
           '/srm/reporting/offering-sales' => response({
@@ -1277,6 +1282,7 @@ void main() {
       if (offline) {
         expect(find.text('Saved expiry report'), findsOneWidget);
         expect(find.text('Set reminder'), findsNothing);
+        expect(find.text('SMS'), findsNothing);
       } else {
         expect(requests.last.queryParameters, {
           'source': 'srm', 'kind': 'subscription', 'period': 'two_months', 'page': 1,
@@ -1292,6 +1298,17 @@ void main() {
         expect(requests.last.queryParameters, {'source': 'srm', 'kind': 'subscription'});
         expect(requests.last.data, {'lead_days': 7});
         expect(find.textContaining('Reminder saved for'), findsOneWidget);
+        await tap(find.text('SMS'));
+        expect(requests.last.data, {'channel': 'sms'});
+        expect(find.text('To +12025550123'), findsOneWidget);
+        expect(find.text('Your plan expires soon.'), findsOneWidget);
+        expect(find.text('Open SMS'), findsOneWidget);
+        await tap(find.text('Close'));
+        await tap(find.text('WhatsApp'));
+        expect(requests.last.data, {'channel': 'whatsapp'});
+        expect(find.text('The customer opted out of WhatsApp'), findsOneWidget);
+        expect(find.text('Open WhatsApp'), findsNothing);
+        await tap(find.text('Close'));
       }
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

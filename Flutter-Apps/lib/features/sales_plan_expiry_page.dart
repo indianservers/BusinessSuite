@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -102,6 +103,104 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
       ),
     ),
   );
+
+  Future<void> _previewMessage(Json row, String channel) async {
+    final revision = widget.api.sessionRevision;
+    final label = channel == 'sms' ? 'SMS' : 'WhatsApp';
+    final preview = widget.api.request(
+      'POST',
+      '$_path/${row['id']}/message',
+      scopeHeaders: widget.headers,
+      query: {'source': 'srm', 'kind': _kind},
+      data: {'channel': channel},
+    );
+    preview.ignore(); // The dialog displays failures after it mounts.
+    String? edited;
+    String? launchError;
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => FutureBuilder(
+          future: preview,
+          builder: (context, snapshot) {
+            final data = snapshot.data as Json?;
+            final phone = data?['destination']?.toString() ?? '';
+            final body = edited ?? data?['body']?.toString() ?? '';
+            final validPhone = RegExp(r'^\+?[0-9]{7,15}$').hasMatch(phone);
+            final current = revision == widget.api.sessionRevision;
+            return AlertDialog(
+              title: Text('$label renewal message'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!current)
+                      const Text('Your session changed. Reopen this message.')
+                    else if (snapshot.hasError)
+                      Text('${snapshot.error}')
+                    else if (data == null)
+                      const LinearProgressIndicator()
+                    else if (!validPhone)
+                      const Text('The customer phone number is invalid.')
+                    else ...[
+                      Text('To $phone'),
+                      TextFormField(
+                        initialValue: body,
+                        maxLines: 4,
+                        maxLength: 1000,
+                        decoration: const InputDecoration(labelText: 'Message'),
+                        onChanged: (value) => update(() => edited = value),
+                      ),
+                      if (launchError != null) Text(launchError!),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog),
+                  child: const Text('Close'),
+                ),
+                if (current && validPhone && body.trim().isNotEmpty)
+                  FilledButton(
+                    onPressed: () async {
+                      if (revision != widget.api.sessionRevision) return;
+                      final uri = channel == 'sms'
+                          ? Uri(
+                              scheme: 'sms',
+                              path: phone,
+                              query: 'body=${Uri.encodeComponent(body)}',
+                            )
+                          : Uri.https(
+                              'wa.me',
+                              '/${phone.replaceFirst('+', '')}',
+                              {'text': body},
+                            );
+                      try {
+                        if (await launchUrl(
+                          uri,
+                          mode: LaunchMode.externalApplication,
+                        ))
+                          return;
+                      } catch (_) {
+                        // Some devices have no handler for the selected channel.
+                      }
+                      if (dialog.mounted)
+                        update(
+                          () => launchError =
+                              'Could not open $label on this device.',
+                        );
+                    },
+                    child: Text('Open $label'),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 
   Future<void> _setReminder(Json row) async {
     final kind = _kind;
@@ -300,6 +399,20 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
                               )
                             : null,
                       ),
+                      if (live && row['id'] is int && row['has_phone'] == true)
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            TextButton(
+                              onPressed: () => _previewMessage(row, 'sms'),
+                              child: const Text('SMS'),
+                            ),
+                            TextButton(
+                              onPressed: () => _previewMessage(row, 'whatsapp'),
+                              child: const Text('WhatsApp'),
+                            ),
+                          ],
+                        ),
                       if (live &&
                           data['can_remind'] == true &&
                           row['id'] is int &&
