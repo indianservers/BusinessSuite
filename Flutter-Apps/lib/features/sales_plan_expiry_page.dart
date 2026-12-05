@@ -15,12 +15,14 @@ class SalesPlanExpiryPage extends StatefulWidget {
     required this.headers,
     required this.scope,
     required this.offline,
+    this.source = 'srm',
   });
 
   final ApiClient api;
   final Map<String, String> headers;
   final String? scope;
   final bool offline;
+  final String source;
 
   @override
   State<SalesPlanExpiryPage> createState() => _SalesPlanExpiryPageState();
@@ -40,7 +42,7 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
   Future<({Json? record, bool live})> _load() {
     final range = _period == 'custom' ? _range : null;
     final query = <String, dynamic>{
-      'source': 'srm',
+      'source': widget.source,
       'kind': _kind,
       'period': _period,
       'page': _page,
@@ -50,7 +52,8 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
       },
     };
     final prefix =
-        '${widget.scope}:$_path:${widget.headers['X-Suite-Branch'] ?? ''}:';
+        '${widget.scope}:$_path:${widget.headers['X-Suite-Branch'] ?? ''}:'
+        '${widget.source == 'srm' ? '' : '${widget.source}:'}';
     final report = loadCrmDetail(
       api: widget.api,
       path: _path,
@@ -99,6 +102,7 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
         customerId: id,
         scopeHeaders: widget.headers,
         cacheScope: widget.scope,
+        source: widget.source,
         offline: offline,
       ),
     ),
@@ -111,7 +115,7 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
       'POST',
       '$_path/${row['id']}/message',
       scopeHeaders: widget.headers,
-      query: {'source': 'srm', 'kind': _kind},
+      query: {'source': widget.source, 'kind': _kind},
       data: {'channel': channel},
     );
     preview.ignore(); // The dialog displays failures after it mounts.
@@ -265,7 +269,7 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
                                     'POST',
                                     '$_path/${row['id']}/reminder',
                                     scopeHeaders: widget.headers,
-                                    query: {'source': 'srm', 'kind': kind},
+                                    query: {'source': widget.source, 'kind': kind},
                                     data: {'lead_days': lead},
                                   )
                                   as Json;

@@ -206,6 +206,15 @@ void main() {
           '/crm/lead-management/leads' => response({'items': [], 'total': 0}),
           '/crm/dashboard' => response({'period_statistics': {'leads_created': 7}}),
           '/crm/targets' when !targetsAvailable => response({}, 503),
+          '/customer-plans/expiry-report' => response({
+            'start': '2026-12-05', 'end': '2026-12-19',
+            'items': [{
+              'id': 4, 'customer_id': 987, 'customer': 'CRM renewal customer',
+              'membership': 'CRM plan', 'number': 'CRM-4',
+              'expiry': '2026-12-15', 'status': 'active',
+            }],
+          }),
+          '/record-360/company/987' => response({'name': 'CRM renewal customer'}),
           '/crm/lost-analysis' when lostAnalysisRefresh != null =>
             await lostAnalysisRefresh!.future,
           '/crm/lost-analysis' => response({
@@ -325,6 +334,15 @@ void main() {
     await tester.scrollUntilVisible(find.text('Lost renewal'), 160);
     await tap(find.text('Lost renewal'));
     expect(requests.last.path, '/crm/deal-workspace/711/record');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.text('Membership Expiry Report'));
+    expect(requests.last.queryParameters['source'], 'crm');
+    await tap(find.text('CRM renewal customer'));
+    expect(requests.last.path, '/record-360/company/987');
+    expect(requests.last.queryParameters['source'], 'crm');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
 
@@ -352,6 +370,14 @@ void main() {
     await tap(find.text('Lost Analysis'));
     expect(find.text('Saved lost analysis'), findsOneWidget);
     expect(find.text('Lost renewal'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.text('Membership Expiry Report'));
+    expect(find.text('Saved expiry report'), findsOneWidget);
+    expect(find.text('CRM renewal customer'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.text('Lost Analysis'));
     expect(requests, hasLength(count));
     online = true;
     final denied = lostAnalysisRefresh = Completer<ResponseBody>();

@@ -18,6 +18,7 @@ class SalesCustomer360Page extends StatefulWidget {
     required this.scopeHeaders,
     required this.offline,
     this.cacheScope,
+    this.source = 'srm',
   });
 
   final ApiClient api;
@@ -25,6 +26,7 @@ class SalesCustomer360Page extends StatefulWidget {
   final Map<String, String> scopeHeaders;
   final bool offline;
   final String? cacheScope;
+  final String source;
 
   @override
   State<SalesCustomer360Page> createState() => _SalesCustomer360PageState();
@@ -54,7 +56,10 @@ class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
     path: _path,
     headers: widget.scopeHeaders,
     offline: _offline,
-    query: const {'source': 'srm'},
+    query: {'source': widget.source},
+    cacheKey: widget.source == 'srm' || widget.cacheScope == null
+        ? null
+        : '${widget.cacheScope}:$_path:${_branch ?? ''}:${widget.source}',
     project: (record) => {
       for (final key in [
         'name',
@@ -376,9 +381,9 @@ class _CustomerFeedState extends State<_CustomerFeed> {
       offline: widget.offline,
       cacheKey: customer.cacheScope == null
           ? null
-          : '${customer.cacheScope}:${widget.path}:$branch:srm:$_filter:${Uri.encodeComponent(cursor ?? '')}',
+          : '${customer.cacheScope}:${widget.path}:$branch:${customer.source}:$_filter:${Uri.encodeComponent(cursor ?? '')}',
       query: {
-        'source': 'srm',
+        'source': customer.source,
         'cursor_mode': true,
         if (cursor != null) 'cursor': cursor,
         if (widget.history) 'event_type': _filter,

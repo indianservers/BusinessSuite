@@ -14,6 +14,7 @@ import 'crm_lost_analysis_page.dart';
 import 'crm_sales_performance_page.dart';
 import 'crm_sales_targets_page.dart';
 import 'crm_lead_page.dart';
+import 'sales_plan_expiry_page.dart';
 
 typedef _Result = ({Json? record, bool live});
 
@@ -189,6 +190,22 @@ class _CrmStatisticsPageState extends State<CrmStatisticsPage> {
                     headers: widget.headers,
                     scope: widget.scope,
                     offline: _offline,
+                  ),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(LucideIcons.calendarDays),
+              title: const Text('Membership Expiry Report'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SalesPlanExpiryPage(
+                    api: widget.api,
+                    headers: widget.headers,
+                    scope: widget.scope,
+                    offline: _offline,
+                    source: 'crm',
                   ),
                 ),
               ),
