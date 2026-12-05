@@ -367,7 +367,13 @@ class _InventoryDraftsPageState extends State<InventoryDraftsPage> {
                   ListTile(
                     title: Text('${entry['product']['name']}'),
                     subtitle: SelectableText(
-                      '${entry['product']['code']} · ${entry['product_id'] != null ? 'Product edit · ' : ''}${entry['error'] ?? (entry['branch'] == null ? 'Choose a destination branch' : 'Awaiting sync')}',
+                      [
+                        '${entry['product']['code']} · ${entry['product_id'] != null ? 'Product edit · ' : ''}${entry['error'] ?? (entry['branch'] == null ? 'Choose a destination branch' : 'Awaiting sync')}',
+                        if (entry['product']['barcode'] case final String barcode)
+                          'Barcode: $barcode',
+                        if (entry['product']['hsn_code'] case final String hsn)
+                          'HSN code: $hsn',
+                      ].join('\n'),
                     ),
                     trailing: entry['error'] == null && entry['branch'] != null
                         ? null

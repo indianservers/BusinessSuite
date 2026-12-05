@@ -7121,6 +7121,12 @@ void main() {
         await tester.enterText(field, value);
         await tester.pumpAndSettle();
       }
+      for (final (label, value) in [('Barcode', '00012345'), ('HSN code', '4819')]) {
+        final field = find.widgetWithText(TextFormField, label);
+        await tester.ensureVisible(field);
+        await tester.enterText(field, value);
+        await tester.pumpAndSettle();
+      }
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
       final save = find.text('Save product draft').hitTestable();
@@ -7136,6 +7142,8 @@ void main() {
       expect(saved['branch'], 3);
       expect(saved['product']['code'], 'QA-SKU');
       expect(saved['product']['category'], 'QA Accessories');
+      expect(saved['product']['barcode'], '00012345');
+      expect(saved['product']['hsn_code'], '4819');
       expect(branchRequests, 1);
       expect(submissions, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -7164,6 +7172,8 @@ void main() {
         expect(request.headers['X-Suite-Branch'], '3');
         expect(request.headers['X-Offline-Operation'], saved['operation']);
         expect(request.data['category'], 'QA Accessories');
+        expect(request.data['barcode'], '00012345');
+        expect(request.data['hsn_code'], '4819');
       }
     },
   );
