@@ -1252,6 +1252,10 @@ void main() {
           '/follow-ups/22' => response({
             'id': 22, 'title': 'Subscription expiry follow-up', 'status': 'Due',
           }),
+          '/follow-ups' => response({
+            'items': [{'id': 22, 'title': 'Subscription expiry follow-up', 'status': 'Due'}],
+            'total': 1,
+          }),
           '/customer-plans/expiry-report/7/message' =>
             request.data['channel'] == 'sms'
                 ? response({'destination': '+12025550123', 'body': 'Your plan expires soon.'})
@@ -1362,6 +1366,14 @@ void main() {
         expect(find.text('The customer opted out of WhatsApp'), findsOneWidget);
         expect(find.text('Open WhatsApp'), findsNothing);
         await tap(find.text('Close'));
+      }
+      await tap(find.byTooltip('Reminders'));
+      expect(find.text('Follow-ups'), findsOneWidget);
+      expect(find.text('Subscription expiry follow-up'), findsOneWidget);
+      if (offline) {
+        expect(find.text('Saved follow-ups'), findsOneWidget);
+      } else {
+        expect(requests.last.path, '/follow-ups');
       }
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
