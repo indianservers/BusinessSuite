@@ -1183,6 +1183,7 @@ void main() {
     const identity = {'id': 943, 'email': 'revenue@example.test'};
     var connected = true;
     var summaryDenied = false;
+    Completer<ResponseBody>? salesReportRefresh;
     final requests = <RequestOptions>[];
     final api = ApiClient(
       baseUrl: 'https://revenue-${DateTime.now().microsecondsSinceEpoch}.example.test/api/v1',
@@ -1206,6 +1207,8 @@ void main() {
               {'event_type': 'milestone_approved', 'date': '2026-12-03', 'amount': 250, 'currency': 'USD'},
             ],
           }),
+          '/srm/reporting/offering-sales' when salesReportRefresh != null =>
+            await salesReportRefresh!.future,
           '/srm/reporting/offering-sales' => response({
             'start': '2026-11-05', 'end': '2026-12-04',
             'has_more': request.queryParameters['page'] == 1,
@@ -1266,6 +1269,19 @@ void main() {
     expect(requests.last.queryParameters, containsPair('kind', 'service'));
     await tap(find.text('Next'));
     expect(find.text('Service page 2'), findsOneWidget);
+    final pending = salesReportRefresh = Completer<ResponseBody>();
+    await tester.tap(find.byTooltip('Refresh sales report'));
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (find.text('Saved sales report').evaluate().isEmpty &&
+        DateTime.now().isBefore(deadline)) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Service page 2'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    pending.complete(response({}, 503));
+    await tester.pumpAndSettle();
+    salesReportRefresh = null;
+    expect(find.text('Saved sales report'), findsOneWidget);
     await applySalesDates();
     expect(requests.last.queryParameters, {
       'kind': 'service', 'start': '2026-11-15', 'end': '2026-11-30', 'page': 1,

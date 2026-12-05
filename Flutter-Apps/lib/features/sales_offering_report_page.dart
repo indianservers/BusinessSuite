@@ -47,9 +47,13 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
   int _page = 1;
   late bool _offline = widget.offline;
   late var _report = _load();
+  Json? _saved;
+  int _generation = 0;
   String _day(DateTime date) => date.toIso8601String().split('T').first;
 
   Future<({Json? record, bool live})> _load() {
+    final generation = ++_generation;
+    _saved = null;
     final query = <String, dynamic>{
       if (_kind.isNotEmpty) 'kind': _kind,
       if (_dates case final dates?) ...{
@@ -69,6 +73,14 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
       query: query,
       offline: _offline,
       project: (record) => record,
+      onCached: (record) {
+        if (mounted && generation == _generation) {
+          setState(() => _saved = record);
+        }
+      },
+      onUnavailable: () {
+        if (mounted && generation == _generation) _offline = true;
+      },
       clearDeniedSnapshots: scope == null
           ? null
           : () => clearCrmDetailSnapshots(prefix),
@@ -124,7 +136,7 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
       future: _report,
       builder: (context, snapshot) {
         final loading = snapshot.connectionState != ConnectionState.done;
-        final data = loading ? null : snapshot.data?.record;
+        final data = loading ? _saved : snapshot.data?.record;
         final items = (data?['items'] as List? ?? const []).whereType<Json>();
         final totals = (data?['totals'] as List? ?? const []).whereType<Json>();
         final hasMore = data?['has_more'] == true;
@@ -168,14 +180,11 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
                   ),
               ],
             ),
-            if (loading)
-              const LinearProgressIndicator()
-            else if (snapshot.hasError)
+            if (loading) const LinearProgressIndicator(),
+            if (!loading && snapshot.hasError)
               ListTile(title: Text('${snapshot.error}'))
-            else if (data == null)
-              const ListTile(title: Text('No saved sales for this view.'))
-            else ...[
-              if (snapshot.data?.live == false)
+            else if (data != null) ...[
+              if (loading || snapshot.data?.live == false)
                 const ListTile(title: Text('Saved sales report')),
               if (data['start'] != null && data['end'] != null)
                 Text('${data['start']} – ${data['end']}'),
@@ -196,7 +205,8 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
                     trailing: Text('${item['currency']} ${item['gross']}'),
                   ),
                 ),
-            ],
+            ] else if (!loading)
+              const ListTile(title: Text('No saved sales for this view.')),
             if (!loading && (_page > 1 || hasMore))
               Wrap(
                 spacing: 8,
