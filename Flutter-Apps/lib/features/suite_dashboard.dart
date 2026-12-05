@@ -1310,8 +1310,11 @@ class _SuiteSettingsState extends State<_SuiteSettings> {
   String _query = '';
   AppController get controller => widget.controller;
 
-  Future<({Json? record, bool live})> _load({required bool offline}) =>
-      loadCrmDetail(
+  Future<({Json? record, bool live, ApiFailure? error})> _load({
+    required bool offline,
+  }) async {
+    try {
+      final directory = await loadCrmDetail(
         api: controller.api,
         path: '/access/settings',
         scope: widget.cacheScope,
@@ -1321,10 +1324,19 @@ class _SuiteSettingsState extends State<_SuiteSettings> {
           'companyName': data['companyName'],
           'options': [
             for (final option in (data['options'] as List? ?? []).whereType<Json>())
-              {'id': option['id'], 'title': option['title'], 'description': option['description']},
+              {
+                'id': option['id'],
+                'title': option['title'],
+                'description': option['description'],
+              },
           ],
         },
       );
+      return (record: directory.record, live: directory.live, error: null);
+    } on ApiFailure catch (error) {
+      return (record: null, live: false, error: error);
+    }
+  }
 
   void _refreshDirectory() => setState(() {
     _directory = _load(offline: false);
@@ -1386,9 +1398,10 @@ class _SuiteSettingsState extends State<_SuiteSettings> {
               return const LinearProgressIndicator();
             }
             final data = snapshot.data?.record;
-            if (snapshot.hasError || data == null) {
+            final failed = snapshot.hasError || snapshot.data?.error != null;
+            if (failed || data == null) {
               return ListTile(
-                title: Text(controller.offline && !snapshot.hasError
+                title: Text(controller.offline && !failed
                     ? 'No saved workspace settings'
                     : 'Could not load workspace settings'),
                 trailing: TextButton(

@@ -47,7 +47,9 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
   Json? _saved;
   int _generation = 0;
 
-  Future<({Json? record, bool live})> _load(bool offline) {
+  Future<({Json? record, bool live, ApiFailure? error})> _load(
+    bool offline,
+  ) async {
     final generation = ++_generation;
     final report = loadCrmDetail(
       api: widget.api,
@@ -69,8 +71,12 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
         'deals': [for (final row in _rows(record, 'deals')) forDisplay(row)],
       },
     );
-    report.ignore(); // FutureBuilder renders failures on repaint.
-    return report;
+    try {
+      final result = await report;
+      return (record: result.record, live: result.live, error: null);
+    } on ApiFailure catch (error) {
+      return (record: null, live: false, error: error);
+    }
   }
 
   Json forDisplay(Json row) => {
@@ -123,12 +129,12 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
       builder: (context, snapshot) {
         final loading = snapshot.connectionState != ConnectionState.done;
         final result = snapshot.data;
+        final error = snapshot.error ?? result?.error;
         final record = loading ? _saved ?? result?.record : result?.record;
         if (loading && record == null) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (!loading && snapshot.hasError)
-          return ListTile(title: Text('${snapshot.error}'));
+        if (!loading && error != null) return ListTile(title: Text('$error'));
         if (record == null)
           return const ListTile(title: Text('No saved lost analysis.'));
         final summary = record['summary'] as Json?;
