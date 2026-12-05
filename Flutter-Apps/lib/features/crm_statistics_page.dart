@@ -10,6 +10,7 @@ import 'crm_deal_page.dart';
 import 'crm_dashboard_work_panels.dart';
 import 'crm_forecast_page.dart';
 import 'crm_sales_funnel_page.dart';
+import 'crm_lost_analysis_page.dart';
 import 'crm_sales_performance_page.dart';
 import 'crm_sales_targets_page.dart';
 import 'crm_lead_page.dart';
@@ -169,6 +170,21 @@ class _CrmStatisticsPageState extends State<CrmStatisticsPage> {
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => CrmSalesFunnelPage(
+                    api: widget.api,
+                    headers: widget.headers,
+                    scope: widget.scope,
+                    offline: _offline,
+                  ),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(LucideIcons.circleAlert),
+              title: const Text('Lost Analysis'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CrmLostAnalysisPage(
                     api: widget.api,
                     headers: widget.headers,
                     scope: widget.scope,

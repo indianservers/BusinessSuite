@@ -204,6 +204,14 @@ void main() {
           '/crm/lead-management/leads' => response({'items': [], 'total': 0}),
           '/crm/dashboard' => response({'period_statistics': {'leads_created': 7}}),
           '/crm/targets' when !targetsAvailable => response({}, 503),
+          '/crm/lost-analysis' => response({
+            'summary': {'lostDeals': 1, 'lostAmount': 350},
+            'lostReasonBreakdown': [{'reason': 'Budget', 'count': 1}],
+            'topCompetitors': [{'competitor': 'Alternative supplier', 'count': 1}],
+            'ownerTrends': [{'key': 'QA Owner', 'lost': 1, 'winRate': 0}],
+            'deals': [{'id': 711, 'name': 'Lost renewal', 'lost_reason': 'Budget', 'amount': 350}],
+          }),
+          '/crm/deal-workspace/711/record' => response({'id': 711, 'name': 'Lost renewal', 'status': 'lost'}),
           '/crm/funnel' => response({
             'items': [
               {'stage': 'Lead', 'count': 8, 'amount': 2200, 'conversionRate': 100},
@@ -301,6 +309,16 @@ void main() {
     }
     await tap(find.text('Conversion chart'));
     expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.text('Lost Analysis'));
+    expect(find.text('Lost renewal'), findsOneWidget);
+    await tap(find.text('Reasons, competitors and owners'));
+    await tester.scrollUntilVisible(find.text('Alternative supplier'), 160);
+    expect(find.text('Alternative supplier'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Lost renewal'), 160);
+    await tap(find.text('Lost renewal'));
+    expect(requests.last.path, '/crm/deal-workspace/711/record');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
 
@@ -323,6 +341,11 @@ void main() {
     await tap(find.text('Sales Funnel'));
     expect(find.text('Saved sales funnel'), findsOneWidget);
     expect(find.text('Receipt Collected'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(find.text('Lost Analysis'));
+    expect(find.text('Saved lost analysis'), findsOneWidget);
+    expect(find.text('Lost renewal'), findsOneWidget);
     expect(requests, hasLength(count));
     await tester.pageBack();
     await tester.pumpAndSettle();
