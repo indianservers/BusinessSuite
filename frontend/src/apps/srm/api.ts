@@ -107,6 +107,7 @@ export const srmApi = {
   createInventoryStockAdjustment: (data: SRMRecord) => api.post("/srm/inventory/stock-adjustments", data).then((res) => res.data),
   purchaseOrders: () => api.get("/srm/procurement/purchase-orders").then((res) => res.data),
   purchaseOrderOptions: (search: string, page: number, signal?: AbortSignal) => api.get<{items: SRMRecord[]; total: number; page: number; per_page: number; has_more: boolean}>("/srm/procurement/purchase-orders", { params: { search, page, per_page: 30, receivable_only: true }, signal }).then(res => res.data),
+  createPurchaseOrderDraft: (data: SRMRecord) => api.post("/srm/procurement/purchase-orders/drafts", data).then((res) => res.data),
   createPurchaseOrder: (data: SRMRecord) => api.post("/srm/procurement/purchase-orders", data).then((res) => res.data),
   purchaseOrder: (id: number | string) => api.get(`/srm/procurement/purchase-orders/${id}`).then((res) => res.data),
   goodsReceipts: () => api.get("/srm/procurement/grn").then((res) => res.data),

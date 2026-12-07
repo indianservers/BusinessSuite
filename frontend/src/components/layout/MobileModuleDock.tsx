@@ -90,7 +90,7 @@ export const mobileModuleMenus: Record<string, Item[]> = {
 
     item("Quotes", FileText, "/srm/quotes", [["View quotes", "/srm/quotes"], ["Stock Management", "/srm/inventory/stock-management"], ["Products & services", "/srm/products-services"], ["Sales contracts", "/srm/contracts"], ["Sales orders", "/srm/sales-orders"]]),
 
-    item("Orders", ClipboardList, "/srm/sales-orders", [["Manage orders", "/srm/sales-orders"], ["Delivery notes", "/srm/inventory/delivery-notes"], ["Invoice drafts", "/srm/invoice-drafts"], ["View invoices", "/srm/invoices"]]),
+    item("Orders", ClipboardList, "/srm/sales-orders", [["Sales orders", "/srm/sales-orders"], ["Purchase orders", "/srm/inventory/purchase-orders"], ["Delivery notes", "/srm/inventory/delivery-notes"], ["Invoice drafts", "/srm/invoice-drafts"], ["View invoices", "/srm/invoices"]]),
 
     item("Payments", Wallet, "/srm/collections", [["Manage collections", "/srm/collections"], ["View invoices", "/srm/invoices"], ["Billing plans", "/srm/billing-plans"], ["Sales Report", "/srm/sales-report"], ["Membership Expiry Report", "/srm/membership-expiry"], ["Reminders", "/srm/send-reminders"], ["Revenue reports", "/srm/reports"]]),
 

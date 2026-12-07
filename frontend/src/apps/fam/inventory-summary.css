@@ -1,0 +1,70 @@
+.stock-summary-report {
+  --stock-teal: #0d8a76;
+  --stock-teal-soft: color-mix(in srgb, var(--stock-teal) 12%, hsl(var(--card)));
+  --stock-outflow: #c45e43;
+  --stock-border: hsl(var(--border));
+  container-type: inline-size;
+}
+.stock-summary-report > div:first-child {padding-block: 1rem}
+.stock-summary-report .stock-report-title {font-size: clamp(1.35rem, 3cqw, 2rem); letter-spacing: -.045em; line-height: 1.15}
+.stock-report-caption {color: hsl(var(--muted-foreground)); font-size: .875rem}
+.stock-insights, .stock-metrics, .stock-visuals {display: grid; gap: 1rem; min-width: 0}
+.stock-metrics {grid-template-columns: repeat(3, minmax(0, 1fr))}
+.stock-visuals {grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr)}
+.stock-metric, .stock-panel {
+  border: 1px solid var(--stock-border);
+  border-radius: 1rem;
+  background: hsl(var(--card));
+  padding: 1.125rem;
+  min-width: 0;
+}
+.stock-metric {display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem .5rem; align-items: center}
+.stock-metric > span:nth-child(2) {grid-area: 1 / 1; font-size: .8125rem; font-weight: 600}
+.stock-metric-icon {grid-area: 1 / 2 / span 2; place-self: start end; background: var(--stock-teal-soft); color: var(--stock-teal); padding: .5rem; border-radius: .65rem}
+.stock-metric > strong {font-size: clamp(1rem, 3cqw, 1.7rem); font-weight: 680; letter-spacing: -.035em; overflow-wrap: anywhere}
+.stock-metric > small, .stock-panel p, .stock-ranking small, .stock-flow-balances span, .stock-flow footer {color: hsl(var(--muted-foreground)); font-size: .75rem}
+.stock-metric > small {grid-column: 1 / -1}
+.stock-panel {display: flex; flex-direction: column; gap: .85rem}
+.stock-panel header {display: flex; justify-content: space-between; gap: .75rem; align-items: flex-start}
+.stock-panel header select {width: auto}
+.stock-panel h3 {display: flex; gap: .5rem; align-items: center; font-size: 1rem; font-weight: 650; letter-spacing: -.02em}
+.stock-panel h3 svg {color: var(--stock-teal)}
+.stock-ranking {display: grid; gap: .5rem}
+.stock-ranking button {text-align: left; padding: .75rem; border: 1px solid var(--stock-border); border-radius: .65rem; min-width: 0}
+.stock-ranking button:hover, .stock-ranking button[aria-pressed=true] {background: var(--stock-teal-soft); border-color: color-mix(in srgb, var(--stock-teal) 45%, var(--stock-border))}
+.stock-rank-title {display: flex; gap: .5rem; justify-content: space-between; font-size: .8125rem; font-weight: 600}
+.stock-rank-title > strong {white-space: nowrap; font-variant-numeric: tabular-nums}
+.stock-rank-track, .stock-flow-track {display: block; background: hsl(var(--muted)); border-radius: 100px; height: .375rem; overflow: hidden}
+.stock-rank-track {margin-top: .55rem}
+.stock-rank-track > span, .stock-flow-track > span {display: block; background: var(--stock-teal); height: 100%; border-radius: inherit}
+.stock-rank-track > span[data-negative=true], .stock-flow-track > span[data-negative=true] {background: var(--stock-outflow)}
+.stock-flow-balances {display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; background: hsl(var(--muted) / .6); border-radius: .65rem; padding: .65rem .8rem}
+.stock-flow-balances > div {display: grid; gap: .125rem}
+.stock-flow-list {display: grid; gap: .45rem}
+.stock-flow-list li {display: grid; grid-template-columns: minmax(8rem, 1.2fr) minmax(2rem, 1fr) minmax(2.5rem, auto); align-items: center; gap: .55rem; font-size: .75rem}
+.stock-flow-list strong {text-align: right; font-variant-numeric: tabular-nums}
+.stock-flow footer {display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-top: auto}
+.stock-flow footer > * {display: inline-flex; align-items: center; gap: .25rem}
+.stock-flow footer > span:first-child svg {color: var(--stock-teal)}
+.stock-flow footer > span:nth-child(2) svg {color: var(--stock-outflow)}
+.stock-flow footer a {margin-inline-start: auto; color: hsl(var(--primary)); font-weight: 650; text-decoration: underline; text-underline-offset: 3px}
+.stock-summary-report .fam-inventory-report-tools {padding: .75rem; border: 1px solid var(--stock-border); border-radius: .75rem; background: hsl(var(--muted) / .4)}
+.stock-summary-report .fam-inventory-report-records {border: 1px solid var(--stock-border); border-radius: .75rem}
+.stock-summary-report .fam-inventory-report-records th {background: hsl(var(--muted)); font-weight: 650}
+.stock-summary-report .fam-inventory-report-records td {font-variant-numeric: tabular-nums}
+.stock-table-heading {font-size: 1rem; font-weight: 650}
+@container (max-width: 690px) {.stock-visuals {grid-template-columns: minmax(0, 1fr)}}
+@container (max-width: 460px) {
+  .stock-metrics {grid-template-columns: minmax(0, 1fr); gap: .5rem}
+  .stock-metric, .stock-panel {padding: .8rem}
+}
+.stock-search {display:flex; flex-wrap:wrap; align-items:center; gap:.5rem}.stock-search input {width:min(100%, 22rem)}
+.stock-chart-controls {display:flex; gap:.5rem; flex-wrap:wrap}
+.stock-chart-controls select {width:auto; max-width:100%}
+.stock-inspection-fields {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem}
+.stock-inspection-fields div {background:hsl(var(--muted) / .6); border-radius:.55rem; padding:.6rem .75rem; overflow-wrap:anywhere}
+.stock-inspection-fields dt {font-size:.75rem; color:hsl(var(--muted-foreground))}
+.stock-inspection-fields dd {font-size:.875rem; font-weight:650; font-variant-numeric:tabular-nums}
+.stock-report-nav {display:flex; flex-wrap:wrap; gap:.4rem}
+.stock-report-nav a {border-radius:.6rem; border:1px solid hsl(var(--border)); padding:.45rem .75rem; font-size:.8rem; font-weight:600}
+.stock-report-nav a[aria-current=page], .stock-report-nav a:hover {background:hsl(var(--accent)); color:hsl(var(--accent-foreground))}

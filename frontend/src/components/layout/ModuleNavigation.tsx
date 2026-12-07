@@ -143,7 +143,9 @@ export default function ModuleNavigation({ collapsed = false, onNavigate, worksp
       {(moduleKey === 'srm' ? [
         ['/srm/appointments', 'Appointments'],
         ['/srm/service-scheduling?view=schedule', 'Scheduling'], ['/srm/customers', term('customer', true)],
-        ['/srm/invoices', 'Transactions'], ['/srm/sales-report', 'Sales Report'],
+        ['/srm/quotes', 'Quotations'], ['/srm/sales-orders', 'Sales Orders'],
+        ['/srm/invoices', 'Invoices'], ['/srm/inventory/purchase-orders', 'Purchase Orders'],
+        ['/srm/sales-report', 'Sales Report'],
         ['/srm/membership-expiry', 'Membership Expiry Report'], ['/srm/send-reminders', 'Reminders'],
         ['/srm/reports', 'Reports'], ['/srm/inventory/stock-management', 'Stock Management'],
       ] : [

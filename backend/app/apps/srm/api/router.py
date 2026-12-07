@@ -892,6 +892,8 @@ def _issue_inventory_for_sales_order(db: Session, order: SRMSalesOrder, user: Us
     is_pos = metadata.get("source") == "pos"
     if not is_pos and order.status != "confirmed":
         return []
+    branch = getattr(db.info.get("branch_context"), "branch_id", None) if is_pos else None
+    branch_warehouses = _active_pos_warehouses(db, order.organization_id, branch, lock=True)
     movements: list[SRMInventoryMovement] = []
     for line in order.lines:
         if not line.product_id:
@@ -908,8 +910,10 @@ def _issue_inventory_for_sales_order(db: Session, order: SRMSalesOrder, user: Us
         line_metadata = line.metadata_json or {}
         if line_metadata.get("warehouse_id"):
             warehouse_id = int(line_metadata["warehouse_id"])
+        if branch is not None:
+            warehouse_id = _pos_warehouse_id(warehouse_id, branch_warehouses)
         if not warehouse_id:
-            raise HTTPException(status_code=400, detail=f"Default warehouse is required for {product.item_name}")
+            raise HTTPException(status_code=400, detail=f"An eligible warehouse is required for {product.item_name}")
         balance = db.query(SRMInventoryBalance).filter(
             SRMInventoryBalance.organization_id == order.organization_id,
             SRMInventoryBalance.product_id == product.id,
@@ -952,6 +956,8 @@ def _validate_pos_stock_available(db: Session, data: SRMSalesOrderCreate, org_id
         return preflight(data, db, actor)
     if (data.metadata_json or {}).get("source") != "pos":
         return
+    branch = getattr(db.info.get("branch_context"), "branch_id", None)
+    branch_warehouses = _active_pos_warehouses(db, org_id, branch)
     for line in data.lines:
         if not line.product_id:
             continue
@@ -967,8 +973,10 @@ def _validate_pos_stock_available(db: Session, data: SRMSalesOrderCreate, org_id
         line_metadata = line.metadata_json or {}
         if line_metadata.get("warehouse_id"):
             warehouse_id = int(line_metadata["warehouse_id"])
+        if branch is not None:
+            warehouse_id = _pos_warehouse_id(warehouse_id, branch_warehouses)
         if not warehouse_id:
-            raise HTTPException(status_code=400, detail=f"Default warehouse is required for {product.item_name}")
+            raise HTTPException(status_code=400, detail=f"An eligible warehouse is required for {product.item_name}")
         balance = db.query(SRMInventoryBalance).filter(
             SRMInventoryBalance.organization_id == org_id,
             SRMInventoryBalance.product_id == product.id,
@@ -1060,7 +1068,12 @@ def _purchase_order_payload(item: SRMPurchaseOrder) -> dict:
 
 
 def _goods_receipt_payload(item: SRMGoodsReceipt) -> dict:
-    return _serialize(item) | {"lines": [_serialize(line) for line in item.lines]}
+    order = item.purchase_order
+    order_number = order.po_number if order and order.organization_id == item.organization_id and order.deleted_at is None else None
+    return _serialize(item) | {
+        "purchase_order_number": order_number,
+        "lines": [_serialize(line) for line in item.lines],
+    }
 
 
 def _price_list_line_payload(line: SRMPriceListLine) -> dict:
@@ -1352,17 +1365,13 @@ def create_srm_warehouse(data: SRMWarehouseCreate, db: Session = Depends(get_db)
     return _serialize(row)
 
 
-def _native_pos_quantities(db: Session, org_id: int | None, branch: int | None, products: list[SRMProduct]) -> dict[int, Decimal]:
-    """Read the default-warehouse balance used by native POS checkout."""
+def _active_pos_warehouses(db: Session, org_id: int | None, branch: int | None, *, lock: bool = False) -> set[int]:
     from app.branches.models import BranchOwnership
 
-    product_ids = [product.id for product in products if _tracks_physical_inventory(product)]
-    if branch is None or not product_ids:
-        return {}
-    balances = (
-        db.query(SRMInventoryBalance.product_id, func.coalesce(SRMInventoryBalance.quantity, 0))
-        .join(SRMProduct, SRMProduct.id == SRMInventoryBalance.product_id)
-        .join(SRMWarehouse, SRMWarehouse.id == SRMInventoryBalance.warehouse_id)
+    if branch is None:
+        return set()
+    query = (
+        db.query(SRMWarehouse.id)
         .join(
             BranchOwnership,
             and_(
@@ -1372,15 +1381,34 @@ def _native_pos_quantities(db: Session, org_id: int | None, branch: int | None, 
                 BranchOwnership.branch_id == branch,
             ),
         )
-        .filter(
-            SRMInventoryBalance.organization_id == org_id,
-            SRMProduct.organization_id == org_id,
-            SRMWarehouse.organization_id == org_id,
-            SRMInventoryBalance.product_id.in_(product_ids),
-            SRMInventoryBalance.warehouse_id == SRMProduct.default_warehouse_id,
-        )
+        .filter(SRMWarehouse.organization_id == org_id, SRMWarehouse.active.is_(True))
     )
-    return dict(balances.all())
+    if lock:
+        query = query.order_by(SRMWarehouse.id).with_for_update(of=[SRMWarehouse, BranchOwnership])
+    return {ident for (ident,) in query.all()}
+
+
+def _pos_warehouse_id(configured_id: int | None, branch_warehouses: set[int]) -> int | None:
+    if configured_id is not None:
+        return configured_id if configured_id in branch_warehouses else None
+    return next(iter(branch_warehouses)) if len(branch_warehouses) == 1 else None
+
+
+def _native_pos_quantities(db: Session, org_id: int | None, branch: int | None, products: list[SRMProduct]) -> dict[int, Decimal]:
+    """Use the same branch warehouse selection as native POS checkout."""
+    warehouses = _active_pos_warehouses(db, org_id, branch)
+    selected = {
+        product.id: _pos_warehouse_id(product.default_warehouse_id, warehouses)
+        for product in products if _tracks_physical_inventory(product)
+    }
+    if not selected or not warehouses:
+        return {}
+    balances = db.query(SRMInventoryBalance.product_id, SRMInventoryBalance.warehouse_id, SRMInventoryBalance.quantity).filter(
+        SRMInventoryBalance.organization_id == org_id,
+        SRMInventoryBalance.product_id.in_(selected),
+        SRMInventoryBalance.warehouse_id.in_(warehouses),
+    )
+    return {product_id: quantity for product_id, warehouse_id, quantity in balances if selected[product_id] == warehouse_id}
 
 
 @router.get("/inventory/items")
@@ -2477,7 +2505,14 @@ def get_purchase_order(po_id: int, db: Session = Depends(get_db), current_user: 
 
 @router.get("/procurement/grn")
 def list_goods_receipts(db: Session = Depends(get_db), current_user: User = Depends(RequirePermission("srm_view", "srm_manage", "srm_admin"))):
-    rows = db.query(SRMGoodsReceipt).filter(SRMGoodsReceipt.organization_id == _org(current_user)).order_by(SRMGoodsReceipt.id.desc()).limit(100).all()
+    rows = (
+        db.query(SRMGoodsReceipt)
+        .options(selectinload(SRMGoodsReceipt.purchase_order), selectinload(SRMGoodsReceipt.lines))
+        .filter(SRMGoodsReceipt.organization_id == _org(current_user))
+        .order_by(SRMGoodsReceipt.id.desc())
+        .limit(100)
+        .all()
+    )
     rows_statistics_total = count_rows_before_page(db.query(SRMGoodsReceipt).filter(SRMGoodsReceipt.organization_id == _org(current_user)).order_by(SRMGoodsReceipt.id.desc()).limit(100))
     return {"items": [_goods_receipt_payload(row) for row in rows], "total": rows_statistics_total}
 

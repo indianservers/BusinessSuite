@@ -429,13 +429,16 @@ function DataTable({ rows, columns, renderActions, gridId="apps/fam/FAMWorkspace
                 } else if (reconciliationStatement && row[column]) {
                   destination = "/fam/bank-statements/" + value;
                   action = "Open statement #" + value;
+                } else if (column === "purchase_order_number" && row.purchase_order_id && row.purchase_order_number) {
+                  destination = `/common/purchase-orders/${row.purchase_order_id}?module=srm`;
+                  action = "Open purchase order " + value;
                 } else if (index === 0 && detailBase && row.id) {
                   destination = detailBase + "/" + row.id;
                 }
                 return (
                   <td key={column} className="px-3 py-2" data-fam-amount={financeGrid && moneyColumn.test(column) || undefined}>
                     {destination ? (
-                      <Link data-context-action={action} aria-label={reconciliationStatement ? action : undefined} to={destination} className="text-primary underline">{value}</Link>
+                      <Link data-context-action={action} aria-label={reconciliationStatement || column === "purchase_order_number" ? action : undefined} to={destination} className="text-primary underline">{value}</Link>
                     ) : column.includes("status") || column === "nature" ? (
                       <Badge variant={statusTone(row[column])}>{value}</Badge>
                     ) : ["notes", "remarks", "narration", "description"].includes(column) ? (
@@ -1948,9 +1951,9 @@ function InventoryPurchaseOrdersView() {
   return (
     <div className="space-y-4">
       <InventoryProcurementForms />
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4">
         <Card><CardHeader><CardTitle className="text-base">Purchase orders</CardTitle></CardHeader><CardContent><State label="purchase orders" isLoading={purchaseOrders.isLoading} isError={purchaseOrders.isError} /><DataTable rows={listItems(purchaseOrders.data)} columns={["po_number", "vendor_name", "status", "order_date", "subtotal", "tax_amount", "total_amount"]} /></CardContent></Card>
-        <Card><CardHeader><CardTitle className="text-base">Goods receipts</CardTitle></CardHeader><CardContent><State label="goods receipts" isLoading={goodsReceipts.isLoading} isError={goodsReceipts.isError} /><DataTable rows={listItems(goodsReceipts.data)} columns={["grn_number", "vendor_name", "status", "receipt_date", "reference_number", "total_amount"]} /></CardContent></Card>
+        <Card><CardHeader><CardTitle className="text-base">Goods receipts</CardTitle></CardHeader><CardContent><State label="goods receipts" isLoading={goodsReceipts.isLoading} isError={goodsReceipts.isError} /><DataTable rows={listItems(goodsReceipts.data)} columns={["grn_number", "purchase_order_number", "vendor_name", "status", "receipt_date", "reference_number", "total_amount"]} /></CardContent></Card>
       </div>
     </div>
   );

@@ -48,12 +48,16 @@ def authorize(user, kind, write=False):
         require(user, *(['srm_manage', 'srm_admin'] if write else ['srm_view', 'srm_manage', 'srm_admin']))
 
 
-def load(db, user, kind, ident, write=False):
+RESTORABLE_KINDS = {'quotations', 'sales-orders', 'invoices', 'purchase-orders'}
+DRAFT_STATUSES = {'draft', 'created', 'planned'}
+
+
+def load(db, user, kind, ident, write=False, *, include_removed=False):
     authorize(user, kind, write)
     if write:
         lock_tenant(db, user)
     if kind == 'invoices':
-        return invoice_for(db, ident, user, lock=write, include_removed=not write)
+        return invoice_for(db, ident, user, lock=write, include_removed=include_removed or not write)
     if kind == 'quotations':
         from app.apps.crm.api.router import _get_record, _get_resource, _organization_id, _assert_record_visible
         organization = _organization_id(db, user)
@@ -63,8 +67,8 @@ def load(db, user, kind, ident, write=False):
         return value
     if kind == 'sales-orders':
         from app.apps.srm.api.router import get_sales_order_for_user
-        return get_sales_order_for_user(db, ident, user, include_removed=not write)
-    return record(db, DEFINITIONS[kind][0], ident, user, include_removed=not write)
+        return get_sales_order_for_user(db, ident, user, include_removed=include_removed or not write)
+    return record(db, DEFINITIONS[kind][0], ident, user, include_removed=include_removed or not write)
 
 
 def snapshot(db, kind, row):
@@ -103,13 +107,25 @@ def check_change(db, kind, row, data):
 
 
 def draft(row):
-    return str(row.status or '').lower() in {'draft', 'created', 'planned'}
+    return str(row.status or '').lower() in DRAFT_STATUSES
+
+
+def archived_draft_status(db, user, kind, row):
+    if kind not in RESTORABLE_KINDS or str(row.status).lower() not in {'deleted', 'archived'}:
+        return None
+    latest = db.query(SRMAuditLog).filter_by(
+        organization_id=tenant(user), entity_type=DEFINITIONS[kind][2], entity_id=row.id,
+    ).filter(SRMAuditLog.action.in_(['draft_removed', 'draft_restored'])).order_by(SRMAuditLog.id.desc()).first()
+    if latest is None or latest.action != 'draft_removed':
+        return None
+    status = (latest.before_json or {}).get('status')
+    return status if isinstance(status, str) and status.lower() in DRAFT_STATUSES else None
 
 
 def detail(db, user, kind, row):
     current = snapshot(db, kind, row)
     logs = db.query(SRMAuditLog).filter_by(organization_id=tenant(user), entity_type=DEFINITIONS[kind][2], entity_id=row.id).order_by(SRMAuditLog.id.desc()).limit(100).all()
-    return {'record': current, 'version': version(current), 'number': getattr(row, DEFINITIONS[kind][1]), 'editable': draft(row), 'removed':str(row.status).lower() in {'deleted','archived'}, 'history': [jsonable_encoder({'id': log.id, 'action': log.action, 'actor_id': log.actor_user_id, 'created_at': log.created_at, 'before': log.before_json, 'after': log.after_json, 'reason': (log.after_json or {}).get('reason')}) for log in logs]}
+    return {'record': current, 'version': version(current), 'number': getattr(row, DEFINITIONS[kind][1]), 'editable': draft(row), 'restorable': archived_draft_status(db, user, kind, row) is not None, 'removed':str(row.status).lower() in {'deleted','archived'}, 'history': [jsonable_encoder({'id': log.id, 'action': log.action, 'actor_id': log.actor_user_id, 'created_at': log.created_at, 'before': log.before_json, 'after': log.after_json, 'reason': (log.after_json or {}).get('reason')}) for log in logs]}
 
 
 @router.get('/documents/{kind}/{ident}')
@@ -344,6 +360,25 @@ def remove_document(kind: Kind, ident: int, data: DocumentAction, db: Session = 
     row.status = 'Deleted' if kind == 'quotations' else 'archived'
     if hasattr(row, 'deleted_at'):
         row.deleted_at = datetime.now(timezone.utc)
+    db.commit()
+    return detail(db, user, kind, row)
+
+
+@router.post('/documents/{kind}/{ident}/restore')
+def restore_document(kind: Kind, ident: int, data: DocumentAction, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    row = load(db, user, kind, ident, True, include_removed=True)
+    if previous_action(db, user, kind, row, data, 'draft_restored'):
+        return detail(db, user, kind, row)
+    check_change(db, kind, row, data)
+    restored_status = archived_draft_status(db, user, kind, row)
+    if restored_status is None:
+        raise HTTPException(409, 'Only archived drafts can be restored.')
+    before = snapshot(db, kind, row)
+    row.status = restored_status
+    if hasattr(row, 'deleted_at'):
+        row.deleted_at = None
+    db.flush()
+    audit(db, user, kind, row, 'draft_restored', before, snapshot(db, kind, row), data)
     db.commit()
     return detail(db, user, kind, row)
 

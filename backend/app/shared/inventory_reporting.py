@@ -94,7 +94,7 @@ def page_rows(db, query, filters):
     return {"items": [serialize(row._mapping) for row in rows], "total": total, "page": filters.page, "per_page": filters.per_page}
 
 
-PURCHASE = ("purchase_receipt", "stock_in")
+PURCHASE = ("grn_receipt", "purchase_receipt", "stock_in")
 PURCHASE_RETURN = ("purchase_return", "purchase_return_issue")
 SALE = ("delivery_note", "stock_out", "cogs_issue", "sales_order_issue", "pos_sale")
 SALE_RETURN = ("sales_return", "sales_return_receipt", "pos_return")
