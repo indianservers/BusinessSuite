@@ -75,6 +75,18 @@ def test_tc076_pos_totals_and_tax_are_server_authoritative(client, db, catalog):
     assert Decimal(str(response.json()['tax_amount'])) == Decimal('18')
 
 
+def test_pos_last_unit_uses_warehouse_cost(client, db, catalog):
+    response = sell(client, catalog, quantity=5)
+    assert response.status_code == 201, response.text
+    order = response.json()
+    assert Decimal(str(order['lines'][0]['unit_price'])) == Decimal('100')
+    warehouse_id, product_id = catalog[1], catalog[2][0]
+    movements = db.query(SRMInventoryMovement).filter_by(product_id=product_id, warehouse_id=warehouse_id).all()
+    issue = next(row for row in movements if row.movement_type == 'pos_sale')
+    assert (issue.quantity_out, issue.rate, issue.value) == (Decimal('5'), Decimal('40'), Decimal('200'))
+    assert sum(row.value if row.quantity_in else -row.value for row in movements) == 0
+
+
 def test_tc060_service_does_not_move_stock(client, db, catalog):
     before = db.query(SRMInventoryMovement).count()
     response = sell(client, catalog, index=1, service_type='product')

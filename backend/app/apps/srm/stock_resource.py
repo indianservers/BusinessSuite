@@ -111,7 +111,7 @@ def _plan(db,actor,lines,currency):
         _native_branch(db,table.name,ident,company,branch)
     balance=SRMInventoryBalance.__table__;balances={}
     for key,total in sorted(requirements.items()):
-        row=db.connection().execute(select(balance.c.id,balance.c.quantity).where(
+        row=db.connection().execute(select(balance.c.id,balance.c.quantity,balance.c.average_cost).where(
             balance.c.organization_id==company,balance.c.product_id==key[0],balance.c.warehouse_id==key[1]).with_for_update()).first()
         if not row or Decimal(row.quantity or 0)<total:fail('Insufficient eligible stock for this cart',409)
         # A canonical resource must never be adopted from a private balance row.
@@ -119,7 +119,7 @@ def _plan(db,actor,lines,currency):
         anchor=PackRecordOwnership.__table__
         if db.connection().scalar(select(anchor.c.id).where(anchor.c.resource_table==balance.name,anchor.c.resource_key==str(row.id))):
             fail('Canonical stock balance has an unsupported private ownership marker')
-        balances[key]=(row.id,Decimal(row.quantity or 0),total)
+        balances[key]=(row.id,Decimal(row.quantity or 0),total,Decimal(row.average_cost or 0))
     if _authority(db,actor)!=(company,branch,scope):fail('Sale stock authority changed')
     if scope.pack_key=='pharma':
         from app.business_packs.pharma.fefo import plan
@@ -165,14 +165,14 @@ def issue_for_order(order,db,actor):
         from app.business_packs.pharma.fefo import plan
         lot_plan=plan(db,scope,selected,consume=True)
     balance=SRMInventoryBalance.__table__
-    for key,(ident,available,total) in balances.items():
+    for key,(ident,available,total,_) in balances.items():
         result=db.connection().execute(balance.update().where(balance.c.id==ident,balance.c.organization_id==company,
             balance.c.product_id==key[0],balance.c.warehouse_id==key[1],balance.c.quantity==available).values(quantity=available-total))
         if result.rowcount!=1:fail('Canonical stock changed; retry the cart',409)
     movements=[]
     from app.apps.srm.services.commercial_numbering import reserve_number
     for line,key,product,quantity in selected:
-        rate=Decimal(line.unit_price)
+        rate=balances[key][3]
         movement=SRMInventoryMovement(organization_id=company,
             movement_number=reserve_number(db,SRMInventoryMovement,'INV','movement_number',company,actor=actor),
             movement_type='pos_sale',movement_date=date.today(),product_id=key[0],warehouse_id=key[1],

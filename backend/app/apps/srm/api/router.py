@@ -926,7 +926,7 @@ def _issue_inventory_for_sales_order(db: Session, order: SRMSalesOrder, user: Us
         if not balance:
             raise HTTPException(status_code=409, detail=f"No stock balance found for {product.item_name}")
         balance.quantity = available - requested
-        rate = line.unit_price if is_pos else line.unit_price or product.sales_rate or 0
+        rate = _decimal(balance.average_cost) if is_pos else line.unit_price or product.sales_rate or 0
         movement = SRMInventoryMovement(
             organization_id=order.organization_id,
             movement_number=_next_number(db, SRMInventoryMovement, "INV", "movement_number", order.organization_id, actor=user),
