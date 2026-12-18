@@ -97,3 +97,30 @@ def test_project_clone_and_recurrence_preserve_custom_columns(client,db,company)
  copied_local=next(f for f in fields if f["name"]=="Client reference");assert copied_local["id"]!=local["id"] and copied_local["project_id"]==clone["id"]
  fields=client.get(BASE+f"/projects/{clone['id']}/field-values",headers=h[0]).json()["fields"]
  assert fields[0]["value"]=="2025-26"
+
+
+def test_project_field_roles(client, db, company):
+    headers, workspace, project = company
+    root = BASE + f"/projects/{project['id']}"
+    member = db.query(PMSWorkspaceMember).filter_by(workspace_id=workspace.id,role="Member").one()
+    result = client.post(root+"/custom-fields",headers=headers[0],json={"name":"Cost","field_type":"text"})
+    assert result.status_code==201,result.text
+    fid = str(result.json()["id"])
+    task=client.post(root+"/tasks",headers=headers[0],json={"title":"Review","task_key":"AUTO","custom_fields":{fid:"private"}}).json()
+    url=BASE+f"/tasks/{task['id']}/custom-fields"
+    policy={"version":0,"restricted":[int(fid)],"roles":[]}
+    def save():
+        return client.put(root+"/field-roles",headers=headers[0],json=policy)
+    assert client.put(root+"/field-roles",headers=headers[1],json=policy).status_code==403
+    assert save().status_code==200
+    assert client.get(root+"/field-roles",headers=headers[0]).json()["members"]
+    assert save().status_code==409
+    assert client.get(url,headers=headers[1]).json()["fields"]==[]
+    policy.update(version=1,roles=[dict(name="Auditor",members=[member.user_id],permissions={fid:"read"})])
+    assert save().status_code==200
+    assert client.get(url,headers=headers[1]).json()["fields"][0]["value"]=="private"
+    assert client.put(url+"/"+fid,headers=headers[1],json={"value":"change"}).status_code==403
+    policy["version"]=2
+    policy["roles"][0]["permissions"][fid]="edit"
+    assert save().status_code==200
+    assert client.put(url+"/"+fid,headers=headers[1],json={"value":"change"}).status_code==200

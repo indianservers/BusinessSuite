@@ -38,6 +38,7 @@ class CalendarSpec(BaseModel):
 class PlanInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     level_resources: bool = False
+    required_skills: dict[int,str] = Field(default_factory=dict,max_length=200)
     calendar: CalendarSpec | None = None
     task_id: int | None = Field(default=None, gt=0)
     start_date: date | None = None
@@ -162,12 +163,19 @@ def calculate(tasks, deps, calendar, moved=None):
 
 
 def _plan(db, project, tasks, deps, calendar, data, revision, user):
+    if data.required_skills and (not data.level_resources or any(not name.strip() or len(name)>100 for name in data.required_skills.values())):
+        raise HTTPException(422,"Skill matching requires resource leveling and a valid skill name")
     plan = calculate(tasks, deps, calendar, data)
     if data.level_resources:
-        from .resource_leveling import resource_inputs, level
-        capacities, resource_revision = resource_inputs(db, project, tasks, calendar, data, user)
-        revision = hashlib.sha256((revision + resource_revision).encode()).hexdigest()
-        plan = level(tasks, deps, calendar, data, capacities, plan)
+        from .resource_leveling import resource_inputs, level, skill_pool
+        pool=skill_pool(db,project,tasks,data.required_skills)
+        capacities, resource_revision = resource_inputs(db, project, tasks, calendar, data, user,pool)
+        proposal=data.model_dump(mode="json",exclude={"expected_revision"})
+        revision = hashlib.sha256((revision + resource_revision + json.dumps(proposal,sort_keys=True)).encode()).hexdigest()
+        plan = level(tasks, deps, calendar, data, capacities, plan,pool)
+        for row in plan["tasks"]:
+            if row.get("suggested_user_id"):
+                row["suggested_name"]=db.get(User,row["suggested_user_id"]).email
     return plan, revision
 
 
@@ -238,6 +246,9 @@ def apply_operation(project_id, data, db, user, *, commit=True):
     from .api.router import _record_activity, _broadcast_realtime
     for change in plan["changes"]:
         task = lookup[change["id"]]
+        if change.get("suggested_user_id"):
+            task.assignee_user_id=change["suggested_user_id"]
+            task.assignee_user_ids=[task.assignee_user_id]
         task.start_date = date.fromisoformat(change["start_date"]); task.due_date = date.fromisoformat(change["due_date"])
         _record_activity(db, project.id, user, "schedule.changed", "task", task.id, f"Applied {'resource' if data.level_resources else 'dependency'} plan to {task.task_key}", task_id=task.id, metadata=change)
     state["calendar"] = calendar.model_dump(mode="json")

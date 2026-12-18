@@ -9,12 +9,10 @@ def dec(value):
     return Decimal(str(value or 0))
 
 
-def prepare(db, company, item, movement, warehouse, quantity_out, requested_rate):
+def prepare(db, company, item, movement, warehouse, quantity_out, requested_rate, raw):
     method = item.valuation_method or "weighted_average"
-    if method not in {"weighted_average", "fifo"}:
-        raise HTTPException(422, "This costing method requires identification data not supported by this stock document")
-    if method == "fifo" and movement.movement_type in {"stock_transfer", "purchase_return", "sales_return"}:
-        raise HTTPException(422, "FIFO transfers and returns require original receipt-layer provenance; this document cannot preserve it")
+    if method == "weighted_average" and (raw.get("original_line_id") or raw.get("tracking_code")):
+        raise HTTPException(422, "Weighted average items do not use tracked cost allocations")
     layers = db.query(Layer).join(Movement, Movement.id == Layer.movement_id).filter(Layer.company_id == company, Movement.company_id == company, Layer.stock_item_id == item.id, Layer.remaining_quantity > 0, or_(Movement.status == "posted", Movement.id == movement.id)).order_by(Movement.movement_date, Layer.id).with_for_update().all()
     ledger_quantity, ledger_value = db.query(func.coalesce(func.sum(Line.quantity_in - Line.quantity_out), 0), func.coalesce(func.sum(case((Line.quantity_in > 0, Line.value), else_=-Line.value)), 0)).join(Movement, Movement.id == Line.movement_id).filter(Line.company_id == company, Movement.company_id == company, Line.stock_item_id == item.id, or_(Movement.status == "posted", Movement.id == movement.id)).one()
     if dec(ledger_quantity) != dec(item.current_quantity):
@@ -27,32 +25,27 @@ def prepare(db, company, item, movement, warehouse, quantity_out, requested_rate
         raise HTTPException(409, "Stock value cache and posted costs disagree. Investigate before posting.")
     layer_value = sum((dec(layer.remaining_value) for layer in layers), Decimal(0))
     complete = sum((dec(layer.remaining_quantity) for layer in layers), Decimal(0)) == max(dec(item.current_quantity), Decimal(0)) and abs(layer_value - max(dec(ledger_value), Decimal(0))) <= Decimal("0.01")
-    if method == "fifo" and (not complete or any(layer.valuation_method != "fifo" for layer in layers)):
-        raise HTTPException(409, "FIFO receipt layers do not reconcile with stock. Investigate existing layers before posting; no history was changed.")
+    if method != "weighted_average" and (not complete or any(layer.valuation_method != method for layer in layers)):
+        raise HTTPException(409, "Receipt layers do not reconcile with stock. Investigate existing layers before posting; no history was changed.")
     old_value = dec(ledger_value)
     rate = (dec(requested_rate) if requested_rate is not None else dec(item.average_cost)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
     cost = None
+    if method != "weighted_average":
+        from .layer_costs import plan
+        parts = plan(db, company, item.id, method, movement, layers, warehouse, raw, rate)
+        cost = sum(part.amount for part in parts)
+        rate = cost / sum(part.quantity for part in parts)
+        return method, parts, complete, old_value, rate, cost
     if quantity_out:
         rate = old_value / dec(item.current_quantity) if item.current_quantity else dec(item.average_cost)
-        if method == "fifo":
-            needed, cost = dec(quantity_out), Decimal(0)
-            for layer in layers:
-                if layer.warehouse_id != warehouse:
-                    continue
-                take = min(needed, dec(layer.remaining_quantity))
-                cost += dec(layer.remaining_value) if take == dec(layer.remaining_quantity) else min(dec(layer.remaining_value), (take * dec(layer.unit_cost)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-                needed -= take
-                if not needed:
-                    break
-            if needed:
-                raise HTTPException(409, "FIFO receipt layers do not cover the selected warehouse issue")
-            cost = cost.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            rate = cost / dec(quantity_out)
     return method, layers, complete, old_value, rate, cost
 
 
 def maintain(db, company, item, movement, line, layers, complete, method):
     """Never retrofit inconsistent legacy layers to make a report agree."""
+    if method != "weighted_average":
+        from .layer_costs import persist
+        return persist(db, company, item.id, movement, line, layers, method)
     if not complete:
         if line.quantity_in:
             db.add(Layer(company_id=company, stock_item_id=item.id, warehouse_id=line.warehouse_id, movement_id=movement.id, movement_line_id=line.id, valuation_method=method, quantity=line.quantity_in, unit_cost=line.rate, layer_value=line.value, remaining_quantity=line.quantity_in, remaining_value=line.value))
@@ -63,11 +56,8 @@ def maintain(db, company, item, movement, line, layers, complete, method):
             continue
         previous_quantity = dec(layer.remaining_quantity)
         take = min(remaining, previous_quantity)
-        allocated_value = dec(layer.remaining_value) if take == previous_quantity else min(dec(layer.remaining_value), (take * dec(layer.unit_cost)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
         layer.remaining_quantity = previous_quantity - take
         remaining -= take
-        if method == "fifo":
-            layer.remaining_value = dec(layer.remaining_value) - allocated_value
         if not remaining:
             break
     if line.quantity_in:

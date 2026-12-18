@@ -12,13 +12,14 @@ from tests.srm_test_utils import seed_invoice_parties
     ("bank_transfer", "BANK-DEFAULT"),
     ("card", "BANK-DEFAULT"),
     ("upi", "BANK-DEFAULT"),
+    ("wallet", "BANK-DEFAULT"),
 ])
 def test_receipt_posts_to_payment_ledger_and_replay_creates_no_entries(
     client, db, superuser_headers, method, expected_code
 ):
     seed_invoice_parties(db, (702,))
     created = client.post("/api/v1/srm/receipts", headers=superuser_headers,
-                          json={"customer_id": 702, "amount": 100, "payment_method": method})
+                          json={"customer_id": 702, "amount": 100, "payment_method": method,"reference_number":"W123"})
     assert created.status_code == 201, created.text
     receipt_id = created.json()["id"]
     confirmed = client.post(f"/api/v1/srm/receipts/{receipt_id}/confirm", headers=superuser_headers)

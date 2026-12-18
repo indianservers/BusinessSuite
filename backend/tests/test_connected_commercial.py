@@ -834,3 +834,64 @@ def test_pms_task_access_does_not_expose_srm_commercial_payload(
         ).status_code
         == 403
     )
+
+
+def test_three_decimal_billing_and_receipt(client,db,superuser_headers):
+    buyer,contact,p,team=setup_business(db)
+    root=f"/api/v1/project-management/projects/{p.id}"
+    h=superuser_headers
+    linked=client.put(root+"/commercial",headers=h,json=dict(customer_id=buyer.id,contact_id=contact.id,seller_id=1,team_id=team.id,currency="KWD"))
+    assert linked.status_code==200,linked.text
+    draft=client.post(root+"/invoices",headers=h,json=dict(request_id=str(uuid4()),lines=[dict(description="Consulting",quantity=3,unit_price="1.005",tax_amount="0.002")]))
+    assert draft.status_code==201,draft.text
+    i=draft.json()["id"]
+    db.expire_all()
+    assert db.get(SRMInvoice,i).total_amount==Decimal("3.017")
+    assert client.post(f"/api/v1/srm/invoices/{i}/approve",headers=h).status_code==200
+    url="/api/v1/srm/receipts"
+    assert client.post(url,headers=h,json=dict(customer_id=buyer.id,amount="1.001",currency="INR")).status_code==422
+    receipt=client.post(url,headers=h,json=dict(customer_id=buyer.id,amount="1.001",currency="KWD"))
+    assert receipt.status_code==201,receipt.text
+    result=client.post(url+f"/{receipt.json()['id']}/allocate",headers=h,json=dict(invoice_id=i,amount="1.001"))
+    assert result.status_code==200,result.text
+    db.expire_all()
+    assert db.get(SRMInvoice,i).balance_amount==Decimal("2.016")
+    from app.apps.fam.models import FAMCompanyFinancialSettings,FAMBillAllocation
+    client.get("/api/v1/fam/settings",headers=h)
+    settings=db.query(FAMCompanyFinancialSettings).filter_by(company_id=1).first()
+    if not settings:
+        settings=FAMCompanyFinancialSettings(company_id=1)
+        db.add(settings)
+    settings.base_currency="KWD"
+    settings.decimal_places=3
+    db.commit()
+    allocation=result.json()["allocation"]["id"]
+    response=client.post(f"/api/v1/fam/integrations/srm/post-allocation/{allocation}",headers=h)
+    assert response.status_code==200,response.text
+    db.expire_all()
+    assert db.query(FAMBillAllocation).one().allocated_amount==Decimal("1.001")
+
+
+def test_rebill_posted_expense_once(client,db,superuser_headers):
+    from tests.fam_test_utils import ledger_by_nature
+    buyer,contact,p,team=setup_business(db)
+    h=superuser_headers
+    link(client,h,buyer,contact,p,team)
+    root=f"/api/v1/project-management/projects/{p.id}"
+    expense=ledger_by_nature(client,h,"expense")
+    liability=ledger_by_nature(client,h,"liability")
+    created=client.post("/api/v1/fam/expenses",headers=h,json=dict(claim_number="EXP-21",claimant_name="Test",claim_date="2026-06-06",payable_ledger_id=liability["id"],lines=[dict(expense_ledger_id=expense["id"],description="Travel",taxable_value=500,gst_amount=90)]))
+    assert created.status_code==201,created.text
+    cid=created.json()["id"]
+    approval=root+f"/billing/expenses/{cid}"
+    assert client.post(approval,headers=h).status_code==404
+    assert client.post(f"/api/v1/fam/expenses/{cid}/post",headers=h).status_code==200
+    approved=client.post(approval,headers=h)
+    assert approved.status_code==200,approved.text
+    assert client.get(root+"/billing/sources",headers=h).json()["expenses"][0]["id"]==cid
+    data=dict(request_id=str(uuid4()),expense_ids=[cid])
+    result=client.post(root+"/invoices",headers=h,json=data)
+    assert result.status_code==201,result.text
+    assert result.json()["total_amount"]==590
+    assert client.post(root+"/invoices",headers=h,json=data).json()["id"]==result.json()["id"]
+    assert client.post(root+"/invoices",headers=h,json={**data,"request_id":str(uuid4())}).status_code==409

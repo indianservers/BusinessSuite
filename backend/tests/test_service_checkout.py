@@ -446,3 +446,37 @@ def test_checkout_reserves_optional_room_and_rejects_conflicting_reuse(db, scena
         with pytest.raises(HTTPException) as conflict:
             checkout(retry, db, user)
         assert conflict.value.status_code == 409
+
+
+def test_wallet_split_replay(db,scenario):
+    from app.apps.srm.service_checkout_schemas import PaymentInput
+    user,branch,catalog,basket=scenario
+    data=basket()
+    with pytest.raises(ValueError):
+        PaymentInput(payment_key=uuid4(),method="wallet",amount="50")
+    data.payments[1]=PaymentInput(payment_key=uuid4(),method="wallet",amount="50",reference="WAL-123")
+    with native_writer(db,user,branch):
+        result=checkout(data,db,user)
+        assert result==checkout(data,db,user)
+    from app.apps.srm.service_checkout_register import group_register_cash
+    with native_writer(db,user,branch):
+        session=db.get(SRMPOSSession,data.pos_session_id)
+        totals=group_register_cash(db,session,db.query(SRMSalesOrder).all())
+        assert totals["cash_received"]==100
+        assert totals["wallet_by_currency"]=={data.currency:50}
+    assert db.query(SRMReceipt).filter_by(payment_method="wallet",reference_number="WAL-123").one().amount==50
+
+
+def test_wallet_refund_matches_allocated_receipt(db,scenario):
+    from app.apps.srm.service_checkout_schemas import PaymentInput
+    from app.apps.srm.schemas import SRMPOSReturnCreate
+    from app.apps.srm.api.router import _create_pos_return
+    user,branch,catalog,basket=scenario
+    data=basket()
+    data.payments=[PaymentInput(payment_key=uuid4(),method="wallet",amount="118",reference="WAL-14")]
+    with native_writer(db,user,branch):
+        result=checkout(data,db,user)
+        payload=SRMPOSReturnCreate(sales_order_id=result["sales_order_id"],refund_method="wallet",metadata_json={"wallet_reference":"R-14"},lines=[dict(product_id=catalog[2][0],quantity=1,restock=False)])
+        returned=_create_pos_return(payload,db,user)
+        assert returned["refund_method"]=="wallet"
+        assert Decimal(str(returned["refund_amount"]))==118

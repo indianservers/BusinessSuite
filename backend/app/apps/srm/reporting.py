@@ -99,7 +99,8 @@ def resolved(db, user, filters, *, allow_pack=False):
 
 
 def money(value):
-    return str(Decimal(str(value or 0)).quantize(Decimal('.01')))
+    amount=Decimal(str(value or 0))
+    return format(amount,'.3f' if amount!=amount.quantize(Decimal('.01')) else '.2f')
 
 
 def number(value):

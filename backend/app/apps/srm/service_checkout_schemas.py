@@ -60,9 +60,18 @@ class CheckoutLineInput(Strict):
 
 class PaymentInput(Strict):
     payment_key: UUID
-    method: Literal['cash','card','bank_transfer','upi']
+    method: Literal['cash','card','bank_transfer','upi','wallet']
     amount: Decimal = Field(gt=0,max_digits=14,decimal_places=2,allow_inf_nan=False)
     reference: str | None = Field(default=None,max_length=160)
+
+    @model_validator(mode="after")
+    def wallet_reference(self):
+        if self.method=="wallet":
+            if not self.reference or not self.reference.strip():
+                raise ValueError("Enter the wallet transaction reference")
+            self.reference=self.reference.strip()
+        return self
+
 
 class CheckoutInput(Strict):
     buyer_mode: Literal['registered','anonymous_cash'] = 'registered'

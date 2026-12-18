@@ -304,7 +304,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
     super.initState();
     _refreshUnread();
     _refreshFavorites();
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    if (_supportsLocalSync) {
       _syncTimer = Timer.periodic(
         const Duration(seconds: 20),
         (_) => _syncEdits(_access),
@@ -329,14 +329,16 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
     super.dispose();
   }
 
+  bool get _supportsLocalSync =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   String? _localScope(Json access) {
     final controller = widget.controller;
     final id = controller.user?.id;
     final company = access['companyId'];
-    if (id == null ||
-        company == null ||
-        kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.android) {
+    if (id == null || company == null || !_supportsLocalSync) {
       return null;
     }
     return jsonEncode([controller.api.dio.options.baseUrl, id, company]);

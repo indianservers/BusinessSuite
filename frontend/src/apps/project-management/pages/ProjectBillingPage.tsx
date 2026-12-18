@@ -252,6 +252,11 @@ function BillingWorkspace({ projectId }: { projectId: number }) {
       read(`/project-management/projects/${projectId}/billing/sources`),
     enabled: !!billing.data?.can_create,
   });
+  const [claim,setClaim]=useState("");
+  const approveExpense=useMutation({
+    mutationFn:()=>api.post(`/project-management/projects/${projectId}/billing/expenses/${Number(claim)}`),
+    onSuccess:()=>{setClaim("");void sources.refetch()}
+  });
   const draftKey = `businesssuite-project-invoice-${uid}-${projectId}`;
   const [draft, setDraft] = useState<Row>(() => {
     try {
@@ -437,7 +442,7 @@ function BillingWorkspace({ projectId }: { projectId: number }) {
                     id="hourly-rate"
                     type="number"
                     min="0"
-                    step=".01"
+                    step={["KWD","BHD","OMR"].includes(data.commercial?.currency)?".001":".01"}
                     value={draft.hourly_rate}
                     onChange={(e) =>
                       change({ ...draft, hourly_rate: Number(e.target.value) })
@@ -487,6 +492,14 @@ function BillingWorkspace({ projectId }: { projectId: number }) {
                   <p>{sources.data?.policy}</p>
                 </details>
                 <details>
+                  <summary>Rebill posted expenses</summary>
+                  <p>Finance managers can approve a posted claim for this customer at its full amount in the company currency. Drafting reserves it immediately.</p>
+                  <label>Finance claim ID<Input type="number" min={1} value={claim} onChange={e=>setClaim(e.target.value)}/></label>
+                  <Button type="button" disabled={!Number(claim)||approveExpense.isPending} onClick={()=>approveExpense.mutate()}>Approve for this project</Button>
+                  {approveExpense.isError&&<p role="alert">Check finance permissions, claim status, seller and currency.</p>}
+                  {(sources.data?.expenses||[]).map((item:Row)=><label className="block" key={item.id}><input type="checkbox" checked={(draft.expense_ids||[]).includes(item.id)} onChange={e=>change({...draft,expense_ids:e.target.checked?[...(draft.expense_ids||[]),item.id]:draft.expense_ids.filter((id:number)=>id!==item.id)})}/> {item.number} · {data.commercial?.currency} {item.amount}</label>)}
+                </details>
+                <details>
                   <summary>Bill approved milestones</summary>
                   {(sources.data?.milestones || []).map((m: Row) => (
                     <label key={m.id} className="block py-2">
@@ -519,7 +532,7 @@ function BillingWorkspace({ projectId }: { projectId: number }) {
                         Number(l.tax_amount),
                       0,
                     )
-                    .toFixed(2)}
+                    .toFixed(["KWD","BHD","OMR"].includes(data.commercial?.currency)?3:2)}
                   . Saved totals are calculated by the server.
                 </p>
                 <Button

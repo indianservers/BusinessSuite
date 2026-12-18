@@ -15,7 +15,8 @@ ZERO = Decimal('0')
 
 
 def money(value):
-    return str(Decimal(value or 0).quantize(Decimal('.01')))
+    amount=Decimal(value or 0)
+    return format(amount,'.3f' if amount!=amount.quantize(Decimal('.01')) else '.2f')
 
 
 def statement(db, company_id, report, from_date=None, to_date=None):

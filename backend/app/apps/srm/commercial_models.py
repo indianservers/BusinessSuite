@@ -203,3 +203,13 @@ class ReceiptContext(Base):
     request_id = Column(String(64))
     reversed_at = Column(DateTime(timezone=True))
     reversal_reason = Column(String(500))
+
+
+class ProjectExpense(Base):
+    __tablename__ = "business_project_expenses"
+    claim_id = Column(Integer,ForeignKey("fam_expense_claims.id"),primary_key=True)
+    project_id = Column(Integer,ForeignKey("pms_projects.id"),nullable=False,index=True)
+    customer_id = Column(Integer,ForeignKey("crm_companies.id"),nullable=False)
+    approved_by = Column(Integer,ForeignKey("users.id"),nullable=False)
+    approved_at = Column(DateTime(timezone=True),server_default=func.now())
+    invoice_id = Column(Integer,ForeignKey("srm_invoices.id"))

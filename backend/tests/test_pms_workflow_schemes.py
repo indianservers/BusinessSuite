@@ -153,3 +153,20 @@ def test_workflow_browser_with_disposable_api(client, db):
         "WORKFLOW_TEST_TOKEN": oh["Authorization"].split(" ", 1)[1],
         "WORKFLOW_TEST_PROJECT": str(pid), "WORKFLOW_TEST_TASK": str(tid),
         "WORKFLOW_TEST_ASSIGNEE": str(member.id), "WORKFLOW_TEST_BUG_TASK": str(bug_tid)})
+
+
+def test_custom_workflow_draft_and_publication(client,db):
+    _,pid,_,oh,_,_,mh,_,_=setup_workspace(client,db)
+    path=f"{BASE}/projects/{pid}/workflow-scheme"
+    tid=task(client,pid,oh)
+    data={**policy(),"custom_statuses":["Proofing"],"transitions":[
+        {"source":"To Do","target":"Proofing"},{"source":"Proofing","target":"Done"}]}
+    response=client.put(path+"/draft",headers=oh,json=data)
+    assert response.status_code==200,response.text
+    assert client.get(path,headers=mh).json()["enabled"] is False
+    assert client.get(path+"/draft",headers=mh).status_code==403
+    assert client.put(path,headers=oh,json=data).status_code==200
+    assert client.get(path+"/draft",headers=oh).json() is None
+    response=client.patch(f"{BASE}/tasks/{tid}",headers=mh,json={"status":"Proofing"})
+    assert response.status_code==200,response.text
+    assert client.put(path,headers=oh,json={**policy(),"revision":1}).status_code==409

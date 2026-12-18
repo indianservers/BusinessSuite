@@ -183,7 +183,9 @@ class Engine:
             rows = [r for r in rows if r.id in tagged]
         if filters.custom_field_id and source == "tasks":
             field = self.db.get(PMSCustomField, filters.custom_field_id)
-            if not field or field.project_id not in self.ids:
+            from .custom_fields import field_access, PMSProject
+            if (not field or field.project_id not in self.ids or
+                    field_access(self.db, self.db.get(PMSProject,field.project_id),self.user).get(field.id)=="hidden"):
                 rows = []
             else:
                 values = (

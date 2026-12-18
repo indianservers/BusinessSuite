@@ -502,7 +502,7 @@ class InventoryItemPayload(FAMBaseSchema):
     grni_ledger_id: int | None = None
     cost_center_id: int | None = None
     branch_id: int | None = None
-    valuation_method: Literal["weighted_average"] = "weighted_average"
+    valuation_method: Literal["weighted_average", "fifo", "batch", "serial"] = "weighted_average"
     barcode: str | None = None
     description: str | None = None
     hsn_code: str | None = None
@@ -527,6 +527,7 @@ class InventoryItemPayload(FAMBaseSchema):
 
 
 class InventoryOpeningPayload(FAMBaseSchema):
+    tracking_code: str | None = Field(None,max_length=100)
     opening_number: str | None = None
     opening_date: date
     stock_item_id: int
@@ -537,6 +538,8 @@ class InventoryOpeningPayload(FAMBaseSchema):
 
 
 class StockMovementLinePayload(FAMBaseSchema):
+    original_line_id: int | None = Field(None, gt=0)
+    tracking_code: str | None = Field(None, max_length=100)
     stock_item_id: int
     warehouse_id: int
     quantity_in: Decimal = Field(default=Decimal("0"), ge=0)
@@ -564,6 +567,7 @@ class StockMovementPayload(FAMBaseSchema):
 
 
 class StockTransferLinePayload(FAMBaseSchema):
+    tracking_code: str | None = Field(None, max_length=100)
     stock_item_id: int
     quantity: Decimal = Field(gt=0)
     rate: Decimal = Field(default=Decimal("0"), ge=0)
@@ -580,6 +584,7 @@ class StockTransferPayload(FAMBaseSchema):
 
 
 class StockAdjustmentLinePayload(FAMBaseSchema):
+    tracking_code: str | None = Field(None,max_length=100)
     stock_item_id: int
     quantity_in: Decimal = Field(default=Decimal("0"), ge=0)
     quantity_out: Decimal = Field(default=Decimal("0"), ge=0)

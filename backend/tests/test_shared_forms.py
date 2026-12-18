@@ -447,6 +447,8 @@ def test_task_adapter_atomic_creation_and_replay(setup):
     r = c.get(f'/forms/{f["id"]}/responses').json()["items"][0]
     assert r["task_id"] is not None
     assert db.get(PMSTask, r["task_id"]).priority == "High"
+    from datetime import date,timedelta
+    assert db.get(PMSTask,r["task_id"]).due_date==date.today()+timedelta(days=2)
     owner.is_superuser = False
     db.commit()
     # Revoking owner access must not let an anonymous response create a task.

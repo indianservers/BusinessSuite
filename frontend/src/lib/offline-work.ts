@@ -188,6 +188,9 @@ export async function flushOfflineWork() {
 }
 
 export function installOfflineWork() {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void flushOfflineWork();
+  });
   window.addEventListener("online", () => void flushOfflineWork());
   window.addEventListener("focus", () => void flushOfflineWork());
   window.setInterval(() => void flushOfflineWork(), 5000);

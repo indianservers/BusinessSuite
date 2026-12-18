@@ -33,6 +33,8 @@ function ReturnForm({ scope }: { scope: string }) {
   const [quantity, setQuantity] = useState("1");
   const [condition, setCondition] = useState("sellable"), [restock, setRestock] = useState(true);
   const [method, setMethod] = useState("cash"), [reason, setReason] = useState("");
+  const [walletReference,setWalletReference]=useState("");
+  const wallet=method.trim().toLowerCase()==="wallet";
   const [submitted, setSubmitted] = useState(false), [error, setError] = useState("");
   const term = useDebounced(search);
   const sales = useInfiniteQuery({ queryKey: ["srm", "return-sale-options", scope, term], initialPageParam: 1, retry: false,
@@ -50,7 +52,7 @@ function ReturnForm({ scope }: { scope: string }) {
   const resetLine = () => { setLineId(""); setQuantity("1"); setCondition("sellable"); setRestock(true); setError(""); };
   const create = useMutation({ mutationFn: () => {
     if (!owns() || !sale || !selectedLine) throw new Error("The sales context changed. Reopen this form.");
-    return srmApi.createPosReturn({ sales_order_id: sale.id, refund_method: method.trim(), reason: reason.trim() || undefined, lines: [{ sales_order_line_id: selectedLine.id, product_id: selectedLine.product_id || undefined, quantity: Number(quantity), restock: condition === "sellable" && restock, condition }] });
+    return srmApi.createPosReturn({ sales_order_id: sale.id, refund_method: method.trim(), ...(wallet?{metadata_json:{wallet_reference:walletReference.trim()}}:{}), reason: reason.trim() || undefined, lines: [{ sales_order_line_id: selectedLine.id, product_id: selectedLine.product_id || undefined, quantity: Number(quantity), restock: condition === "sellable" && restock, condition }] });
   }, onSuccess: result => {
     if (!owns()) return;
     toast({ title: "POS return created" }); setSale(undefined); resetLine(); setSearch(""); setReason(""); setSubmitted(false);
@@ -63,7 +65,9 @@ function ReturnForm({ scope }: { scope: string }) {
         <label className="grid gap-1 text-sm">Sale line<NativeSelect aria-label="Sale line" aria-invalid={submitted && !!errors.line} value={lineId} onChange={event => { setLineId(event.target.value); setQuantity("1"); setError(""); }}><option value="">Choose sale line</option>{lines.map((line, index) => <option key={String(line.id)} value={String(line.id)}>{index + 1}. {String(line.description || line.item_code || "Sale item")} · {String(line.returnable_quantity)} returnable · {String(line.unit_price)} {String(sale?.currency || "")}</option>)}</NativeSelect>{submitted && errors.line && <span role="alert" className="text-destructive">{errors.line}</span>}</label>
         {sale && !lines.length && <p role="status">This sale has no remaining returnable lines.</p>}
         <label className="grid gap-1 text-sm">Return quantity<Input aria-label="Return quantity" inputMode="decimal" aria-invalid={submitted && !!errors.quantity} value={quantity} onChange={event => setQuantity(event.target.value)} />{submitted && errors.quantity && <span role="alert" className="text-destructive">{errors.quantity}</span>}</label>
-        <label className="grid gap-1 text-sm">Refund method<Input aria-label="Refund method" value={method} onChange={event => setMethod(event.target.value)} />{submitted && errors.method && <span role="alert" className="text-destructive">{errors.method}</span>}</label>
+        {wallet&&<label className="grid gap-1 text-sm">Wallet refund confirmation<Input required maxLength={160} value={walletReference} onChange={e=>setWalletReference(e.target.value)}/>Record only a refund confirmed by the wallet provider.</label>}
+        <datalist id="return-methods">{["cash","card","upi","wallet"].map(m=><option key={m} value={m}/>)}</datalist>
+        <label className="grid gap-1 text-sm">Refund method<Input list="return-methods" aria-label="Refund method" value={method} onChange={event => setMethod(event.target.value)} />{submitted && errors.method && <span role="alert" className="text-destructive">{errors.method}</span>}</label>
         <label className="grid gap-1 text-sm">Reason (optional)<Input aria-label="Reason" value={reason} onChange={event => setReason(event.target.value)} /></label>
         <label className="grid gap-1 text-sm">Return condition<NativeSelect aria-label="Return condition" value={condition} onChange={event => { setCondition(event.target.value); setRestock(false); }}><option value="sellable">Sellable</option><option value="damaged">Damaged</option><option value="not_returned">Goods not returned / service refund</option></NativeSelect></label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={restock && condition === "sellable"} disabled={condition !== "sellable"} onChange={event => setRestock(event.target.checked)} />Add returned goods to sellable stock</label>

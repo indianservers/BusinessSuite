@@ -9,7 +9,33 @@ from fastapi import HTTPException
 TERMINAL = {"Done", "Completed", "Cancelled", "Canceled", "Closed"}
 
 
-def resource_inputs(db, project, tasks, calendar, moved, actor):
+def skill_pool(db, project, tasks, requirements):
+    """Only unassigned work can receive a suggested owner."""
+    if not requirements:
+        return {}
+    from .models import PMSWorkspaceMember
+    from .automations import _eligible_assignee
+    from app.models.employee import Employee, EmployeeSkill
+    available = {t.id for t in tasks if t.status not in TERMINAL and not t.assignee_user_ids}
+    if not project.workspace_id or not set(requirements)<=available:
+        raise HTTPException(422,"Select unassigned active workspace tasks for skill matching")
+    members=db.query(PMSWorkspaceMember.user_id).filter(
+        PMSWorkspaceMember.workspace_id==project.workspace_id,PMSWorkspaceMember.role!="Guest")
+    skills=defaultdict(set)
+    for uid,name in db.query(Employee.user_id,EmployeeSkill.skill_name).join(
+        EmployeeSkill,EmployeeSkill.employee_id==Employee.id).filter(
+            Employee.deleted_at.is_(None),Employee.status=="Active",Employee.user_id.in_(members)):
+        skills[name.strip().casefold()].add(uid)
+    pool={}
+    for tid,label in requirements.items():
+        candidates=skills[label.strip().casefold()]
+        pool[tid]=sorted(uid for uid in candidates if _eligible_assignee(db,project.workspace_id,uid))
+        if not pool[tid]:
+            raise HTTPException(422,"No eligible workspace member matches the requested skill")
+    return pool
+
+
+def resource_inputs(db, project, tasks, calendar, moved, actor, pool=None):
     from .management import effective_capacity
     if len(tasks) > 200:
         raise HTTPException(422, "Resource leveling supports up to 200 tasks")
@@ -18,7 +44,7 @@ def resource_inputs(db, project, tasks, calendar, moved, actor):
         raise HTTPException(422, "Date every task before resource leveling")
     anchor = min(starts)
     end = anchor + timedelta(days=365)
-    people = sorted({uid for t in tasks for uid in t.assignee_user_ids})
+    people = sorted({uid for t in tasks for uid in t.assignee_user_ids} | {uid for ids in (pool or {}).values() for uid in ids})
     if len(people) > 50:
         raise HTTPException(422, "Resource leveling supports up to 50 assignees")
     capacities = {}
@@ -29,11 +55,12 @@ def resource_inputs(db, project, tasks, calendar, moved, actor):
             raise HTTPException(422, "Resolve unavailable task assignees before leveling")
         result = effective_capacity(db, person, anchor, end, project.organization_id)
         capacities[uid] = {d["date"].isoformat(): max(0, float(d["hours"])) for d in result["days"]}
-    inputs = {"capacity": capacities, "tasks": [[t.id, t.assignee_user_ids, str(t.remaining_estimate_hours), str(t.estimated_hours), str(t.actual_hours)] for t in tasks]}
+    inputs = {"pool":pool,"requirements":getattr(moved,"required_skills",{}),"capacity": capacities, "tasks": [[t.id, t.assignee_user_ids, str(t.remaining_estimate_hours), str(t.estimated_hours), str(t.actual_hours)] for t in tasks]}
     return capacities, hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 
-def level(tasks, deps, calendar, moved, capacities, dependency_plan):
+def level(tasks, deps, calendar, moved, capacities, dependency_plan, pool=None):
+    chosen={}
     if not dependency_plan["complete"]:
         raise HTTPException(422, "Date every task and resolve incomplete dependencies before leveling")
     anchor = min(date.fromisoformat(t["start_date"]) for t in dependency_plan["tasks"])
@@ -68,6 +95,18 @@ def level(tasks, deps, calendar, moved, capacities, dependency_plan):
                 raise HTTPException(409, "Resource plan would move a completed/cancelled task")
             done[tid] = (first, last); pending.remove(tid); continue
         effort = float(task.remaining_estimate_hours) if task.remaining_estimate_hours is not None else max(0, float(task.estimated_hours or 0) - float(task.actual_hours or 0))
+        if not crew and pool and tid in pool:
+            def rank(uid):
+                remaining=effort
+                for index in range(max(0,earliest),len(days)):
+                    day=days[index].isoformat()
+                    free=max(0,capacities[uid].get(day,0)-used[uid,day])
+                    remaining-=free
+                    if remaining<=0.000001:
+                        return index,remaining,uid
+                return len(days),remaining,uid
+            chosen[tid]=min(pool[tid],key=rank)
+            crew=[chosen[tid]]
         if not crew or effort <= 0:
             raise HTTPException(422, "Every open task needs assignees and a positive remaining or unspent estimate for leveling")
         # Equal effort per assignee; each person's allocation remains within daily capacity.
@@ -89,7 +128,9 @@ def level(tasks, deps, calendar, moved, capacities, dependency_plan):
         first, last = done[task.id]
         row = {**minimum[task.id], "start_date": days[first].isoformat(), "due_date": days[last].isoformat(), "duration_workdays": last-first+1, "slack_workdays": None}
         rows.append(row)
-        if (row["start_date"], row["due_date"]) != (str(task.start_date), str(task.due_date)):
+        if task.id in chosen:
+            row["suggested_user_id"]=chosen[task.id]
+        if task.id in chosen or (row["start_date"], row["due_date"]) != (str(task.start_date), str(task.due_date)):
             changes.append({**row, "old_start_date": str(task.start_date), "old_due_date": str(task.due_date)})
     return {**dependency_plan, "tasks": rows, "changes": changes, "critical_task_ids": [], "finish_date": max(r["due_date"] for r in rows), "resource_allocations": allocations,
             "basis": "Project-only leveling; equal effort per assignee; working hours, dated capacity, applicable holidays and approved leave. Other projects are not reserved. Slack is unavailable for resource-constrained plans."}

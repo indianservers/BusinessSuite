@@ -266,7 +266,7 @@ const posStoreProfiles: PosStoreProfile[] = [
 ];
 
 const defaultStoreProfile = posStoreProfiles[0];
-const paymentModes: PaymentMode[] = ["Cash", "Card", "UPI", "Credit", "Split"];
+const paymentModes: PaymentMode[] = ["Cash", "Card", "UPI", "Wallet", "Credit", "Split"];
 const rowModes: Exclude<PaymentMode, "Split">[] = ["Cash", "Card", "UPI", "Wallet", "Credit"];
 
 function uid(prefix = "id") {
@@ -905,7 +905,7 @@ function ScopedPOS({scope,draftScope,selectedPOS,operationalPackKey,cashPermitte
   const changeDue = Math.max(received - totals.grandTotal, 0);
   const explicitCredit = paymentRows.filter(row=>row.mode==="Credit").reduce((sum,row)=>sum+row.amount,0);
   const validSplitCredit = customerId>0 && paymentMode==="Split" && explicitCredit>0 && Math.abs(explicitCredit-balanceDue)<0.005;
-  const registerCash = activeRegister.data as {expected_cash?: number | string | null; cash_sales?: number | string | null; reconciliation_required?: boolean} | undefined;
+  const registerCash = activeRegister.data as {wallet_by_currency?:Record<string,number>;expected_cash?: number | string | null; cash_sales?: number | string | null; reconciliation_required?: boolean} | undefined;
   const expectedCash = cashNumber(registerCash?.expected_cash);
   const cashReceived = cashNumber(registerCash?.cash_sales);
   const countedClosingCash = cashNumber(closingCash);
@@ -1099,7 +1099,7 @@ function ScopedPOS({scope,draftScope,selectedPOS,operationalPackKey,cashPermitte
       return;
     }
     if(cart.some(line=>!isService(line)&&(line.serialTracking||(line.batchTracking&&line.lotAllocation!=="fefo")))) {toast({title:'Tracking checkout unavailable',description:'This checkout does not support batch or serial selection yet. Keep this basket for a supported stock workflow.',variant:'destructive'});return;}
-    if(paymentRows.some(row=>row.mode==='Wallet'&&row.amount>0)||paymentMode==='Wallet') {toast({title:'Wallet is not supported for native checkout',description:'Choose cash, card, UPI or credit.',variant:'destructive'});return;}
+    if(paymentRows.some(row=>row.mode==='Wallet'&&row.amount>0&&!row.reference.trim())) {toast({title:'Enter the wallet transaction reference',variant:'destructive'});return;}
     checkoutBusy.current=true;setNativeBusy(true);
     try {
       const response=localCash ? {session:register} : await srmApi.activePosSession();
@@ -1395,6 +1395,7 @@ function ScopedPOS({scope,draftScope,selectedPOS,operationalPackKey,cashPermitte
             <SessionPill label="Template" value={activeStoreProfile.name} />
             <SessionPill label="Cashier" value={cashierName} />
             <SessionPill label="Opening cash" value={shortCurrency(Number(register?.opening_cash||0))} />
+            {Object.entries(registerCash?.wallet_by_currency||{}).map(([code,value])=><SessionPill key={code} label="Wallet receipts" value={code+" "+value.toFixed(2)}/>)}
             <SessionPill label="Expected cash" value={registerCashDisplay(activeRegister.isFetching,activeRegister.isError,expectedCash,shortCurrency)} />
           </div>
           <CompactActions className="flex flex-wrap gap-2">
@@ -1754,10 +1755,10 @@ function ScopedPOS({scope,draftScope,selectedPOS,operationalPackKey,cashPermitte
                   <div key={row.id} className="grid gap-2 rounded-lg border border-white/10 bg-slate-950 p-2 md:grid-cols-[10rem_1fr_1fr_auto]">
                     <Select value={row.mode} onValueChange={(value) => setPaymentRows((current) => current.map((item) => item.id === row.id ? { ...item, mode: value as PaymentRow["mode"] } : item))}>
                       <SelectTrigger aria-label="Payment method" className="border-white/15 bg-slate-900 text-white"><SelectValue /></SelectTrigger>
-                      <SelectContent>{rowModes.filter(item=>item!=="Wallet").map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent>
+                      <SelectContent>{rowModes.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent>
                     </Select>
                     <Input aria-label="Payment amount" type="number" min="0" value={row.amount} onChange={(event) => setPaymentRows((current) => current.map((item) => item.id === row.id ? { ...item, amount: Number(event.target.value) || 0 } : item))} className="border-white/15 bg-slate-900 text-white" />
-                    <Input aria-label="Payment reference" value={row.reference} onChange={(event) => setPaymentRows((current) => current.map((item) => item.id === row.id ? { ...item, reference: event.target.value } : item))} placeholder="Reference" className="border-white/15 bg-slate-900 text-white" />
+                    <Input aria-label="Payment reference" value={row.reference} onChange={(event) => setPaymentRows((current) => current.map((item) => item.id === row.id ? { ...item, reference: event.target.value } : item))} placeholder={row.mode==="Wallet"?"Wallet transaction reference":"Reference"} className="border-white/15 bg-slate-900 text-white" />
                     <Button size="icon" variant="ghost" className="text-slate-300 hover:bg-white/10 hover:text-white" aria-label="Remove payment method" onClick={() => setPaymentRows((current) => current.filter((item) => item.id !== row.id))}><X className="h-4 w-4" /></Button>
                   </div>
                 ))}

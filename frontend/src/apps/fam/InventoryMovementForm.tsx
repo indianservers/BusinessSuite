@@ -36,7 +36,7 @@ function MovementForm({ source, kind, scope }: { source: "srm" | "fam"; kind: Mo
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const owns = () => active.current && owner.current === recordScope(useAuthStore.getState().user);
   const canWrite = useFinanceWrite(source === "srm" ? ["srm_admin", "srm_manage"] : ["fam_admin", transfer ? "fam_stock_transfer" : adjustment ? "fam_stock_adjust" : "fam_stock_post", "fam_inventory_manage"], "create");
-  const initial = () => ({ date: defaultToday(source), product: "", warehouse: "", destination: "", quantity: "1", quantityIn: "0", quantityOut: "0", rate: "0", reason: "", reference: "", notes: "" });
+  const initial = () => ({ tracking:"",original:"", date: defaultToday(source), product: "", warehouse: "", destination: "", quantity: "1", quantityIn: "0", quantityOut: "0", rate: "0", reason: "", reference: "", notes: "" });
   const [draft, setDraft] = useState(initial), [error, setError] = useState("");
   const [openingStockSaved, setOpeningStockSaved] = useState(false);
   // Finance creates a draft before posting. Retrying a failed post must reuse it.
@@ -45,6 +45,11 @@ function MovementForm({ source, kind, scope }: { source: "srm" | "fam"; kind: Mo
   const products = useQuery({ queryKey: [source, "movement-products", scope], queryFn: () => source === "srm" ? srmApi.inventoryItems() : famApi.inventoryItems(), staleTime: 30000, retry: false });
   const warehouses = useQuery({ queryKey: [source, "movement-warehouses", scope], queryFn: () => source === "srm" ? srmApi.inventoryWarehouses() : famApi.inventoryWarehouses(), staleTime: 30000, retry: false });
   const productRows = products.isError ? [] : rows(products.data).filter(row => row.active !== false && !["inactive", "archived"].includes(String(row.status).toLowerCase()));
+  const method = source==="fam" ? productRows.find(row=>String(row.id)===draft.product)?.valuation_method : undefined;
+  const tracked = method==="serial"||method==="batch";
+  const canReturn=(tracked||method==="fifo")&&(kind==="in"||kind==="out");
+  const originals=useQuery({queryKey:["fam","return-sources",scope,draft.product],enabled:canReturn,queryFn:()=>famApi.inventoryItemLedger(draft.product)});
+  const candidates=rows(originals.data).filter(line=>(kind==="in"?["stock_out","delivery_note","cogs_issue"]:["stock_in","purchase_receipt"]).includes(String(line.movement_type))&&(!tracked||line.tracking_code===draft.tracking.trim().toUpperCase()));
   const warehouseRows = warehouses.isError ? [] : rows(warehouses.data).filter(row => row.active !== false);
   const mutation = useMutation({ mutationFn: async () => {
     if (!owns()) throw new Error("The inventory context changed. Reopen the form to continue.");
@@ -55,10 +60,15 @@ function MovementForm({ source, kind, scope }: { source: "srm" | "fam"; kind: Mo
       if (kind === "opening") return srmApi.createInventoryOpeningStock({ ...payload, warehouse_id: Number(draft.warehouse), quantity: Number(draft.quantity) });
       return transfer ? srmApi.createInventoryStockTransfer({ ...payload, from_warehouse_id: Number(draft.warehouse), to_warehouse_id: Number(draft.destination), quantity: Number(draft.quantity) }) : srmApi.createInventoryStockAdjustment({ ...payload, warehouse_id: Number(draft.warehouse), reason: draft.reason, quantity_in: Number(draft.quantityIn), quantity_out: Number(draft.quantityOut) });
     }
-    if (stockDocument) return famApi.postInventoryDocument(({in:"stock-in",out:"stock-out",purchase:"purchase-receipts",delivery:"delivery-notes"} as const)[kind as "in"|"out"|"purchase"|"delivery"], { movement_date: draft.date, movement_type: movementType, reference_number: draft.reference || undefined, narration: draft.notes || undefined, lines: [{ stock_item_id: Number(draft.product), warehouse_id: Number(draft.warehouse), [kind === "out" || kind === "delivery" ? "quantity_out" : "quantity_in"]: Number(draft.quantity), rate: Number(draft.rate), notes: draft.notes || undefined }] });
-    if (kind === "opening") return famApi.createInventoryOpeningStock({ stock_item_id: Number(draft.product), warehouse_id: Number(draft.warehouse), opening_date: draft.date, quantity: Number(draft.quantity), rate: Number(draft.rate), notes: draft.notes || undefined });
+    const tracking_code=tracked?draft.tracking.trim():undefined;
+    if(canReturn && draft.original){
+      if(!candidates.some(row=>String(row.id)===draft.original))throw new Error("Select a matching original line");
+      return famApi.postInventoryDocument("linked-return",{movement_date:draft.date,movement_type:kind==="in"?"sales_return":"purchase_return",reference_number:draft.reference||undefined,narration:draft.notes||undefined,lines:[{stock_item_id:Number(draft.product),warehouse_id:Number(draft.warehouse),tracking_code,original_line_id:Number(draft.original),[kind==="in"?"quantity_in":"quantity_out"]:Number(draft.quantity)}]});
+    }
+    if (stockDocument) return famApi.postInventoryDocument(({in:"stock-in",out:"stock-out",purchase:"purchase-receipts",delivery:"delivery-notes"} as const)[kind as "in"|"out"|"purchase"|"delivery"], { movement_date: draft.date, movement_type: movementType, reference_number: draft.reference || undefined, narration: draft.notes || undefined, lines: [{ tracking_code, stock_item_id: Number(draft.product), warehouse_id: Number(draft.warehouse), [kind === "out" || kind === "delivery" ? "quantity_out" : "quantity_in"]: Number(draft.quantity), rate: Number(draft.rate), notes: draft.notes || undefined }] });
+    if (kind === "opening") return famApi.createInventoryOpeningStock({ tracking_code, stock_item_id: Number(draft.product), warehouse_id: Number(draft.warehouse), opening_date: draft.date, quantity: Number(draft.quantity), rate: Number(draft.rate), notes: draft.notes || undefined });
     if (!pending.current) {
-      const line = { ...common, stock_item_id: Number(draft.product) };
+      const line = { ...common, tracking_code, stock_item_id: Number(draft.product) };
       const payload = transfer ? { transfer_date: draft.date, from_warehouse_id: Number(draft.warehouse), to_warehouse_id: Number(draft.destination), notes: draft.notes || undefined, lines: [{ ...line, quantity: Number(draft.quantity) }] } : { adjustment_date: draft.date, warehouse_id: Number(draft.warehouse), reason: draft.reason, notes: draft.notes || undefined, lines: [{ ...line, quantity_in: Number(draft.quantityIn), quantity_out: Number(draft.quantityOut) }] };
       const created = transfer ? await famApi.createInventoryTransfer(payload) : await famApi.createInventoryAdjustment(payload);
       if (!owns()) throw new Error("The draft was saved in the previous context. Reopen it there to continue posting.");
@@ -74,7 +84,7 @@ function MovementForm({ source, kind, scope }: { source: "srm" | "fam"; kind: Mo
     if (source === "srm") void syncSrmNow(qc, { type: "inventory_changed", source: `srm-stock-${kind}` });
     else void qc.invalidateQueries({ queryKey: ["fam"] });
   }, onError: failure => { if (owns()) setError(dealError(failure)); } });
-  const select = (label: string, key: "product" | "warehouse" | "destination", choices: FAMRecord[], placeholder: string) => <label className="grid gap-1 text-sm">{label}<NativeSelect required searchable aria-label={label} value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))}><option value="">{placeholder}</option>{choices.map(row => <option key={String(row.id)} value={String(row.id)}>{String(key === "product" ? row.item_name || row.name : row.warehouse_name)}{key === "product" && row.sku ? ` · ${row.sku}` : ""}</option>)}</NativeSelect></label>;
+  const select = (label: string, key: "product" | "warehouse" | "destination", choices: FAMRecord[], placeholder: string) => <label className="grid gap-1 text-sm">{label}<NativeSelect required searchable aria-label={label} value={draft[key]} onChange={event => setDraft(current => ({ ...current, ...(key==="product"?{original:"",tracking:""}:{}), [key]: event.target.value }))}><option value="">{placeholder}</option>{choices.map(row => <option key={String(row.id)} value={String(row.id)}>{String(key === "product" ? row.item_name || row.name : row.warehouse_name)}{key === "product" && row.sku ? ` · ${row.sku}` : ""}</option>)}</NativeSelect></label>;
   const number = (label: string, key: "quantity" | "quantityIn" | "quantityOut" | "rate") => <label className="grid gap-1 text-sm">{label}<Input required aria-label={label} inputMode="decimal" value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} /></label>;
   return <Card><CardHeader><CardTitle className="text-base">{title}</CardTitle></CardHeader><CardContent><CompactForm compactTabs={false} className={source === "fam" ? "grid gap-3 md:grid-cols-3 fam-inventory-movement-form" : "grid gap-3 md:grid-cols-3"} onSubmit={event => {
     event.preventDefault(); setError(""); if (!canWrite || mutation.isPending) return;
@@ -86,6 +96,8 @@ function MovementForm({ source, kind, scope }: { source: "srm" | "fam"; kind: Mo
     if (!amounts.every(decimal) || !adjustment && Number(draft.quantity) <= 0 || adjustment && (Number(draft.quantityIn) > 0) === (Number(draft.quantityOut) > 0)) { setError(!adjustment ? "Enter a quantity greater than zero and a nonnegative rate." : "Enter a positive quantity in either stock in or stock out, with a nonnegative rate."); return; }
     mutation.mutate();
   }}><fieldset className="contents" disabled={!canWrite || mutation.isPending || savedDraft}>
+    {tracked&&<label className="grid gap-1 text-sm">{method==="serial"?"Serial number (one unit)":"Batch number"}<Input required maxLength={100} value={draft.tracking} onChange={e=>setDraft({...draft,tracking:e.target.value,original:""})}/></label>}
+    {canReturn&&<label className="grid gap-1 text-sm">Movement purpose<NativeSelect value={draft.original} onChange={e=>setDraft({...draft,original:e.target.value})}><option value="">Regular movement</option>{candidates.map(row=><option key={String(row.id)} value={String(row.id)}>{kind==="in"?"Sales":"Purchase"} return · line #{String(row.id)} · {String(row.quantity_in||row.quantity_out)} units · cost {String(row.value)}</option>)}</NativeSelect>{originals.isError&&"Could not load return lines"}</label>}
     <label className="grid gap-1 text-sm">Movement date<Input required type="date" aria-label="Movement date" value={draft.date} onChange={event => setDraft(current => ({ ...current, date: event.target.value }))} /></label>
     {select("Stock item", "product", productRows, "Choose stock item")}{select(transfer ? "Source warehouse" : "Warehouse", "warehouse", warehouseRows, "Choose warehouse")}{transfer && select("Destination warehouse", "destination", warehouseRows, "Choose destination")}
     {!adjustment ? number("Quantity", "quantity") : <>{number("Stock in", "quantityIn")}{number("Stock out", "quantityOut")}</>}{number("Rate", "rate")}

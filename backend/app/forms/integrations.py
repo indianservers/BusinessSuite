@@ -15,8 +15,10 @@ def validate(db, definition, owner, module_key):
     if definition.workflow.assignee_id:
         from app.apps.project_management.models import PMSProjectMember
 
+        from app.models.user import User
+        assigned=db.get(User,definition.workflow.assignee_id)
         if (
-            not db.query(PMSProjectMember)
+            not assigned or not assigned.is_active or not db.query(PMSProjectMember)
             .filter_by(
                 project_id=definition.workflow.project_id,
                 user_id=definition.workflow.assignee_id,
@@ -116,5 +118,10 @@ def options(db, user, module_key):
             get_project_for_action(db, project.id, user, "manage_tasks")
         except HTTPException:
             continue
-        projects.append({"id": project.id, "name": project.name})
+        from app.apps.project_management.models import PMSProjectMember
+        from app.models.user import User
+        members = db.query(User).join(PMSProjectMember,PMSProjectMember.user_id==User.id).filter(
+            PMSProjectMember.project_id==project.id,User.is_active.is_(True)).order_by(User.email)
+        projects.append({"id": project.id, "name": project.name,
+                         "members":[{"id":person.id,"name":person.email} for person in members]})
     return {"projects": projects}

@@ -1063,3 +1063,11 @@ from .chat_models import ChatConversation, ChatMember, ChatMessage, ChatAttachme
 from .recovery_models import RecoveryChange, RecoveryPoint, RecoveryPolicy  # noqa: E402, F401
 
 from .workspace_lifecycle import WorkspaceArchive  # noqa: E402, F401
+
+
+class PMSFieldPolicy(Base):
+    __tablename__ = "pms_field_policies"
+    project_id = Column(Integer,ForeignKey("pms_projects.id",ondelete="CASCADE"),primary_key=True)
+    rules = Column(JSON, nullable=False)
+    updated_by = Column(Integer, nullable=False)
+    version = Column(Integer, nullable=False)

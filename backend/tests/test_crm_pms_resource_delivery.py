@@ -135,6 +135,7 @@ def test_external_retry_acceptance_and_redaction(client,db,monkeypatch):
     monkeypatch.setattr(external.integrations,"send",lambda *args: sent.append(args))
     external.dispatch(db,now+timedelta(minutes=2));db.refresh(job)
     assert job.status=="accepted" and job.attempts==2,job.last_error
+    assert [event["status"] for event in job.payload_json["history"]]==["scheduled","accepted"]
     assert sent[0][2]["delivery_id"]==delivery_id
     r=client.get(path+"/external-deliveries",headers=oh)
     assert r.status_code==200 and r.json()[0]["status"]=="accepted",r.text
@@ -239,3 +240,26 @@ def test_crm_private_scheduled_report_workflow(client,db,superuser_headers):
     client.delete(f"/api/v1/crm/report-builder/{report.json()['id']}",headers=superuser_headers)
     delivery.dispatch(db,datetime.now(timezone.utc)+timedelta(days=16));db.refresh(job)
     assert job.status=="blocked"
+
+
+def test_skill_matching_preview_and_apply(client,db):
+    from app.models.employee import Employee,EmployeeSkill
+    from test_identity_utils import own_workflow_records
+    _,pid,owner,oh,_,member,_,_,_=setup_workspace(client,db)
+    tid=task(client,pid,oh,"SKILL","2026-11-09","2026-11-09")
+    row=db.get(PMSTask,tid)
+    row.estimated_hours=4
+    emp=Employee(user_id=member.id,employee_id="S1",first_name="Test",last_name="Skill",date_of_joining=date(2026,1,1),status="Active")
+    db.add(emp);db.flush()
+    skill=EmployeeSkill(employee_id=emp.id,skill_name="Design")
+    db.add(skill);own_workflow_records(db,emp,skill);db.commit()
+    path=f"{BASE}/projects/{pid}/schedule-"
+    data={"level_resources":True,"required_skills":{str(tid):"design"}}
+    preview=client.post(path+"preview",headers=oh,json=data)
+    assert preview.status_code==200,preview.text
+    assert preview.json()["changes"][0]["suggested_user_id"]==member.id
+    assert not row.assignee_user_ids
+    response=client.post(path+"apply",headers=oh,json={**data,"expected_revision":preview.json()["revision"]})
+    assert response.status_code==200,response.text
+    db.expire_all()
+    assert db.get(PMSTask,tid).assignee_user_ids==[member.id]

@@ -12,7 +12,7 @@ import { PhoneInput } from "@/lib/validation/PhoneInput";
 import { numericFieldTypes } from "./customFieldTypes";
 import { workspaceError } from "../pages/workspaceTypes";
 import ManageCustomFields from "./ManageCustomFields";
-export type CustomField = {places?:Placement[];section?:string;id:number;name:string;field_type:string;options:string[];project_id:number|null;project_name?:string;entity_type:"task"|"project"|"both";task_type?:string;archived?:boolean;can_manage?:boolean;value?:string|number|boolean|null;country_code?:string|null};
+export type CustomField = {read_only?:boolean;places?:Placement[];section?:string;id:number;name:string;field_type:string;options:string[];project_id:number|null;project_name?:string;entity_type:"task"|"project"|"both";task_type?:string;archived?:boolean;can_manage?:boolean;value?:string|number|boolean|null;country_code?:string|null};
 export type FieldRecord = {fields:CustomField[];can_edit:boolean;can_manage:boolean};
 export type FieldDraft = Record<string, {value:string|number|boolean|null;country_code?:string}>;
 export const fieldPath = (entity:"task"|"project",id:number) => `/project-management/${entity === "task" ? `tasks/${id}/custom-fields` : `projects/${id}/field-values`}`;
@@ -35,6 +35,7 @@ export function FieldValue({field}:{field:CustomField}) {
  return <span className="break-words">{field.field_type==="rating"?`${"★".repeat(Number(field.value))} ${field.value}/5`:field.field_type==="phone"?<PhoneActions value={field.value} countryCode={field.country_code || ""}/>:String(field.value)}</span>;
 }
 export function CustomFieldCell({entity,id,field,canEdit,onSaved}:{entity:"task"|"project";id:number;field:CustomField;canEdit:boolean;onSaved:()=>void}) {
+ canEdit=canEdit&&!field.read_only;
  const [editing,setEditing]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [draft,setDraft]=useState<FieldDraft[string]>({value:field.value??null,country_code:field.country_code||undefined});
  if(!editing)return canEdit?<button type="button" className="group flex min-h-8 max-w-64 items-center gap-2 rounded px-1 text-left hover:bg-muted" aria-label={`Edit ${field.name}`} onClick={e=>{e.stopPropagation();setDraft({value:field.value??null,country_code:field.country_code||undefined});setEditing(true);}}><FieldValue field={field}/><Pencil className="h-3 w-3 shrink-0 opacity-0 group-hover:opacity-60"/></button>:<FieldValue field={field}/>;
@@ -49,7 +50,7 @@ export function RecordCustomFields({entity,id}:{entity:"task"|"project";id:numbe
 export function CustomFieldsForm({entity,projectId,workType="",values,onChange,placement="create"}:{entity:"task"|"project";projectId?:number;workType?:string;values:FieldDraft;onChange:(v:FieldDraft)=>void;placement?:Placement}) {
  const [libraryRevision,setLibraryRevision]=useState(0);
  const [fields,setFields]=useState<CustomField[]>([]),[error,setError]=useState("");
- useRefreshableEffect(()=>{let active=true;setFields([]);setError("");const path=projectId?`/project-management/projects/${projectId}/custom-fields?entity=${entity}`:"/project-management/custom-fields";api.get<{fields:CustomField[]}>(path,{recordCache:false}).then(({data})=>{if(active)setFields(data.fields.filter(f=>(f.entity_type===entity||f.entity_type==="both")&&(!f.project_id||f.project_id===projectId)&&(entity!=="task"||!f.task_type||f.task_type===workType)));}).catch(e=>{if(active)setError(workspaceError(e));});return()=>{active=false;};},[entity,projectId,workType,libraryRevision]);
+ useRefreshableEffect(()=>{let active=true;setFields([]);setError("");const path=projectId?`/project-management/projects/${projectId}/custom-fields?entity=${entity}`:"/project-management/custom-fields";api.get<{fields:CustomField[]}>(path,{recordCache:false}).then(({data})=>{if(active)setFields(data.fields.filter(f=>!f.read_only&&(f.entity_type===entity||f.entity_type==="both")&&(!f.project_id||f.project_id===projectId)&&(entity!=="task"||!f.task_type||f.task_type===workType)));}).catch(e=>{if(active)setError(workspaceError(e));});return()=>{active=false;};},[entity,projectId,workType,libraryRevision]);
  return <section className="space-y-3 rounded-xl border bg-primary/[0.025] p-4"><div className="flex items-center justify-between"><h3 className="flex items-center gap-2 text-sm font-semibold"><Columns3 className="h-4 w-4 text-primary"/>Custom fields</h3><ManageCustomFields entity={entity} onChanged={()=>setLibraryRevision(v=>v+1)}/></div>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}<div className="grid gap-4 sm:grid-cols-2">{fields.filter(f=>fieldShown(f,placement)).map(f=><label key={f.id} className="space-y-1 text-sm"><span>{f.name}</span><FieldInput field={f} value={values[f.id]} onChange={v=>onChange({...values,[f.id]:v})}/></label>)}</div>{!error&&!fields.length&&<p className="text-xs text-muted-foreground">Your firm’s fields will appear here once added to the library.</p>}</section>;
 }
 export function useCustomFieldRecords(entity:"task"|"project",ids:number[]) {

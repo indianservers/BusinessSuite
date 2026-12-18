@@ -238,7 +238,8 @@ def document_date(value, defaults):
 
 def document_money(value, currency, defaults):
     from decimal import Decimal
-    amount = f"{Decimal(str(value or 0)):.2f}"
+    digits = 3 if currency in {"KWD","BHD","OMR"} else 2
+    amount = f"{Decimal(str(value or 0)):.{digits}f}"
     whole, fraction = amount.split(".")
     negative = whole.startswith("-")
     whole = whole.lstrip("-")

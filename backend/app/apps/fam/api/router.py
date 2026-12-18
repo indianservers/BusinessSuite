@@ -392,9 +392,14 @@ def validate_voucher_payload(db: Session, company_id: int, payload: VoucherPaylo
         raise HTTPException(status_code=422, detail="At least two voucher lines are required")
     debit_total = Decimal("0")
     credit_total = Decimal("0")
+    from app.apps.srm.services.commercial import currency_unit
+    settings=db.query(FAMCompanyFinancialSettings).filter_by(company_id=company_id).first()
+    unit=currency_unit(settings.base_currency if settings else "INR")
     for line in payload.lines:
         debit = Decimal(line.debit_amount or 0)
         credit = Decimal(line.credit_amount or 0)
+        if debit!=debit.quantize(unit) or credit!=credit.quantize(unit):
+            raise HTTPException(422,"Voucher amount exceeds base currency precision")
         if debit < 0 or credit < 0:
             raise HTTPException(status_code=422, detail="Debit and credit amounts cannot be negative")
         if debit and credit:
@@ -925,7 +930,7 @@ def post_srm_invoice_to_fam(db: Session, request: Request, user: User, company_i
         voucher = db.query(FAMVoucher).filter(FAMVoucher.id == mapped.fam_record_id).first()
         return {"status": "posted", "idempotent": True, "postingJob": serialize(job), "voucher": serialize(voucher), "accountingStatus": source_status(db, company_id, "invoice", invoice.id)}
     financial_settings = db.query(FAMCompanyFinancialSettings).filter_by(company_id=company_id).first()
-    if financial_settings and (invoice.currency or "").upper() != (financial_settings.base_currency or "INR").upper():
+    if (invoice.currency or "").upper() != ((financial_settings.base_currency if financial_settings else None) or "INR").upper():
         raise HTTPException(422, "Convert the invoice to the company base currency before FAM posting; exchange-rate posting is not configured")
     party = ensure_srm_customer_party(db, company_id, invoice.customer_id, "invoice", invoice.id)
     sales = (Decimal(invoice.subtotal or 0) - Decimal(invoice.discount_amount or 0)) or (Decimal(invoice.total_amount or 0) - Decimal(invoice.tax_amount or 0))
@@ -987,6 +992,9 @@ def post_srm_receipt_to_fam(db: Session, request: Request, user: User, company_i
     if mapped and job.status == "posted":
         voucher = db.query(FAMVoucher).filter(FAMVoucher.id == mapped.fam_record_id).first()
         return {"status": "posted", "idempotent": True, "postingJob": serialize(job), "voucher": serialize(voucher), "accountingStatus": source_status(db, company_id, "receipt", receipt.id)}
+    settings = db.query(FAMCompanyFinancialSettings).filter_by(company_id=company_id).first()
+    if (receipt.currency or "").upper() != ((settings.base_currency if settings else None) or "INR").upper():
+        raise HTTPException(422,"Receipt currency must match the accounting base currency")
     party = ensure_srm_customer_party(db, company_id, receipt.customer_id, "receipt", receipt.id)
     amount = Decimal(receipt.amount or 0)
     receipt_date = receipt.receipt_date or date.today()
@@ -3091,12 +3099,52 @@ def list_tds_transactions(db: Session = Depends(get_db), current_user: User = De
     return {"items": [serialize(item) for item in items], "total": len(items)}
 
 
+from app.apps.fam import tds_records as tds
+
+
+def save_tds_record(db):
+    from sqlalchemy.exc import IntegrityError
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Duplicate TDS reference or period") from exc
+    return {"status":"recorded"}
+
+
+@router.post("/tds/challans")
+def match_challan(payload: tds.Challan, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission(*FAM_TDS_MANAGE_PERMISSIONS))):
+    tds.reconcile(db, bootstrap(db,current_user), current_user.id, payload)
+    return save_tds_record(db)
+
+
+@router.get("/tds/challans")
+def challan_history(db: Session = Depends(get_db), current_user: User = Depends(RequirePermission(*FAM_TDS_VIEW_PERMISSIONS))):
+    company = bootstrap(db,current_user)
+    return [serialize(row) for row in db.query(tds.Record).filter_by(company_id=company, kind="challan").order_by(tds.Record.id.desc())]
+
+
+@router.get("/tds/returns/{year}/{quarter}")
+def vendor_statement(year:int, quarter:int, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission(*FAM_TDS_VIEW_PERMISSIONS))):
+    return tds.workpaper(db,bootstrap(db,current_user),year,quarter)
+
+
+@router.post("/tds/returns/{year}/{quarter}/acknowledgement")
+def acknowledge_return(year:int, quarter:int, payload:tds.Acknowledgement, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission(*FAM_TDS_MANAGE_PERMISSIONS))):
+    company = bootstrap(db,current_user)
+    snapshot = tds.workpaper(db,company,year,quarter)
+    if snapshot["errors"] or snapshot["digest"] != payload.digest:
+        raise HTTPException(409,"Review the latest statement and resolve validation errors")
+    db.add(tds.Record(company_id=company,kind="ack",reference=snapshot["period"],details={**payload.model_dump(),"statement":snapshot},created_by=current_user.id))
+    return save_tds_record(db)
+
+
 @router.get("/tds/payable")
 def tds_payable(db: Session = Depends(get_db), current_user: User = Depends(RequirePermission(*FAM_TDS_VIEW_PERMISSIONS))):
     company_id = bootstrap(db, current_user)
     items = db.query(FAMTDSTransaction).filter(FAMTDSTransaction.company_id == company_id, FAMTDSTransaction.status == "deducted").all()
     total = sum(Decimal(item.tds_amount or 0) for item in items)
-    return {"items": [serialize(item) for item in items], "total": len(items), "tds_payable": float(total), "total_payable": float(total), "filing_status": "not_configured"}
+    return {"items": [serialize(item) for item in items], "total": len(items), "tds_payable": float(total), "total_payable": float(total), "filing_status": "external"}
 
 
 @router.get("/purchase-register")
@@ -3296,7 +3344,7 @@ def apply_stock_line(db: Session, company_id: int, movement: FAMStockMovement, r
     if qty_in > 0 and qty_out > 0:
         raise HTTPException(status_code=422, detail="Stock line cannot have both inward and outward quantity")
     from app.apps.fam.inventory_costing import prepare as prepare_cost, maintain as maintain_layers
-    method, cost_layers, complete_layers, old_value, rate, fifo_cost = prepare_cost(db, company_id, item, movement, int(raw_line["warehouse_id"]), qty_out, raw_line.get("rate"))
+    method, cost_layers, complete_layers, old_value, rate, fifo_cost = prepare_cost(db, company_id, item, movement, int(raw_line["warehouse_id"]), qty_out, raw_line.get("rate"), raw_line)
     old_qty = decimal_value(item.current_quantity)
     if qty_out > old_qty and not bool(inventory_control_value(db, company_id, "allow_negative_stock", False)):
         raise HTTPException(status_code=409, detail=f"Insufficient stock for {item.item_name}")
@@ -3333,6 +3381,7 @@ def apply_stock_line(db: Session, company_id: int, movement: FAMStockMovement, r
 def post_stock_movement_record(db: Session, request: Request, user: User, company_id: int, movement: FAMStockMovement, lines: list[dict[str, Any]]) -> FAMStockMovement:
     from app.apps.srm.services.commercial import lock_tenant
     lock_tenant(db, user)
+    db.refresh(movement, with_for_update=True)
     if movement.status != "draft":
         raise HTTPException(status_code=409, detail="Only draft stock movements can be posted")
     if not lines:
@@ -3340,13 +3389,43 @@ def post_stock_movement_record(db: Session, request: Request, user: User, compan
     if inventory_source_exists(db, company_id, movement.source_module, movement.source_record_type, movement.source_record_id):
         raise HTTPException(409, "Inventory posting already exists for this source")
     inventory_posting_period_check(db, company_id, movement.movement_date)
+    if movement.movement_type == "stock_transfer":
+        if len(lines) % 2:
+            raise HTTPException(422, "Transfer requires paired lines")
+        for out, incoming in zip(lines[::2], lines[1::2]):
+            if (out["stock_item_id"] != incoming["stock_item_id"] or out["warehouse_id"] == incoming["warehouse_id"]
+                or not out.get("quantity_out") or decimal_value(out["quantity_out"]) != decimal_value(incoming.get("quantity_in"))):
+                raise HTTPException(422, "Match transfer item and quantity across distinct warehouses")
+    reversals = []
     transfer_rates = {}
     for index, line in enumerate(lines, start=1):
         if movement.movement_type == "stock_transfer" and decimal_value(line.get("quantity_in")) > 0 and line["stock_item_id"] in transfer_rates:
-            line = {**line, "rate": transfer_rates[line["stock_item_id"]]}
+            line = {**line, "_transfer": posted_line.id, "rate": transfer_rates[line["stock_item_id"]]}
         posted_line = apply_stock_line(db, company_id, movement, line, index)
+        if line.get("original_line_id") and posted_line.value:
+            original = db.query(FAMStockMovement).join(
+                FAMStockMovementLine, FAMStockMovementLine.movement_id == FAMStockMovement.id
+            ).filter(FAMStockMovement.company_id == company_id,
+                     FAMStockMovementLine.id == line["original_line_id"]).one()
+            if original.voucher_id:
+                # Reverse the original accounts even if the item mapping changed later.
+                accounts = db.query(FAMVoucherLine).join(FAMVoucher).filter(
+                    FAMVoucher.company_id == company_id, FAMVoucher.id == original.voucher_id,
+                    FAMVoucher.status == "posted").all()
+                if len(accounts) != 2 or sum(bool(a.debit_amount) for a in accounts) != 1 or sum(bool(a.credit_amount) for a in accounts) != 1:
+                    raise HTTPException(409, "Original voucher requires manual review")
+                for account in accounts:
+                    reversals.append({"ledger_id": account.ledger_id,
+                        "debit_amount": posted_line.value if account.credit_amount else Decimal(0),
+                        "credit_amount": posted_line.value if account.debit_amount else Decimal(0),
+                        "narration": f"Return against movement {original.id}"})
         if movement.movement_type == "stock_transfer" and posted_line.quantity_out:
             transfer_rates[posted_line.stock_item_id] = decimal_value(posted_line.value) / decimal_value(posted_line.quantity_out)
+    if reversals:
+        voucher = create_and_post_voucher(db, request, user, company_id, "JV", movement.movement_date,
+            movement.reference_number or generated_number("RET"), "Inventory cost reversal",
+            movement.movement_type, movement.id, reversals, source_module="fam")
+        movement.voucher_id = voucher.id
     movement.status = "posted"
     movement.posted_by = user.id
     movement.posted_at = datetime.now(timezone.utc)
@@ -3565,6 +3644,8 @@ def _update_inventory_ledger_mapping(db, company_id, id, payload, request, curre
     db.refresh(item, with_for_update=True)
     old = _inventory_ledger_mapping_payload(item)
     changes = dict(payload)
+    if changes.get("valuation_method", item.valuation_method) != item.valuation_method:
+        raise HTTPException(409, "Valuation method is fixed at item creation")
     if "expected_version" in changes and changes.pop("expected_version") != old["version"]:
         raise HTTPException(409, "The ledger mapping changed. Review the current mapping before saving again.")
     if "branch_id" in changes and changes["branch_id"] != item.branch_id:
@@ -3588,6 +3669,8 @@ def update_inventory_item(id: int, payload: InventoryItemPayload, request: Reque
     item = inventory_item_or_404(db, company_id, id)
     validate_item_master_references(db, company_id, payload)
     old = serialize(item)
+    if payload.valuation_method != item.valuation_method:
+        raise HTTPException(409, "Valuation method is fixed at item creation")
     for key, value in payload.model_dump().items():
         setattr(item, key, value)
     inventory_audit(db, request, current_user, company_id, "item", item.id, "UPDATE", old, serialize(item))
@@ -3601,13 +3684,13 @@ def create_opening_stock(payload: InventoryOpeningPayload, request: Request, db:
     find_period_for_date(db, find_financial_year_for_date(db, company_id, payload.opening_date), payload.opening_date)
     item = inventory_item_or_404(db, company_id, payload.stock_item_id)
     warehouse_or_404(db, company_id, payload.warehouse_id)
-    opening = FAMStockOpeningBalance(company_id=company_id, opening_number=payload.opening_number or generated_number("OPEN"), created_by=current_user.id, value=(payload.quantity * payload.rate).quantize(Decimal("0.01")), **payload.model_dump(exclude={"opening_number"}))
+    opening = FAMStockOpeningBalance(company_id=company_id, opening_number=payload.opening_number or generated_number("OPEN"), created_by=current_user.id, value=(payload.quantity * payload.rate).quantize(Decimal("0.01")), **payload.model_dump(exclude={"opening_number","tracking_code"}))
     db.add(opening)
     db.flush()
     movement = FAMStockMovement(company_id=company_id, movement_number=f"OPEN-MOV-{company_id}-{opening.id}", movement_date=payload.opening_date, movement_type="opening_stock", reference_number=opening.opening_number, source_module="fam", source_record_type="stock_opening", source_record_id=str(opening.id), narration=payload.notes, created_by=current_user.id)
     db.add(movement)
     db.flush()
-    post_stock_movement_record(db, request, current_user, company_id, movement, [{"stock_item_id": item.id, "warehouse_id": payload.warehouse_id, "quantity_in": payload.quantity, "rate": payload.rate, "notes": payload.notes}])
+    post_stock_movement_record(db, request, current_user, company_id, movement, [{"tracking_code": payload.tracking_code, "stock_item_id": item.id, "warehouse_id": payload.warehouse_id, "quantity_in": payload.quantity, "rate": payload.rate, "notes": payload.notes}])
     inventory_audit(db, request, current_user, company_id, "opening_stock", opening.id, "CREATE", None, serialize(opening))
     db.commit()
     return {**serialize(opening), "movement": serialize(movement)}
@@ -3673,7 +3756,7 @@ def create_posted_stock_document(movement_type: str, payload: StockMovementPaylo
     company_id = bootstrap(db, current_user)
     if not payload.lines:
         raise HTTPException(status_code=422, detail="Stock document lines are required")
-    inward = movement_type in {"stock_in", "purchase_receipt"}
+    inward = movement_type in {"stock_in", "purchase_receipt", "sales_return"}
     if any((line.quantity_in <= 0 if inward else line.quantity_out <= 0) for line in payload.lines):
         raise HTTPException(status_code=422, detail="Stock quantities must match the document direction")
     if inventory_source_exists(db, company_id, payload.source_module, payload.source_record_type or movement_type, payload.source_record_id):
@@ -3792,6 +3875,16 @@ def post_delivery_cogs(id: int, request: Request, db: Session = Depends(get_db),
     return {"status": "posted", "movement": serialize(movement), "voucher": serialize_voucher(db, voucher), "cogs_amount": float(total_value)}
 
 
+@router.post("/inventory/linked-return", status_code=201)
+def linked_return(payload: StockMovementPayload, request: Request, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission(*FAM_STOCK_POST_PERMISSIONS))):
+    if payload.movement_type not in {"purchase_return","sales_return"} or len(payload.lines)!=1:
+        raise HTTPException(422,"Choose one return line")
+    item=inventory_item_or_404(db,bootstrap(db,current_user),payload.lines[0].stock_item_id)
+    if item.valuation_method not in {"fifo","serial","batch"}:
+        raise HTTPException(422,"Linked returns require receipt layers")
+    return create_posted_stock_document(payload.movement_type,payload,request,db,current_user)
+
+
 @router.post("/inventory/stock-movements/{id}/post")
 def post_stock_movement(id: int, payload: StockMovementPayload, request: Request, db: Session = Depends(get_db), current_user: User = Depends(RequirePermission(*FAM_STOCK_POST_PERMISSIONS))):
     company_id = bootstrap(db, current_user)
@@ -3815,7 +3908,10 @@ def item_ledger(id: int, db: Session = Depends(get_db), current_user: User = Dep
     company_id = bootstrap(db, current_user)
     inventory_item_or_404(db, company_id, id)
     lines = db.query(FAMStockMovementLine).join(FAMStockMovement, FAMStockMovement.id == FAMStockMovementLine.movement_id).filter(FAMStockMovementLine.company_id == company_id, FAMStockMovement.company_id == company_id, FAMStockMovement.status == "posted", FAMStockMovementLine.stock_item_id == id).order_by(FAMStockMovement.movement_date, FAMStockMovementLine.id).all()
-    return {"items": [serialize(line) for line in lines], "total": len(lines)}
+    from app.apps.fam.models import FAMCostSlice
+    codes={part.line_id:part.tracking_code for part in db.query(FAMCostSlice).filter_by(company_id=company_id,item_id=id)}
+    kinds={m.id:m.movement_type for m in db.query(FAMStockMovement).filter(FAMStockMovement.company_id==company_id,FAMStockMovement.id.in_({line.movement_id for line in lines}))}
+    return {"items": [{**serialize(line),"movement_type":kinds[line.movement_id],"tracking_code":codes.get(line.id)} for line in lines], "total": len(lines)}
 
 
 @router.post("/inventory/stock-transfers", status_code=status.HTTP_201_CREATED)
@@ -3857,8 +3953,8 @@ def post_stock_transfer(id: int, request: Request, db: Session = Depends(get_db)
     for raw in transfer.lines_json or []:
         qty = decimal_value(raw.get("quantity"))
         rate = decimal_value(inventory_item_or_404(db, company_id, int(raw["stock_item_id"])).average_cost)
-        lines.append({"stock_item_id": raw["stock_item_id"], "warehouse_id": transfer.from_warehouse_id, "quantity_out": qty, "rate": rate, "notes": raw.get("notes")})
-        lines.append({"stock_item_id": raw["stock_item_id"], "warehouse_id": transfer.to_warehouse_id, "quantity_in": qty, "rate": rate, "notes": raw.get("notes")})
+        lines.append({"tracking_code": raw.get("tracking_code"), "stock_item_id": raw["stock_item_id"], "warehouse_id": transfer.from_warehouse_id, "quantity_out": qty, "rate": rate, "notes": raw.get("notes")})
+        lines.append({"tracking_code": raw.get("tracking_code"), "stock_item_id": raw["stock_item_id"], "warehouse_id": transfer.to_warehouse_id, "quantity_in": qty, "rate": rate, "notes": raw.get("notes")})
     post_stock_movement_record(db, request, current_user, company_id, movement, lines)
     transfer.status = "posted"
     transfer.movement_id = movement.id
@@ -3917,8 +4013,9 @@ def post_stock_adjustment(id: int, payload: StockAdjustmentPayload, request: Req
     db.flush()
     lines = [{**raw, "warehouse_id": adjustment.warehouse_id} for raw in adjustment.lines_json or []]
     post_stock_movement_record(db, request, current_user, company_id, movement, lines)
-    value_in = sum(decimal_value(raw.get("quantity_in")) * decimal_value(raw.get("rate")) for raw in adjustment.lines_json or [])
-    value_out = sum(decimal_value(raw.get("quantity_out")) * decimal_value(raw.get("rate")) for raw in adjustment.lines_json or [])
+    posted = db.query(FAMStockMovementLine).filter_by(company_id=company_id, movement_id=movement.id).all()
+    value_in = sum(decimal_value(line.value) for line in posted if line.quantity_in)
+    value_out = sum(decimal_value(line.value) for line in posted if line.quantity_out)
     adjustment_value = (value_in - value_out).quantize(Decimal("0.01"))
     if adjustment_value != 0:
         first_raw = (adjustment.lines_json or [{}])[0]

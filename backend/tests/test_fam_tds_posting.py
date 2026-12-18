@@ -12,3 +12,22 @@ def test_fam_purchase_posting_creates_tds_transaction(client, db):
     tds = client.get("/api/v1/fam/tds/transactions", headers=headers).json()
     assert tds["total"] == 1
     assert tds["items"][0]["tds_amount"] == 100
+
+    from app.apps.fam.models import FAMCompanyFinancialSettings, FAMParty
+    root="/api/v1/fam/tds"
+    deposit=dict(reference="BANK-01",transaction_ids=[tds["items"][0]["id"]],paid_on="2026-06-10",amount="99")
+    assert client.post(root+"/challans",headers=headers,json=deposit).status_code==422
+    deposit["amount"]="100"
+    result=client.post(root+"/challans",headers=headers,json=deposit)
+    assert result.status_code==200,result.text
+    assert client.post(root+"/challans",headers=headers,json=deposit).status_code==409
+    assert client.get(root+"/payable",headers=headers).json()["total_payable"]==0
+    db.get(FAMParty,vendor["id"]).pan="ABCDE1234A"
+    db.query(FAMCompanyFinancialSettings).first().tan="ABCD12345A"
+    db.commit()
+    url=root+"/returns/2026/1"
+    report=client.get(url,headers=headers).json()
+    assert report["errors"]==[],report
+    ack=dict(number="FILE-1",digest=report["digest"])
+    assert client.post(url+"/acknowledgement",headers=headers,json=ack).status_code==200
+    assert client.get(url,headers=headers).json()["acknowledgement"]==ack

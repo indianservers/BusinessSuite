@@ -269,6 +269,9 @@ def _recalculate_sales_order(db: Session, order: SRMSalesOrder) -> None:
     order.total_amount = total
 
 
+from app.apps.srm.services.commercial import currency_unit, exact_amount
+
+
 def _recalculate_invoice(db: Session, invoice: SRMInvoice) -> None:
     db.flush()
     subtotal = Decimal("0")
@@ -277,7 +280,7 @@ def _recalculate_invoice(db: Session, invoice: SRMInvoice) -> None:
     total = Decimal("0")
     for line in invoice.lines:
         line_total = line.line_total if line.line_total is not None else (_decimal(line.quantity) * _decimal(line.unit_price) + _decimal(line.tax_amount))
-        subtotal += (_decimal(line.quantity) * _decimal(line.unit_price)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+        subtotal += (_decimal(line.quantity) * _decimal(line.unit_price)).quantize(currency_unit(invoice.currency), rounding=ROUND_HALF_UP)
         tax += _decimal(line.tax_amount)
         discount += _decimal(line.discount_amount)
         total += _decimal(line_total)
@@ -756,6 +759,7 @@ def _pos_session_summary(db: Session, session: SRMPOSSession) -> dict:
         "cash_out": float(cash_out),
         "expected_cash": None if currency_state["totals_ambiguous"] else float(expected_cash),
         "cash_currency": currency_state["currency"],
+        "wallet_by_currency": {code:float(amount) for code,amount in collected.get("wallet_by_currency",{}).items()},
         "cash_by_currency": {code: float(amount) for code, amount in currency_state["cash_by_currency"].items()},
         "unattributed_cash_count": collected['unattributed_cash_count'],
         "reconciliation_required": currency_state["ambiguous"],
@@ -3091,6 +3095,24 @@ def _create_pos_return(data: SRMPOSReturnCreate, db: Session, current_user: User
                 if follow_up.status not in {"Completed", "Cancelled"} and follow_up.configuration.get("cancellation_policy", "cancel") == "cancel":
                     follow_up.status = "Cancelled"
                     follow_up_audit(db, follow_up, current_user, "source_refunded", {"return_id": return_doc.id, "order_line_id": source_line.id})
+    if data.refund_method.strip().lower()=="wallet":
+        reference=str((data.metadata_json or {}).get("wallet_reference") or "").strip()
+        if not reference or len(reference)>160:
+            raise HTTPException(422,"Enter the wallet refund confirmation reference")
+        prior=db.query(SRMPOSReturn).filter_by(organization_id=org_id,refund_method="wallet").filter(SRMPOSReturn.id!=return_doc.id)
+        if prior.filter(SRMPOSReturn.metadata_json["wallet_reference"].as_string()==reference).first():
+            raise HTTPException(409,"Wallet refund reference already used")
+        paid=db.query(func.coalesce(func.sum(SRMReceiptAllocation.amount),0)).join(
+            SRMReceipt,SRMReceipt.id==SRMReceiptAllocation.receipt_id).join(
+            SRMInvoice,SRMInvoice.id==SRMReceiptAllocation.invoice_id).filter(
+                SRMInvoice.sales_order_id==order.id,SRMInvoice.organization_id==org_id,
+                SRMReceipt.organization_id==org_id,SRMReceipt.payment_method=="wallet",
+                SRMReceipt.status.in_(["allocated","partially_allocated"]),SRMReceipt.currency==order.currency).scalar()
+        refunded=sum(row.refund_amount for row in prior.filter_by(sales_order_id=order.id))
+        if refunded+total>paid:
+            raise HTTPException(409,"Refund exceeds the original wallet payment remaining")
+        return_doc.refund_method="wallet"
+        return_doc.metadata_json={**(data.metadata_json or {}),"wallet_reference":reference}
     return_doc.subtotal = subtotal
     return_doc.tax_amount = tax
     return_doc.refund_amount = total
@@ -4269,7 +4291,7 @@ def _create_invoice_from_lines(
     guard_billing_mode(db, user, source_type, sales_order=sales_order, engagement=engagement)
     from app.apps.srm.services.commercial import currency_code
     currency_code(currency)
-    lines = normalize_lines(lines)
+    lines = normalize_lines(lines, currency)
     _assert_invoice_source_available(db, source_type, source_id)
     if not lines:
         raise HTTPException(status_code=400, detail="At least one invoice line is required")
@@ -4277,7 +4299,7 @@ def _create_invoice_from_lines(
         line_source_type = line.get("source_type") or source_type
         line_source_id = line.get("source_id") if line.get("source_id") is not None else source_id
         _assert_invoice_source_available(db, line_source_type, line_source_id)
-    subtotal = sum((_decimal(line.get("quantity", 1)) * _decimal(line.get("unit_price", 0))).quantize(Decimal(".01"), rounding=ROUND_HALF_UP) for line in lines)
+    subtotal = sum((_decimal(line.get("quantity", 1)) * _decimal(line.get("unit_price", 0))).quantize(currency_unit(currency), rounding=ROUND_HALF_UP) for line in lines)
     discount = sum(_decimal(line.get("discount_amount", 0)) for line in lines)
     tax = sum(_decimal(line.get("tax_amount", 0)) for line in lines)
     total = sum(_decimal(line.get("line_total")) if line.get("line_total") is not None else (_decimal(line.get("quantity", 1)) * _decimal(line.get("unit_price", 0)) + _decimal(line.get("tax_amount", 0))) for line in lines)
@@ -4709,7 +4731,9 @@ def add_invoice_line(invoice_id: int, data: SRMInvoiceLineInput, db: Session = D
         existing = db.query(SRMInvoiceLine).filter(SRMInvoiceLine.source_type == data.source_type, SRMInvoiceLine.source_id == data.source_id).first()
         if existing:
             raise HTTPException(status_code=409, detail="Invoice line source already billed")
-    payload = normalize_lines([data.model_dump()])[0]
+    if data.source_type=="project_expense":
+        raise HTTPException(422,"Reserve expenses through project billing")
+    payload = normalize_lines([data.model_dump()],invoice.currency)[0]
     line = SRMInvoiceLine(invoice_id=invoice.id, **payload)
     db.add(line)
     _recalculate_invoice(db, invoice)
@@ -4780,6 +4804,12 @@ def create_receipt(data: SRMReceiptCreate, db: Session = Depends(get_db), curren
 def create_receipt_operation(data, db, current_user, *, commit=True):
     lock_tenant(db, current_user)
     org_id = _org(current_user)
+    exact_amount(data.amount,data.currency)
+    if data.payment_method.strip().lower()=="wallet":
+        from app.apps.srm.services.commercial import check_wallet_reference
+        data.payment_method="wallet"
+        data.reference_number=(data.reference_number or "").strip()
+        check_wallet_reference(db,org_id,data.reference_number)
     item = SRMReceipt(organization_id=org_id, receipt_number=data.receipt_number or _next_number(db, SRMReceipt, "RCT", "receipt_number", org_id, actor=current_user), created_by=current_user.id, unallocated_amount=data.amount, **data.model_dump(exclude={"receipt_number"}))
     db.add(item)
     db.flush()
@@ -4856,6 +4886,7 @@ def allocate_receipt_operation(receipt_id, data, db, current_user, *, commit=Tru
         raise HTTPException(422, "Apply a matching customer/currency receipt to an issued invoice")
     if data.amount <= 0:
         raise HTTPException(status_code=400, detail="Allocation amount must be positive")
+    exact_amount(data.amount,invoice.currency)
     if _decimal(receipt.unallocated_amount) < data.amount:
         raise HTTPException(status_code=400, detail="Receipt does not have enough unallocated amount")
     if _decimal(invoice.balance_amount) < data.amount:

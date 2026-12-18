@@ -1,3 +1,4 @@
+import TDSReconciliation from "./TDSReconciliation";
 import InventoryReports from './InventoryReports';
 import ReportingEntryLinks from '@/apps/srm/components/ReportingEntryLinks';
 import StockAlertSettings from "@/apps/srm/components/StockAlertSettings";
@@ -205,7 +206,7 @@ function money(value: unknown) {
     style: "currency",
     currency: defaultText("currency", "fam"),
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: ["KWD","BHD","OMR"].includes(defaultText("currency","fam"))?3:2,
   });
 }
 
@@ -592,7 +593,7 @@ function VoucherEntryView({ mode }: { mode: "new" | "journal" | "detail" }) {
   const debitTotal = lines.reduce((sum, line) => sum + Number(line.debit_amount || 0), 0);
   const creditTotal = lines.reduce((sum, line) => sum + Number(line.credit_amount || 0), 0);
   // Voucher amounts are stored to two decimal places. Ignore floating-point noise in the UI.
-  const difference = Number((debitTotal - creditTotal).toFixed(2));
+  const difference = Number((debitTotal - creditTotal).toFixed(3));
   const voucherId = String(effective.id || params.id || "");
   const saveMutation = useMutation({
     mutationFn: () => (mode === "detail" && voucherId ? famApi.updateVoucher(voucherId, { ...effective, total_debit: debitTotal, total_credit: creditTotal }) : famApi.createVoucher({ ...effective, total_debit: debitTotal, total_credit: creditTotal })),
@@ -1367,7 +1368,7 @@ function ExpensesView() {
 function TDSHomeView() {
   const [draft, setDraft] = useState<FAMRecord>({ vendor_id: 2, section_id: 1, taxable_amount: 1000, deduction_date: "2026-06-06" });
   const calc = useMutation({ mutationFn: () => famApi.calculateTds(draft), onSuccess: (data) => toast({ title: `TDS ${money((data as FAMRecord).tds_amount)}` }) , onError: showMutationError });
-  return <div className="grid gap-4 lg:grid-cols-[24rem_1fr]"><Card><CardHeader><CardTitle className="text-base">Calculate TDS</CardTitle></CardHeader><CardContent className="space-y-3">{["vendor_id", "section_id", "taxable_amount", "deduction_date"].map((field) => <Field key={field} label={field.replace(/_/g, " ")}>{["narration","notes","remarks"].includes(field) ? <RichTextField  value={String(draft[field] ?? "")} onChange={(event) => setDraft((current) => ({ ...current, [field]: numericFields.has(field) ? Number(event.target.value) : event.target.value }))} /> : <Input type={field.includes("date") ? "date" : "text"} value={String(draft[field] ?? "")} onChange={(event) => setDraft((current) => ({ ...current, [field]: numericFields.has(field) ? Number(event.target.value) : event.target.value }))} />}</Field>)}<Button className="w-full" onClick={() => calc.mutate()}>Calculate TDS</Button></CardContent></Card><Card><CardHeader><CardTitle className="text-base">TDS workbench</CardTitle></CardHeader><CardContent className="grid gap-2 sm:grid-cols-2">{[["Sections", "/fam/tds/sections"], ["Transactions", "/fam/tds/transactions"], ["Payable", "/fam/tds/payable"]].map(([label, href]) => <Button key={href} asChild variant="outline"><Link to={href}>{label}</Link></Button>)}<p className="text-xs text-muted-foreground sm:col-span-2">TDS return filing is not implemented or simulated in this phase.</p></CardContent></Card></div>;
+  return <div className="grid gap-4 lg:grid-cols-[24rem_1fr]"><Card><CardHeader><CardTitle className="text-base">Calculate TDS</CardTitle></CardHeader><CardContent className="space-y-3">{["vendor_id", "section_id", "taxable_amount", "deduction_date"].map((field) => <Field key={field} label={field.replace(/_/g, " ")}>{["narration","notes","remarks"].includes(field) ? <RichTextField  value={String(draft[field] ?? "")} onChange={(event) => setDraft((current) => ({ ...current, [field]: numericFields.has(field) ? Number(event.target.value) : event.target.value }))} /> : <Input type={field.includes("date") ? "date" : "text"} value={String(draft[field] ?? "")} onChange={(event) => setDraft((current) => ({ ...current, [field]: numericFields.has(field) ? Number(event.target.value) : event.target.value }))} />}</Field>)}<Button className="w-full" onClick={() => calc.mutate()}>Calculate TDS</Button></CardContent></Card><Card><CardHeader><CardTitle className="text-base">TDS workbench</CardTitle></CardHeader><CardContent className="grid gap-2 sm:grid-cols-2">{[["Sections", "/fam/tds/sections"], ["Transactions", "/fam/tds/transactions"], ["Payable", "/fam/tds/payable"]].map(([label, href]) => <Button key={href} asChild variant="outline"><Link to={href}>{label}</Link></Button>)}<p className="text-xs text-muted-foreground sm:col-span-2">Use TDS payable to match challans and prepare quarterly vendor statements.</p></CardContent></Card></div>;
 }
 
 function TDSSectionsView() {
@@ -1386,7 +1387,7 @@ function TDSTransactionsView() {
 function TDSPayableView() {
   const query = useQuery({ queryKey: ["fam", "tdsPayable"], queryFn: famApi.tdsPayable });
   const data = (query.data || {}) as FAMRecord;
-  return <div className="space-y-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><Card className="sm:min-w-72"><CardContent className="p-4"><p className="text-xs text-muted-foreground">TDS payable</p><p className="text-2xl font-semibold">{money(data.total_payable || data.totalPayable)}</p></CardContent></Card><ExportButton exportType="tds_summary" label="Export TDS summary CSV" /></div><Card><CardHeader><CardTitle className="text-base">Section-wise payable</CardTitle></CardHeader><CardContent><State label="TDS payable" isLoading={query.isLoading} isError={query.isError} /><DataTable rows={(data.items as FAMRecord[] | undefined) || []} columns={["section_id", "section_code", "vendor_id", "taxable_amount", "tds_amount", "status"]} /><p className="mt-3 text-xs text-muted-foreground">TDS filing/challan integration is not implemented in this phase; CSV summary export is available.</p></CardContent></Card></div>;
+  return <div className="space-y-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><Card className="sm:min-w-72"><CardContent className="p-4"><p className="text-xs text-muted-foreground">TDS payable</p><p className="text-2xl font-semibold">{money(data.total_payable || data.totalPayable)}</p></CardContent></Card><ExportButton exportType="tds_summary" label="Export TDS summary CSV" /></div><Card><CardHeader><CardTitle className="text-base">Section-wise payable</CardTitle></CardHeader><CardContent><State label="TDS payable" isLoading={query.isLoading} isError={query.isError} /><DataTable rows={(data.items as FAMRecord[] | undefined) || []} columns={["id", "section_id", "vendor_id", "taxable_amount", "tds_amount", "status"]} /><TDSReconciliation items={data.items || []}/></CardContent></Card></div>;
 }
 
 function PurchaseRegisterView() {

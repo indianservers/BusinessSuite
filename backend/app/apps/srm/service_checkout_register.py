@@ -134,7 +134,8 @@ def group_register_cash(db, session, authorized_orders, *, include_currency=Fals
                 receipt.c.status, receipt.c.payment_method, receipt.c.amount).where(receipt.c.id == mapped['receipt_id'])).mappings().first()
             if cash is None or (cash['organization_id'], cash['customer_id'], cash['currency']) != (company, source['customer_id'], source['currency']):
                 _fail()
-            if (cash['payment_method'] or '').strip().lower() != 'cash' or cash['status'] not in ('confirmed', 'partially_allocated', 'allocated'):
+            method=(cash['payment_method'] or '').strip().lower()
+            if method not in ('cash','wallet') or cash['status'] not in ('confirmed', 'partially_allocated', 'allocated'):
                 continue
             try:
                 amount = Decimal(str(cash['amount']))
@@ -142,6 +143,11 @@ def group_register_cash(db, session, authorized_orders, *, include_currency=Fals
                 _fail()
             if not amount.is_finite() or amount <= 0:
                 _fail()
+            if method=='wallet':
+                if mapped['collection_session_id']==current:
+                    totals=result.setdefault('wallet_by_currency',{})
+                    totals[cash['currency']]=totals.get(cash['currency'],Decimal('0'))+amount
+                continue
             if mapped['collection_session_id'] is None:
                 if source['pos_session_id'] == current:
                     result['unattributed_cash_count'] += 1

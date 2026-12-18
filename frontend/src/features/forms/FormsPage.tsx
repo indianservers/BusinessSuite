@@ -77,7 +77,7 @@ export default function FormsPage() {
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
   const [catalog, setCatalog] = useState<Catalog[]>([]);
-  const [projects, setProjects] = useState<{ id: number; name: string }[]>([]);
+  const [projects, setProjects] = useState<{ id: number; name: string; members?:{id:number;name:string}[] }[]>([]);
   const [replies, setReplies] = useState<Reply[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -650,6 +650,7 @@ export default function FormsPage() {
                                   workflow: {
                                     ...draft.workflow,
                                     project_id: Number(e.target.value) || null,
+                                    assignee_id: null,
                                   },
                                 })
                               }
@@ -689,6 +690,20 @@ export default function FormsPage() {
                                   </option>
                                 ))}
                             </NativeSelect>
+                          </label>
+                          <label>Assign new tasks to
+                            <NativeSelect value={draft.workflow.assignee_id??""} onChange={e=>edit({...draft,workflow:{...draft.workflow,assignee_id:Number(e.target.value)||null}})}>
+                              <option value="">Unassigned</option>
+                              {projects.find(p=>p.id===draft.workflow.project_id)?.members?.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
+                            </NativeSelect>
+                          </label>
+                          <label>Priority
+                            <NativeSelect value={draft.workflow.priority} onChange={e=>edit({...draft,workflow:{...draft.workflow,priority:e.target.value}})}>
+                              {["Low","Medium","High","Urgent"].map(value=><option key={value}>{value}</option>)}
+                            </NativeSelect>
+                          </label>
+                          <label>Due after submission (days)
+                            <input type="number" min={0} max={365} step={1} placeholder="No due date" value={draft.workflow.due_days??""} onChange={e=>edit({...draft,workflow:{...draft.workflow,due_days:e.target.value===""?null:Number(e.target.value)}})}/>
                           </label>
                           <p>
                             The title must be a required, unconditional

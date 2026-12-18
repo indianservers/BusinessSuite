@@ -14,7 +14,7 @@ import { famApi } from "./api";
 import { useFinanceWrite } from "./useFinanceWrite";
 import type { FAMRecord } from "./types";
 
-const empty = { sku: "", item_name: "", hsn_code: "", stock_group_id: "", unit_id: "", default_warehouse_id: "", barcode: "", category_name: "", unit_code: "PCS", gst_rate: "0", purchase_rate: "0", sales_rate: "0", mrp: "0", reorder_level: "0", min_stock: "0" };
+const empty = { valuation_method:"weighted_average", sku: "", item_name: "", hsn_code: "", stock_group_id: "", unit_id: "", default_warehouse_id: "", barcode: "", category_name: "", unit_code: "PCS", gst_rate: "0", purchase_rate: "0", sales_rate: "0", mrp: "0", reorder_level: "0", min_stock: "0" };
 const numeric = ["purchase_rate", "sales_rate", "reorder_level", "min_stock", "gst_rate", "mrp"] as const;
 const items = (data: unknown): FAMRecord[] => Array.isArray(data) ? data : (data as { items?: FAMRecord[] })?.items || [];
 export default function InventoryItemCreateForm({ source }: { source: "fam" | "srm" }) {
@@ -41,11 +41,12 @@ function ItemForm({ source, scope }: { source: "fam" | "srm"; scope: string }) {
     if (!draft.sku.trim() || !draft.item_name.trim()) { setError("SKU and item name are required."); return; }
     if (numberFields.some(key => !/^(?:\d+\.?\d*|\.\d+)$/.test(draft[key]) || !Number.isFinite(Number(draft[key]))) || !finance && Number(draft.gst_rate) > 100) { setError(finance ? "Enter nonnegative prices and stock levels." : "Enter nonnegative prices and stock levels, and a GST rate from 0 to 100."); return; }
     if (finance && references.some(ref => draft[ref.key] && (ref.query.isError || !items(ref.query.data).some(row => row.active !== false && String(row.id) === draft[ref.key])))) { setError("Choose available stock group, unit and warehouse references, or leave them unassigned."); return; }
-    const payload: FAMRecord = { sku: draft.sku.trim(), item_name: draft.item_name.trim(), hsn_code: draft.hsn_code.trim() || undefined, track_inventory: true, ...Object.fromEntries(numberFields.map(key => [key, Number(draft[key])])) };
+    const payload: FAMRecord = { ...(finance?{valuation_method:draft.valuation_method}:{}), sku: draft.sku.trim(), item_name: draft.item_name.trim(), hsn_code: draft.hsn_code.trim() || undefined, track_inventory: true, ...Object.fromEntries(numberFields.map(key => [key, Number(draft[key])])) };
     if (finance) references.forEach(ref => { if (draft[ref.key]) payload[ref.key] = Number(draft[ref.key]); });
     else Object.assign(payload, { barcode: draft.barcode.trim() || undefined, category_name: draft.category_name.trim() || undefined, unit_code: draft.unit_code.trim() || "PCS" });
     mutation.mutate(payload);
   }}><fieldset className="grid gap-3" disabled={!canWrite || mutation.isPending}>
+    {finance&&<label className="grid gap-1 text-sm">Costing method (permanent)<NativeSelect value={draft.valuation_method} onChange={event=>setDraft({...draft,valuation_method:event.target.value})}><option value="weighted_average">Weighted average</option><option value="fifo">FIFO</option><option value="batch">Batch cost</option><option value="serial">Serial cost</option></NativeSelect></label>}
     {text("SKU", "sku", true, 80)}{text("Item name", "item_name", true, 220)}{text("HSN code", "hsn_code")}
     {finance ? references.map(ref => <div key={ref.key}><label className="grid gap-1 text-sm">{ref.label}<NativeSelect searchable aria-label={ref.label} value={draft[ref.key]} onChange={event => setDraft(current => ({ ...current, [ref.key]: event.target.value }))}><option value="">Not assigned</option>{(ref.query.isError ? [] : items(ref.query.data)).filter(row => row.active !== false).map(row => <option key={String(row.id)} value={String(row.id)}>{String(row[ref.name])}</option>)}</NativeSelect></label>{ref.query.isError && <p role="alert">{ref.label} choices could not load. <Button type="button" onClick={() => void ref.query.refetch()}>Retry {ref.label.toLowerCase()}</Button></p>}</div>) : <>{text("Barcode", "barcode")}{text("Category", "category_name")}{text("Unit code", "unit_code")}</>}
     {numberFields.map(key => { const label = ({ purchase_rate: "Purchase rate", sales_rate: "Sales rate", reorder_level: "Reorder level", min_stock: "Minimum stock", gst_rate: "GST rate", mrp: "MRP" })[key]; return <label key={key} className="grid gap-1 text-sm">{label}<Input required inputMode="decimal" aria-label={label} value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} /></label>; })}

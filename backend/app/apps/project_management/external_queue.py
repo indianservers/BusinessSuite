@@ -75,7 +75,14 @@ def deliveries(workspace_id: int, db=Depends(get_db), user=Depends(get_current_u
     from .access import accessible_project_query
     _manage(db, workspace_id, user)
     projects = accessible_project_query(db, user).with_entities(PMSProject.id)
-    return [{"id": j.id, "status": j.status, "attempts": j.attempts, "next_attempt": j.run_at, "error": j.last_error, "delivery_id": j.payload_json["delivery_id"]} for j in _query(db, workspace_id).filter(Job.record_id.in_(db.query(PMSTask.id).filter(PMSTask.project_id.in_(projects)))).order_by(Job.id.desc()).limit(100)]
+    return [{"id": j.id, "status": j.status, "attempts": j.attempts, "history": j.payload_json.get("history", []), "next_attempt": j.run_at, "error": j.last_error, "delivery_id": j.payload_json["delivery_id"]} for j in _query(db, workspace_id).filter(Job.record_id.in_(db.query(PMSTask.id).filter(PMSTask.project_id.in_(projects)))).order_by(Job.id.desc()).limit(100)]
+
+
+def record_attempt(job, at, actor=None):
+    history = job.payload_json.get("history", [])
+    entry = {"at": at.isoformat(), "status": job.status, "attempt": job.attempts,
+             "error": job.last_error, "actor": actor}
+    job.payload_json = {**job.payload_json, "history": [*history[-99:], entry]}
 
 
 @router.post("/workspaces/{workspace_id}/external-deliveries/{identity}/{action}")
@@ -90,6 +97,7 @@ def control(workspace_id: int, identity: int, action: str, db=Depends(get_db), u
     elif action == "retry" and job.status == "dead_letter":
         job.status = "scheduled"; job.attempts = 0; job.run_at = datetime.now(timezone.utc)
     else: raise HTTPException(409, "Only confirmed failures can be retried; ambiguous outcomes require reconciliation")
+    record_attempt(job, datetime.now(timezone.utc), user.id)
     db.commit(); return {"status": job.status}
 
 
@@ -140,5 +148,6 @@ def dispatch(db, now=None, limit=10):
             job.status = "dead_letter"; job.last_error = "Delivery authorization or connection validation failed"
         finally:
             release_run_context(db)
+        record_attempt(job, now)
         db.commit(); count += 1
     return {"processed": count}

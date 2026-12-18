@@ -183,7 +183,27 @@ def money(value):
     return amount
 
 
-def normalize_lines(lines):
+def check_wallet_reference(db, company, reference):
+    from ..models import SRMReceipt
+    if not reference:
+        raise HTTPException(422,"Wallet transaction reference required")
+    if db.query(SRMReceipt.id).filter_by(organization_id=company,payment_method="wallet",reference_number=reference).first():
+        raise HTTPException(409,"Wallet transaction already recorded")
+
+
+def currency_unit(currency):
+    return Decimal(".001") if currency in {"BHD","KWD","OMR"} else Decimal(".01")
+
+
+def exact_amount(value,currency):
+    amount=money(value)
+    if amount != amount.quantize(currency_unit(currency)):
+        raise HTTPException(422,"Amount exceeds currency precision")
+    return amount
+
+
+def normalize_lines(lines, currency="INR"):
+    unit = currency_unit(currency)
     if not 1 <= len(lines) <= 200:
         raise HTTPException(422, "Use between 1 and 200 invoice lines")
     result = []
@@ -195,10 +215,10 @@ def normalize_lines(lines):
             money(line.get("tax_amount")),
         )
         qty = qty.quantize(Decimal(".0000000001"), rounding=ROUND_HALF_UP)
-        price = price.quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
-        tax = tax.quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+        price = price.quantize(unit, rounding=ROUND_HALF_UP)
+        tax = tax.quantize(unit, rounding=ROUND_HALF_UP)
         discount = money(line.get("discount_amount")).quantize(
-            Decimal(".01"), rounding=ROUND_HALF_UP
+            unit, rounding=ROUND_HALF_UP
         )
         if (
             not isinstance(line.get("description"), str)
@@ -211,7 +231,7 @@ def normalize_lines(lines):
             )
         if not qty or not str(line.get("description", "")).strip():
             raise HTTPException(422, "A description and positive quantity are required")
-        base = (qty * price).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+        base = (qty * price).quantize(unit, rounding=ROUND_HALF_UP)
         if "tax_rate" in line:
             # Callers supplying a canonical catalog rate never trust a browser's
             # calculated tax amount. Existing explicit-tax invoice APIs retain
@@ -219,15 +239,15 @@ def normalize_lines(lines):
             rate = money(line["tax_rate"])
             if rate > 100:
                 raise HTTPException(422, "Tax rate must be between 0 and 100")
-            tax = ((base - discount) * rate / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+            tax = ((base - discount) * rate / 100).quantize(unit, rounding=ROUND_HALF_UP)
         money(base + tax - discount)
         line.update(
             quantity=qty,
             unit_price=price,
             discount_amount=discount,
-            tax_amount=tax.quantize(Decimal(".01")),
+            tax_amount=tax.quantize(unit),
             line_total=(base - discount + tax).quantize(
-                Decimal(".01"), rounding=ROUND_HALF_UP
+                unit, rounding=ROUND_HALF_UP
             ),
         )
         result.append(line)
@@ -257,12 +277,6 @@ def currency_code(code):
     }:
         raise HTTPException(
             422, "Unsupported currency; configure a supported commercial currency"
-        )
-    # The maintained SRM schema uses 2 decimal monetary fields. Do not silently
-    # misrepresent a currency requiring three decimals.
-    if code in {"BHD", "OMR", "KWD"}:
-        raise HTTPException(
-            422, "Three-decimal currencies are not supported by the existing ledger"
         )
     return code
 

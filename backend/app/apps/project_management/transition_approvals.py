@@ -160,7 +160,7 @@ def list_approvals(task_id: int, db: Session = Depends(get_db), user: User = Dep
     transitions = ([{"target": r.target, "approval_required": bool(r.approval_user_ids)}
                     for r in rules if r.source == task.status] if scheme.enabled else
                    [{"target": target, "approval_required": False}
-                    for target in get_args(Status) if target != task.status])
+                    for target in (*get_args(Status), *scheme.custom_statuses) if target != task.status])
     return {"can_request": can_access_project(db, project, user, "manage_tasks"),
             "transitions": transitions,
             "requests": [payload(db, i, user, task) for i in instances(db, task).order_by(WorkflowInstance.id.desc()).limit(30)]}
@@ -188,7 +188,7 @@ def approval_inbox(db: Session = Depends(get_db), user: User = Depends(get_curre
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    target: Status
+    target: str
 
 
 @router.post("/tasks/{task_id}/transition-approvals", status_code=201)

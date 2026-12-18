@@ -15,7 +15,81 @@ from app.core.deps import get_current_user,get_db
 from app.models.user import User
 from .access import accessible_project_query,can_access_project,get_project_for_action,get_task_project_for_action,organization_id_for,has_any_permission
 from .models import PMSCustomField,PMSCustomFieldValue,PMSProjectCustomFieldValue,PMSProject
+from .models import PMSFieldPolicy, PMSProjectMember, PMSWorkspaceMember
+
+
+def policy_members(db,project):
+    if project.workspace_id:
+        return db.query(PMSWorkspaceMember.user_id).filter_by(workspace_id=project.workspace_id)
+    return db.query(PMSProjectMember.user_id).filter_by(project_id=project.id)
 router=APIRouter()
+
+
+class FieldRole(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1,max_length=60)
+    members: list[int] = Field(max_length=500)
+    permissions: dict[int,Literal["read","edit"]] = Field(max_length=500)
+
+
+class FieldPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=0)
+    restricted: list[int] = Field(max_length=500)
+    roles: list[FieldRole] = Field(max_length=50)
+
+
+@router.get("/projects/{project_id}/field-roles")
+def read_policy(project_id:int,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
+    get_project_for_action(db,project_id,user,"edit_project")
+    row=db.get(PMSFieldPolicy,project_id)
+    project=db.get(PMSProject,project_id)
+    members=db.query(User).filter(User.id.in_(policy_members(db,project)),User.is_active.is_(True)).all()
+    rules=row.rules if row else {"version":0,"roles":[],"restricted":[]}
+    return {**rules,"members":[{"id":m.id,"name":m.email} for m in members]}
+
+
+@router.put("/projects/{project_id}/field-roles")
+def write_policy(project_id:int,data:FieldPolicy,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
+    project=get_project_for_action(db,project_id,user,"edit_project")
+    db.refresh(project,with_for_update=True)
+    row=db.query(PMSFieldPolicy).filter_by(project_id=project_id).populate_existing().first()
+    if data.version!=(row.version if row else 0):
+        raise HTTPException(409,"Field permissions changed. Refresh before saving")
+    fields={i for i, in db.query(PMSCustomField.id).filter_by(project_id=project_id)}
+    members={i for i, in policy_members(db,project)}
+    names=set()
+    if not set(data.restricted)<=fields:
+        raise HTTPException(422,"Only project-owned custom fields can be restricted")
+    for role in data.roles:
+        name=role.name.strip().casefold()
+        if not name or name in names or not set(role.members)<=members or not set(role.permissions)<=set(data.restricted):
+            raise HTTPException(422,"Check role names, project members and restricted fields")
+        names.add(name)
+    data.version+=1
+    if not row:
+        row=PMSFieldPolicy(project_id=project_id)
+        db.add(row)
+    row.rules=data.model_dump(mode="json")
+    row.version=data.version
+    row.updated_by=user.id
+    db.commit()
+    return data
+
+
+def field_access(db,project,user):
+    policy=db.get(PMSFieldPolicy,project.id)
+    if not policy or can_access_project(db,project,user,"edit_project"):
+        return {}
+    result=dict.fromkeys(policy.rules["restricted"],"hidden")
+    if policy_members(db,project).filter_by(user_id=user.id).first():
+        for role in policy.rules["roles"]:
+            if user.id in role["members"]:
+                for key,value in role["permissions"].items():
+                    if result.get(int(key))!="edit":
+                        result[int(key)]=value
+    return result
+
 
 class FieldInput(BaseModel):
     model_config=ConfigDict(extra="forbid")
@@ -74,7 +148,8 @@ def library_query(db,user):
 def applicable(db,user,project,entity,task_type=""):
     q=library_query(db,user).filter(PMSCustomField.archived.is_(False),PMSCustomField.entity_type.in_([entity,"both"]),or_(PMSCustomField.project_id==project.id,PMSCustomField.project_id.is_(None)))
     if entity=="task":q=q.filter(or_(PMSCustomField.task_type=="",PMSCustomField.task_type==task_type))
-    return q.order_by(PMSCustomField.id).all()
+    rights=field_access(db,project,user)
+    return [f for f in q.order_by(PMSCustomField.id).all() if rights.get(f.id)!="hidden"]
 
 
 def manage_field(db,user,field):
@@ -114,6 +189,9 @@ def persist_definition(db,user,data,project=None):
 def field_manager(include_archived:bool=False,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
     projects=accessible_project_query(db,user).all();names={p.id:p for p in projects}
     fields=library_query(db,user)
+    for policy in db.query(PMSFieldPolicy).filter(PMSFieldPolicy.project_id.in_(names.keys())):
+        rights=field_access(db,names[policy.project_id],user)
+        fields=fields.filter(PMSCustomField.id.notin_([key for key,right in rights.items() if right=="hidden"]))
     if not include_archived:fields=fields.filter(PMSCustomField.archived.is_(False))
     return {"fields":[{**field_data(f),"project_name":names[f.project_id].name if f.project_id in names else "All company projects","can_manage":can_access_project(db,names[f.project_id],user,"edit_project") if f.project_id in names else shared_manager(user)} for f in fields.order_by(PMSCustomField.name)],"projects":[{"id":p.id,"name":p.name,"can_manage":can_access_project(db,p,user,"edit_project")} for p in projects],"can_manage_shared":shared_manager(user)}
 
@@ -129,7 +207,8 @@ def create_shared_field(data:LibraryFieldInput,db:Session=Depends(get_db),user:U
 def list_fields(project_id:int,entity:Literal["task","project"]="task",db:Session=Depends(get_db),user:User=Depends(get_current_user)):
     project=get_project_for_action(db,project_id,user)
     fields=library_query(db,user).filter(PMSCustomField.archived.is_(False),PMSCustomField.entity_type.in_([entity,"both"]),or_(PMSCustomField.project_id==project_id,PMSCustomField.project_id.is_(None))).order_by(PMSCustomField.id).all()
-    return {"fields":[field_data(f) for f in fields],"can_manage":can_access_project(db,project,user,"edit_project")}
+    rights=field_access(db,project,user)
+    return {"fields":[{**field_data(f),"read_only":rights.get(f.id)=="read"} for f in fields if rights.get(f.id)!="hidden"],"can_manage":can_access_project(db,project,user,"edit_project")}
 
 
 @router.post("/projects/{project_id}/custom-fields",status_code=201)
@@ -209,7 +288,8 @@ def record_fields(db,user,entity,ident):
     else:record=project=get_project_for_action(db,ident,user);model=PMSProjectCustomFieldValue;key="project_id"
     fields=applicable(db,user,project,entity,getattr(record,"work_type",""))
     values={r.field_id:json.loads(r.value_json) for r in db.query(model).filter(getattr(model,key)==ident)}
-    return {"fields":[{**field_data(f),"value":values.get(f.id).get("national_number") if f.field_type=="phone" and isinstance(values.get(f.id),dict) else values.get(f.id),"country_code":values.get(f.id).get("country_code") if f.field_type=="phone" and isinstance(values.get(f.id),dict) else None} for f in fields],"can_edit":can_access_project(db,project,user,"manage_tasks" if entity=="task" else "edit_project"),"can_manage":can_access_project(db,project,user,"edit_project")}
+    rights=field_access(db,project,user)
+    return {"fields":[{**field_data(f),"read_only":rights.get(f.id)=="read","value":values.get(f.id).get("national_number") if f.field_type=="phone" and isinstance(values.get(f.id),dict) else values.get(f.id),"country_code":values.get(f.id).get("country_code") if f.field_type=="phone" and isinstance(values.get(f.id),dict) else None} for f in fields],"can_edit":can_access_project(db,project,user,"manage_tasks" if entity=="task" else "edit_project"),"can_manage":can_access_project(db,project,user,"edit_project")}
 
 
 @router.get("/tasks/{task_id}/custom-fields")
@@ -228,10 +308,12 @@ def apply_record_fields(db,user,entity,record,values,project=None,*,validate_onl
     project=project or (db.get(PMSProject,record.project_id) if entity=="task" else record)
     definitions={f.id:f for f in applicable(db,user,project,entity,getattr(record,"work_type",""))}
     model=PMSCustomFieldValue if entity=="task" else PMSProjectCustomFieldValue;key="task_id" if entity=="task" else "project_id"
+    rights=field_access(db,project,user)
     prepared=[]
     for raw,value in values.items():
         if not str(raw).isdigit() or int(raw) not in definitions:raise HTTPException(422,"Custom field is not applicable to this record")
         field=definitions[int(raw)]
+        if rights.get(field.id)=="read":raise HTTPException(403,"Custom field is read only")
         try:data=ValueInput(**value) if isinstance(value,dict) else ValueInput(value=value)
         except ValidationError:raise HTTPException(422,"Invalid custom field value") from None
         prepared.append((field.id,validate_value(field,data)))
@@ -264,8 +346,11 @@ def batch_records(data:RecordBatch,db:Session=Depends(get_db),user:User=Depends(
 
 def copy_project_fields(db,source,target,task_map):
     """Clone project definitions and remap their values in the clone transaction."""
+    policy=db.get(PMSFieldPolicy,source.id)
+    restricted=set(policy.rules["restricted"]) if policy else set()
     mapping={}
     for field in db.query(PMSCustomField).filter_by(project_id=source.id).all():
+        if field.id in restricted:continue
         copied=PMSCustomField(project_id=target.id,organization_id=target.organization_id,scope_key=f"project:{target.id}",name=field.name,field_type=field.field_type,task_type=field.task_type,entity_type=field.entity_type,options_json=field.options_json,archived=field.archived)
         db.add(copied);db.flush();mapping[field.id]=copied.id
     def target_field(ident):

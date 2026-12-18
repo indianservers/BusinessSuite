@@ -475,7 +475,51 @@ def assign_team(
     return output(assignment)
 
 
+from .commercial_models import ProjectExpense
+from app.apps.fam.models import FAMCompanyFinancialSettings, FAMExpenseClaim, FAMVoucher
+
+
+def expense_sources(db, project_id, ctx, user):
+    settings = db.query(FAMCompanyFinancialSettings).filter_by(company_id=tenant(user)).first()
+    currency = settings.base_currency if settings else "INR"
+    if not ctx or ctx.seller_id != tenant(user) or ctx.currency != currency:
+        return []
+    return db.query(ProjectExpense, FAMExpenseClaim).join(
+        FAMExpenseClaim, FAMExpenseClaim.id == ProjectExpense.claim_id
+    ).join(FAMVoucher, FAMVoucher.id == FAMExpenseClaim.voucher_id).filter(
+        ProjectExpense.project_id == project_id, ProjectExpense.invoice_id.is_(None),
+        ProjectExpense.customer_id == ctx.customer_id,
+        FAMExpenseClaim.company_id == tenant(user), FAMExpenseClaim.status == "posted",
+        FAMVoucher.company_id == tenant(user), FAMVoucher.status == "posted",
+        FAMExpenseClaim.grand_total > 0
+    ).order_by(ProjectExpense.claim_id).all()
+
+
+@router.post("/projects/{project_id}/billing/expenses/{claim_id}")
+def approve_expense(project_id:int, claim_id:int, db:Session=Depends(get_db), user:User=Depends(get_current_user)):
+    require(user,"fam_expense_manage","fam_admin")
+    project(db,project_id,user,"edit_project")
+    lock_tenant(db,user)
+    ctx=db.get(ProjectCommercial,project_id)
+    if not ctx:
+        raise HTTPException(422,"Configure the project customer and seller first")
+    customer(db,ctx.customer_id,user)
+    seller(db,ctx.seller_id,user)
+    claim=db.query(FAMExpenseClaim).filter_by(company_id=tenant(user),id=claim_id,status="posted").with_for_update().first()
+    if not claim:
+        raise HTTPException(404,"Posted claim not found")
+    if db.get(ProjectExpense,claim_id):
+        raise HTTPException(409,"Claim already linked for billing")
+    db.add(ProjectExpense(claim_id=claim_id,project_id=project_id,customer_id=ctx.customer_id,approved_by=user.id))
+    db.flush()
+    if not any(row.claim_id==claim_id for row,_ in expense_sources(db,project_id,ctx,user)):
+        raise HTTPException(422,"Check voucher, amount, seller and base currency")
+    db.commit()
+    return {"claim_id":claim_id,"status":"approved"}
+
+
 class DraftInput(BaseModel):
+    expense_ids: list[int] = Field(default_factory=list,max_length=100)
     request_id: UUID
     lines: list[dict] = Field(default_factory=list, max_length=200)
     time_log_ids: list[int] = Field(default_factory=list, max_length=200)
@@ -580,6 +624,17 @@ def draft_project_invoice_service(project_id,data,db,user,*,commit=True):
     from app.apps.project_management.models import PMSMilestone
     from app.apps.srm.models import SRMBillingMilestone, SRMBillingPlan
 
+    expenses = []
+    if data.expense_ids:
+        selected=set(data.expense_ids)
+        for reservation,claim in expense_sources(db,project_id,ctx,user):
+            if claim.id in selected:
+                expenses.append(reservation)
+                lines.append({"description":f"Reimbursable expense {claim.claim_number}",
+                              "quantity":1,"unit_price":claim.grand_total,
+                              "source_type":"project_expense","source_id":claim.id})
+        if len(expenses)!=len(data.expense_ids):
+            raise HTTPException(409,"Select distinct approved, unbilled project expenses")
     milestone_sources = []
     for ident in set(data.milestone_ids):
         mapping = db.get(MilestoneBillingSource, ident)
@@ -656,6 +711,8 @@ def draft_project_invoice_service(project_id,data,db,user,*,commit=True):
         ctx.currency,
     )
     invoice.customer_id = ctx.customer_id
+    for expense in expenses:
+        expense.invoice_id = invoice.id
     for log_id, minutes in reservations:
         db.add(
             TimeBillingAllocation(
@@ -1008,7 +1065,7 @@ def edit_line(
             409, "Source-based lines must retain their reserved quantity and price"
         )
     before = {key: str(getattr(line, key)) for key in data.model_dump()}
-    for key, value in normalize_lines([data.model_dump()])[0].items():
+    for key, value in normalize_lines([data.model_dump()],invoice.currency)[0].items():
         setattr(line, key, value)
     _recalculate_invoice(db, invoice)
     _audit(
@@ -1049,6 +1106,8 @@ def update_invoice_context(
     ):
         raise HTTPException(422, "Contact must belong to the customer")
     ctx = context(db, invoice, user)
+    if (data.customer_id != invoice.customer_id or data.seller_id != ctx.seller_id) and db.query(ProjectExpense).filter_by(invoice_id=invoice.id).first():
+        raise HTTPException(409,"The approved expense belongs to this customer and seller")
     ctx.seller_id, ctx.contact_id = data.seller_id, data.contact_id
     if data.currency != invoice.currency:
         raise HTTPException(422, "Currency cannot change after line creation")
@@ -1120,6 +1179,8 @@ def sources(
         .all()
     )
     return {
+        "expenses": [{"id":claim.id,"number":claim.claim_number,"amount":claim.grand_total}
+            for _,claim in expense_sources(db,project_id,db.get(ProjectCommercial,project_id),user)],
         "time_logs": [
             output(r)
             | {"remaining_minutes": r.duration_minutes - reserved.get(r.id, 0)}
@@ -1133,7 +1194,7 @@ def sources(
             or str(p.client_approval_status).lower()
             in {"approved", "accepted", "client approved"}
         ],
-        "policy": "Approved time can be partially billed. Drafts reserve sources immediately. Milestones use explicit commercial mappings. Cancellation/credit retains reservations pending finance review; expenses are not supported.",
+        "policy": "Approved time can be partially billed. Drafts reserve sources immediately. Milestones use explicit commercial mappings. Cancellation/credit retains reservations pending finance review; expense reservations are retained too.",
     }
 
 

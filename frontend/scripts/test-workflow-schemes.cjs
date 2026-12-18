@@ -7,11 +7,12 @@ const { chromium } = require('playwright');
   const { createServer } = await import('vite');
   const token = process.env.WORKFLOW_TEST_TOKEN;
   const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script>window.__AI_HRMS_CONFIG__={apiBaseUrl:'/api/v1'};</script><script type="module">
+    import {BrowserRouter} from 'react-router-dom';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
     import React from 'react'; import {createRoot} from 'react-dom/client';
     import WorkflowSchemesPage from '/src/apps/project-management/pages/WorkflowSchemesPage.tsx';
     import {useAuthStore} from '/src/store/authStore.ts'; import '/src/index.css';
     useAuthStore.setState({accessToken:${JSON.stringify(token)},isAuthenticated:true,isHydrated:true});
-    createRoot(document.getElementById('root')).render(React.createElement(WorkflowSchemesPage));
+    createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client:new QueryClient()},React.createElement(BrowserRouter,null,React.createElement(WorkflowSchemesPage))));
   </script></body></html>`;
   const server = await createServer({
     root: process.cwd(), appType: 'custom', cacheDir: process.env.WORKFLOW_TEST_CACHE,
@@ -29,7 +30,7 @@ const { chromium } = require('playwright');
   try {
     await server.listen();
     const port = server.httpServer.address().port;
-    browser = await chromium.launch({headless:true});
+    browser = await chromium.launch({headless:true, executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
     const page = await browser.newPage({viewport:{width:1280,height:900}});
     const errors=[]; page.on('pageerror',error=>{errors.push(error.message);console.error('Browser runtime:',error.message);});
     page.on('response',r=>{if(r.status()>=400&&r.url().includes('/api/'))console.error('API status:',r.status(),new URL(r.url()).pathname);});
@@ -40,6 +41,14 @@ const { chromium } = require('playwright');
     await page.getByRole('checkbox',{name:'Assignee',exact:true}).check();
     await page.getByRole('checkbox',{name:'Enforce allowed transitions',exact:true}).check();
     assert.ok(await page.getByRole('combobox',{name:'Project',exact:true}).isDisabled());
+    await page.getByLabel('Intermediate status').fill('Proofing');
+    await page.getByRole('button',{name:'Add status',exact:true}).click();
+    await page.getByRole('button',{name:'Save private draft'}).click();
+    await page.getByRole('status').filter({hasText:'Private draft saved'}).waitFor();
+    await page.reload();
+    await page.getByRole('combobox',{name:'Project',exact:true}).selectOption(process.env.WORKFLOW_TEST_PROJECT);
+    await page.getByRole('button',{name:'Load private draft'}).click();
+    await page.getByRole('button',{name:'Remove Proofing'}).waitFor();
     await page.getByRole('button',{name:'Save workflow',exact:true}).click();
     await page.getByRole('status').filter({hasText:'Workflow saved'}).waitFor();
     await page.reload();

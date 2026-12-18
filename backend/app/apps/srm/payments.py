@@ -119,7 +119,7 @@ def collection_invoices(db: Session = Depends(get_db), user: User = Depends(get_
 
 class PaymentInput(BaseModel):
     request_id: UUID
-    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=3)
     reference: str = Field("", max_length=120)
     payment_method: str = Field("bank_transfer", max_length=60)
     receipt_date: date | None = None
@@ -133,6 +133,11 @@ def record_payment(invoice_id: int, data: PaymentInput, db: Session = Depends(ge
 def record_payment_operation(invoice_id: int, data: PaymentInput, db: Session, user: User, *, commit=True):
     from app.apps.srm.api.router import _next_number, _audit
     require(user, "srm_collection_create", "srm_admin")
+    if data.payment_method.strip().lower()=="wallet":
+        from .services.commercial import lock_tenant
+        lock_tenant(db,user)
+        data.payment_method="wallet"
+        data.reference=data.reference.strip()
     invoice = invoice_for(db, invoice_id, user, lock=True)
     previous = db.query(ReceiptContext).filter_by(invoice_id=invoice_id, request_id=str(data.request_id)).first()
     if previous:
@@ -140,7 +145,10 @@ def record_payment_operation(invoice_id: int, data: PaymentInput, db: Session, u
         if receipt.amount != data.amount or (receipt.reference_number or "") != data.reference or receipt.payment_method != data.payment_method or (data.receipt_date and receipt.receipt_date != data.receipt_date):
             raise HTTPException(409, "Payment request key was already used with different details")
         return {"receipt_id": previous.receipt_id, "invoice": summary(db, invoice), "reversed": bool(previous.reversed_at)}
-    amount = money(data.amount).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+    from .services.commercial import exact_amount, check_wallet_reference
+    if data.payment_method=="wallet":
+        check_wallet_reference(db,tenant(user),data.reference)
+    amount = exact_amount(data.amount,invoice.currency)
     if amount <= 0 or amount > Decimal(invoice.balance_amount or 0) or invoice.status in {"draft", "pending_approval", "cancelled"}:
         raise HTTPException(422, "Apply a positive amount within the issued invoice's outstanding balance")
     ctx = db.get(InvoiceContext, invoice.id)

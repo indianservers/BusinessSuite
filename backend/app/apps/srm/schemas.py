@@ -620,12 +620,12 @@ class SRMReceiptCreate(BaseModel):
     payment_method: str = "bank_transfer"
     reference_number: str | None = None
     currency: str = "INR"
-    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=3)
 
 
 class SRMReceiptAllocationRequest(BaseModel):
     invoice_id: int
-    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=3)
     request_id: UUID | None = None
 
 

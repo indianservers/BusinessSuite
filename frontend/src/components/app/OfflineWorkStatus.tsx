@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { useRecordScope } from "@/lib/record-scope";
-import { discardOfflineChange, offlineChangeEvent, offlineChanges } from "@/lib/offline-work";
+import { discardOfflineChange, flushOfflineWork, offlineChangeEvent, offlineChanges } from "@/lib/offline-work";
 
 export default function OfflineWorkStatus() {
   const scope = useRecordScope();
   const [changes, setChanges] = useState<Awaited<ReturnType<typeof offlineChanges>>>([]);
   const [problem, setProblem] = useState("");
+  const [syncing, setSyncing] = useState(false);
   useEffect(() => {
     let active = true;
     let generation = 0;
@@ -18,6 +19,7 @@ export default function OfflineWorkStatus() {
       }).catch(() => undefined);
     };
     refresh();
+    void flushOfflineWork();
     window.addEventListener(offlineChangeEvent, refresh);
     return () => { active = false; window.removeEventListener(offlineChangeEvent, refresh); };
   }, [scope]);
@@ -25,6 +27,16 @@ export default function OfflineWorkStatus() {
   const errors = changes.filter(change => change.error);
   return <details className="fixed bottom-20 right-4 z-40 max-w-[min(28rem,90vw)] rounded-lg border bg-background p-3 text-sm shadow">
     <summary aria-live="polite">{changes.length - errors.length} saved on this device{errors.length > 0 && ` · ${errors.length} need review`}</summary>
+    {changes.length > errors.length && <button type="button" className="mt-2 underline" disabled={syncing} onClick={async () => {
+      setProblem("");
+      setSyncing(true);
+      try {
+        if (!navigator.onLine) setProblem("Offline. Saved changes will sync when you reconnect.");
+        else await flushOfflineWork();
+      } finally {
+        setSyncing(false);
+      }
+    }}>{syncing ? "Syncing…" : "Sync now"}</button>}
     <ul className="mt-2 max-h-64 space-y-2 overflow-auto">
       {changes.map(change => <li key={change.id}>
         <strong>{String(change.row.title || change.row.name || change.target)}</strong>

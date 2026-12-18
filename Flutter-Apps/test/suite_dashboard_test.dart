@@ -3273,7 +3273,7 @@ void main() {
     expect(find.text('Saved from the suite Notes screen'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
-  }, variant: TargetPlatformVariant({TargetPlatform.android}));
+  }, variant: TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
 
   testWidgets('Notes uses the shared personal and recent filters online', (
     tester,
