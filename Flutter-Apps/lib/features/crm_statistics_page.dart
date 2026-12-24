@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/api_client.dart';
@@ -99,7 +100,7 @@ class _CrmStatisticsPageState extends State<CrmStatisticsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('CRM Dashboard'),
       actions: [
         IconButton(
@@ -211,6 +212,10 @@ class _CrmStatisticsPageState extends State<CrmStatisticsPage> {
               ),
             ),
             DropdownButtonFormField<String>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
+              isExpanded: true,
               initialValue: _period,
               decoration: const InputDecoration(labelText: 'Dashboard range'),
               items: [
@@ -321,12 +326,7 @@ class _CrmStatisticsPageState extends State<CrmStatisticsPage> {
                   child: Text(definition),
                 ),
             ] else if (!loading)
-              ListTile(
-                title: Text(
-                  snapshot.error?.toString() ??
-                      'No saved statistics for this period.',
-                ),
-              ),
+              SuiteNotice(snapshot.error?.toString() ?? 'No saved statistics for this period.', icon: Icons.analytics_outlined),
           ],
         );
       },
@@ -452,7 +452,7 @@ class _CrmStatisticsRecordsState extends State<_CrmStatisticsRecords> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: Text(widget.title),
       actions: [
         IconButton(
@@ -559,11 +559,11 @@ class _LegacyTaskDetailsState extends State<_LegacyTaskDetails> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('CRM task')),
+    appBar: workspaceBar(SuiteArea.crm, title: const Text('CRM task')),
     body: FutureBuilder<_Result>(
       future: _details,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final details = snapshot.data?.record;
         return ListView(
           children: [

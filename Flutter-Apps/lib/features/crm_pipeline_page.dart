@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -139,7 +140,7 @@ class _CrmPipelinePageState extends State<CrmPipelinePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Pipeline'),
       actions: [
         IconButton(
@@ -157,7 +158,7 @@ class _CrmPipelinePageState extends State<CrmPipelinePage> {
     body: FutureBuilder<({Json? record, bool live})>(
       future: _pipelines.future,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final done = snapshot.connectionState == ConnectionState.done;
         final record = done ? snapshot.data?.record : _pipelines.saved;
         if (!done && record == null) {
@@ -168,10 +169,10 @@ class _CrmPipelinePageState extends State<CrmPipelinePage> {
         ).where((row) => row['id'] is int).toList();
         if (pipelines.isEmpty) {
           return Center(
-            child: Text(
+            child: SuiteNotice(
               snapshot.data?.live == true
                   ? 'No pipelines.'
-                  : 'No saved pipelines.',
+                  : 'No saved pipelines.', icon:Icons.filter_alt_outlined,
             ),
           );
         }
@@ -188,6 +189,9 @@ class _CrmPipelinePageState extends State<CrmPipelinePage> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: DropdownButton<int>(
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
                 isExpanded: true,
                 value: pipeline,
                 items: [
@@ -263,7 +267,7 @@ class _CrmPipelinePageState extends State<CrmPipelinePage> {
   Widget _dealList(int pipeline) => FutureBuilder<({Json? record, bool live})>(
     future: _deals?.future,
     builder: (context, snapshot) {
-      if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+      if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
       final done = snapshot.connectionState == ConnectionState.done;
       final record = done ? snapshot.data?.record : _deals?.saved;
       if (!done && record == null) {

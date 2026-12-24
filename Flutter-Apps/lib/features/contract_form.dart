@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import '../app_controller.dart';
 import '../core/models.dart';
 import 'pms_catalog.dart';
@@ -473,6 +474,10 @@ class _ContractFieldState extends State<ContractField> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DropdownButtonFormField<int>(
+            borderRadius: menuCorners,
+            menuMaxHeight: 360,
+            icon: const MenuChevron(),
+            isExpanded: true,
             initialValue: index,
             decoration: InputDecoration(
               labelText: '${fieldLabel(widget.name)} type',
@@ -561,6 +566,9 @@ class _ContractFieldState extends State<ContractField> {
     }
     if (schema['enum'] is List) {
       return DropdownButtonFormField<dynamic>(
+        borderRadius: menuCorners,
+        menuMaxHeight: 360,
+        icon: const MenuChevron(),
         key: ValueKey('${widget.name}-${widget.value}'),
         initialValue: widget.value,
         decoration: InputDecoration(labelText: label),
@@ -818,6 +826,10 @@ class _DictionaryField extends StatelessWidget {
                           onChanged: (v) => text = v,
                         ),
                         DropdownButtonFormField<String>(
+                          borderRadius: menuCorners,
+                          menuMaxHeight: 360,
+                          icon: const MenuChevron(),
+                          isExpanded: true,
                           initialValue: kind,
                           items: const ['Text', 'Number', 'Yes / no']
                               .map(

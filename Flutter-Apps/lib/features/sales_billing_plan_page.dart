@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -372,7 +373,8 @@ class _SalesBillingPlanPageState extends State<SalesBillingPlanPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.sales,
       title: const Text('Billing plan'),
       actions: [
         IconButton(
@@ -387,7 +389,9 @@ class _SalesBillingPlanPageState extends State<SalesBillingPlanPage> {
       builder: (context, snapshot) {
         final loading = snapshot.connectionState != ConnectionState.done;
         if (!loading && snapshot.hasError) {
-          return Center(child: Text('${snapshot.error}'));
+          return Center(
+            child: SuiteNotice('${snapshot.error}', icon: Icons.info_outline),
+          );
         }
         final detail = loading ? _cached : snapshot.data?.record;
         if (loading && detail == null) {
@@ -407,10 +411,7 @@ class _SalesBillingPlanPageState extends State<SalesBillingPlanPage> {
           padding: const EdgeInsets.all(16),
           children: [
             if (loading) const LinearProgressIndicator(),
-            Text(
-              '${record['name']}',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
+            RecordHeading('${record['name']}', Icons.date_range_outlined),
             if (!live)
               Text(
                 detail == null ? 'Saved plan summary' : 'Saved billing plan',
@@ -424,17 +425,15 @@ class _SalesBillingPlanPageState extends State<SalesBillingPlanPage> {
               ('recurrence_rule', 'Recurrence'),
             ])
               if (record[key] != null)
-                ListTile(
-                  title: Text(label),
-                  subtitle: Text(
-                    const {
-                          'total_amount',
-                          'invoiced_value',
-                          'balance_value',
-                        }.contains(key)
-                        ? '${record['currency'] ?? ''} ${record[key]}'.trim()
-                        : '${record[key]}',
-                  ),
+                RecordField(
+                  label,
+                  const {
+                        'total_amount',
+                        'invoiced_value',
+                        'balance_value',
+                      }.contains(key)
+                      ? '${record['currency'] ?? ''} ${record[key]}'.trim()
+                      : '${record[key]}',
                 ),
             if (_error case final String error) Text(error),
             if (live && widget.canEdit)
@@ -449,7 +448,7 @@ class _SalesBillingPlanPageState extends State<SalesBillingPlanPage> {
                 ],
               ),
             if (detail != null) ...[
-              const ListTile(title: Text('Billing milestones')),
+              const SectionHeading('Billing milestones', Icons.flag_outlined),
               if (live)
                 OutlinedButton.icon(
                   onPressed: _saving ? null : _checkEligibility,
@@ -457,7 +456,7 @@ class _SalesBillingPlanPageState extends State<SalesBillingPlanPage> {
                   label: const Text('Check billing eligibility'),
                 ),
               if (milestones.isEmpty)
-                const ListTile(title: Text('No milestones')),
+                const SuiteNotice('No milestones', icon: Icons.inbox_outlined),
               for (final milestone in milestones)
                 ListTile(
                   title: Text('${milestone['name']}'),
@@ -470,8 +469,9 @@ class _SalesBillingPlanPageState extends State<SalesBillingPlanPage> {
                   ),
                   trailing: _milestoneActions(record, milestone, live),
                 ),
-              const ListTile(title: Text('Invoices')),
-              if (invoices.isEmpty) const ListTile(title: Text('No invoices')),
+              const SectionHeading('Invoices', Icons.receipt_long_outlined),
+              if (invoices.isEmpty)
+                const SuiteNotice('No invoices', icon: Icons.inbox_outlined),
               for (final invoice in invoices)
                 if (invoice['id'] case final int id)
                   ListTile(

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -251,7 +252,7 @@ class _CrmForecastPageState extends State<CrmForecastPage> {
       final scenarios = summary['scenarios'] as Json? ?? {};
       final rows = (report?['items'] as List? ?? const []).whereType<Json>();
       return Scaffold(
-        appBar: AppBar(
+        appBar: workspaceBar(SuiteArea.crm,
           title: const Text('Forecasting'),
           actions: [
             IconButton(
@@ -292,7 +293,7 @@ class _CrmForecastPageState extends State<CrmForecastPage> {
             ),
             if (loading) const LinearProgressIndicator(),
             if (!loading && snapshot.hasError)
-              ListTile(title: Text('${snapshot.error}'))
+              SuiteNotice('${snapshot.error}',icon:Icons.info_outline)
             else if (report != null) ...[
               if (!live)
                 const ListTile(
@@ -326,7 +327,7 @@ class _CrmForecastPageState extends State<CrmForecastPage> {
                 ),
               ListTile(title: Text('Forecast by $_group')),
               if (rows.isEmpty)
-                const ListTile(title: Text('No deals for these filters.')),
+                const SuiteNotice('No deals for these filters.', icon: Icons.search_off_rounded, hint: 'Try a different search or filter.'),
               for (final row in rows)
                 ExpansionTile(
                   title: Text('${row['label']}'),
@@ -342,9 +343,7 @@ class _CrmForecastPageState extends State<CrmForecastPage> {
                   ],
                 ),
             ] else if (!loading)
-              const ListTile(
-                title: Text('No saved forecast for these filters.'),
-              ),
+              const SuiteNotice('No saved forecast for these filters.',icon:Icons.cloud_off_outlined, hint:'Connect and refresh to load the latest data.'),
           ],
         ),
       );

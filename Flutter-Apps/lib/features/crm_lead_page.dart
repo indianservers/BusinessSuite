@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_offline_edits.dart';
@@ -317,7 +318,7 @@ class _CrmLeadPageState extends State<CrmLeadPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Lead details'),
       actions: [
         if (!_offline)
@@ -331,7 +332,7 @@ class _CrmLeadPageState extends State<CrmLeadPage> {
     body: FutureBuilder<Json?>(
       future: _lead,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final loading = snapshot.connectionState != ConnectionState.done;
         final live = loading ? null : snapshot.data;
         final saved = _saved;
@@ -356,13 +357,13 @@ class _CrmLeadPageState extends State<CrmLeadPage> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
+            RecordHeading(
               fullName.isNotEmpty
                   ? fullName
                   : nameParts.isNotEmpty
                   ? nameParts
                   : 'Lead',
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.person_add_alt,
             ),
             if (loading) const LinearProgressIndicator(),
             if (offline && !loading)
@@ -387,10 +388,7 @@ class _CrmLeadPageState extends State<CrmLeadPage> {
               'rating': 'Rating',
             }.entries)
               if (lead[field.key] != null && lead[field.key] != '')
-                ListTile(
-                  title: Text(field.value),
-                  subtitle: SelectableText('${lead[field.key]}'),
-                ),
+                RecordField(field.value, '${lead[field.key]}', selectable: true),
             FutureBuilder<Json?>(
               future: _pending,
               builder: (context, pending) {

@@ -247,6 +247,8 @@ if settings.STORAGE_BACKEND == "local" and os.path.exists(settings.UPLOAD_DIR):
 
 # Include API router
 app.include_router(api_router, prefix=settings.API_V1_STR)
+from app.suite_mcp.api import router as suite_mcp_router
+app.include_router(suite_mcp_router)
 
 
 @app.get("/api/v1/files/blob", include_in_schema=False)

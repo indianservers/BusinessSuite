@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -94,7 +95,7 @@ class _CrmCpqEvaluatorState extends State<CrmCpqEvaluator> {
     final recommendations = (result?['recommendations'] as List? ?? const [])
         .whereType<Json>();
     return Scaffold(
-      appBar: AppBar(title: const Text('Evaluate CPQ rules')),
+      appBar: workspaceBar(SuiteArea.crm, title: const Text('Evaluate CPQ rules')),
       body: Form(
         key: _form,
         child: ListView(

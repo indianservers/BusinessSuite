@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -166,7 +167,7 @@ class _InventoryProductionOrderFormState
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: workspaceBar(SuiteArea.stock,
           title: Text(
             widget.posting ? 'Post production' : 'Create production order',
           ),
@@ -257,6 +258,9 @@ class _InventoryProductionOrderFormState
                           )
                         else
                           DropdownButtonFormField<int>(
+                            borderRadius: menuCorners,
+                            menuMaxHeight: 360,
+                            icon: const MenuChevron(),
                             decoration: const InputDecoration(
                               labelText: 'Output warehouse',
                             ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -162,6 +163,9 @@ class _FinanceVoucherFormState extends State<FinanceVoucherForm> {
     required int? selected,
     required ValueChanged<int?> onChanged,
   }) => DropdownButtonFormField<int>(
+    borderRadius: menuCorners,
+    menuMaxHeight: 360,
+    icon: const MenuChevron(),
     initialValue: options.any((option) => option['id'] == selected)
         ? selected
         : null,
@@ -195,7 +199,7 @@ class _FinanceVoucherFormState extends State<FinanceVoucherForm> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.finance,
         title: Text(
           widget.draft == null ? 'New voucher' : 'Edit voucher draft',
         ),

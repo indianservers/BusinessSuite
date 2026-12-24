@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -47,7 +48,7 @@ class _CrmQuotationCatalogPageState extends State<CrmQuotationCatalogPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Choose a product or service')),
+    appBar: workspaceBar(SuiteArea.crm, title: const Text('Choose a product or service')),
     body: Column(
       children: [
         Padding(

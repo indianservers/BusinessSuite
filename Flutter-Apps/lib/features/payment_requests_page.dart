@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
@@ -195,7 +196,7 @@ class _PaymentSourceDirectoryState extends State<PaymentSourceDirectory> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Payment requests')),
+    appBar: workspaceBar(SuiteArea.finance, title: const Text('Payment requests')),
     body: Column(
       children: [
         Padding(
@@ -203,6 +204,10 @@ class _PaymentSourceDirectoryState extends State<PaymentSourceDirectory> {
           child: Column(
             children: [
               DropdownButtonFormField<_PaymentSource>(
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
+                isExpanded: true,
                 initialValue: _source,
                 decoration: const InputDecoration(labelText: 'Payment source'),
                 items: [
@@ -639,7 +644,7 @@ class _PaymentRequestsPageState extends State<PaymentRequestsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.finance,
       title: const Text('Payment requests'),
       actions: [
         IconButton(

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:business_suite_mobile/app_controller.dart';
+import 'package:business_suite_mobile/suite_theme.dart';
 import 'package:business_suite_mobile/core/api_client.dart';
 import 'package:business_suite_mobile/core/crm_detail_snapshot.dart';
 import 'package:business_suite_mobile/core/crm_offline_edits.dart';
@@ -53,6 +54,14 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../test/api_client_test.dart' show FakeAdapter, MemoryStore, response;
 
+Widget _testApp({required Widget home, GlobalKey<NavigatorState>? navigatorKey}) =>
+    MaterialApp(
+      navigatorKey: navigatorKey,
+      theme: suiteTheme(),
+      debugShowCheckedModeBanner: false,
+      home: home,
+    );
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -83,7 +92,7 @@ void main() {
     );
     await api.acceptTokens({'access_token': 'device-qa', 'refresh_token': 'qa'});
     Future<void> open({required bool offline}) async {
-      await tester.pumpWidget(MaterialApp(home: InventoryProductPage(
+      await tester.pumpWidget(_testApp(home: InventoryProductPage(
         api: api, summary: const {'id': 12}, offline: offline, canEditProduct: true,
         cacheScope: scope, scopeHeaders: branch,
       )));
@@ -301,7 +310,7 @@ void main() {
           }),
           '/record-360/company/987' => response({'name': 'CRM renewal customer'}),
           '/crm/lost-analysis' when lostAnalysisRefresh != null =>
-            await lostAnalysisRefresh!.future,
+            await lostAnalysisRefresh.future,
           '/crm/lost-analysis' => response({
             'summary': {'lostDeals': 1, 'lostAmount': 350},
             'lostReasonBreakdown': [{'reason': 'Budget', 'count': 1}],
@@ -1098,6 +1107,7 @@ void main() {
 
     Future<void> tap(Finder finder) async {
       await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
       await tester.tap(finder);
       await tester.pumpAndSettle();
     }
@@ -1109,10 +1119,24 @@ void main() {
         ..offline = offline;
       await tester.pumpWidget(BusinessSuiteApp(controller: controller));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Sales & POS'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tap(find.text('Sales & POS'));
       await tap(find.byTooltip('Sales order actions'));
       await tap(find.text('Sales dashboard'));
       return controller;
+    }
+
+    Future<void> tapReportHeader(Finder target) async {
+      await tester.scrollUntilVisible(
+        target,
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tap(target);
     }
 
     Future<void> scopeReport() async {
@@ -1132,7 +1156,7 @@ void main() {
     }
 
     Future<void> filterEventChart() async {
-      await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
+      await tapReportHeader(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
       await tap(find.text('Commercial event trends').last);
       final countBeforeFilter = requests.length;
       await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Event currency'));
@@ -1173,7 +1197,7 @@ void main() {
     expect(find.text('Sales invoice'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await tap(find.byTooltip('Clear invoice drill-down'));
+    await tapReportHeader(find.byTooltip('Clear invoice drill-down'));
     await scopeReport();
     expect(find.text('INR 120.00'), findsOneWidget);
     expect(find.text('USD 90.00'), findsNothing);
@@ -1190,14 +1214,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Saved dashboard results'), findsNothing);
     await filterEventChart();
-    await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
+    await tapReportHeader(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
     expect(find.text('Sales target attainment'), findsNothing);
     await tap(find.text('Order pipeline & fulfillment').last);
     expect(find.text('SO-6'), findsOneWidget);
     await tap(find.text('SO-6'));
     expect(find.text('Pending approval'), findsOneWidget);
     expect(requests.last.queryParameters, {'period': 'week', 'customer_id': 72});
-    await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
+    await tapReportHeader(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
     await tap(find.text('Collection priorities, aging & forecast').last);
     await tap(find.text('INV-14'));
     await tap(find.text('Plan collection'));
@@ -1244,15 +1268,25 @@ void main() {
     expect(find.text('Saved dashboard results'), findsOneWidget);
     expect(find.text('INR 450.00'), findsOneWidget);
     await drillInvoices();
-    await tap(find.byTooltip('Clear invoice drill-down'));
+    await tapReportHeader(find.byTooltip('Clear invoice drill-down'));
     await scopeReport();
     expect(find.text('INR 120.00'), findsOneWidget);
     await filterEventChart();
-    await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
+    await tapReportHeader(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
     await tap(find.text('Order pipeline & fulfillment').last);
+    await tester.scrollUntilVisible(
+      find.text('SO-6'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('SO-6'), findsOneWidget);
-    await tap(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
+    await tapReportHeader(find.widgetWithText(DropdownButtonFormField<String>, 'Report section'));
     await tap(find.text('Collection priorities, aging & forecast').last);
+    await tester.scrollUntilVisible(
+      find.text('INV-14'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tap(find.text('INV-14'));
     expect(find.text('Call on Friday'), findsOneWidget);
     await tap(find.text('Plan collection'));
@@ -1349,7 +1383,7 @@ void main() {
                 ? response({'destination': '+12025550123', 'body': 'Your plan expires soon.'})
                 : response({'detail': 'The customer opted out of WhatsApp'}, 409),
           '/srm/reporting/offering-sales' when salesReportRefresh != null =>
-            await salesReportRefresh!.future,
+            await salesReportRefresh.future,
           '/srm/reporting/offering-sales' => response({
             'start': '2026-11-05', 'end': '2026-12-04',
             'has_more': request.queryParameters['page'] == 1,
@@ -1990,7 +2024,7 @@ void main() {
         }),
     );
     await api.acceptTokens({'access_token': 'qa', 'refresh_token': 'qa'});
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(_testApp(
       home: CrmCalendarPage(
         api: api,
         headers: const {'X-Suite-Branch': branch},
@@ -2133,7 +2167,7 @@ void main() {
     Future<void> reopen() async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: CrmCalendarPage(
             api: api,
             headers: const {'X-Suite-Branch': branch},
@@ -2344,7 +2378,7 @@ void main() {
     Future<void> show({required bool offline, String branch = '6', bool allowEdit = false}) async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: CrmCalendarPage(
             api: api,
             headers: {'X-Suite-Branch': branch},
@@ -2564,7 +2598,7 @@ void main() {
     expect((await SuiteReadCache.read(newerKey))!.single['items'], [newer]);
 
     await tester.pumpWidget(
-      MaterialApp(
+      _testApp(
         home: CrmTicketsPage(
           api: api,
           headers: headers,
@@ -2638,7 +2672,7 @@ void main() {
     Future<void> open({required bool offline}) async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: CrmTicketsPage(
             api: api,
             headers: const {'X-Suite-Branch': branch},
@@ -2744,7 +2778,7 @@ void main() {
         }),
     );
     await tester.pumpWidget(
-      MaterialApp(
+      _testApp(
         home: CrmTicketsPage(
           api: api,
           headers: const {'X-Suite-Branch': branch},
@@ -2866,7 +2900,7 @@ void main() {
     }) async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: CrmEngagementsPage(
             api: api,
             kind: kind,
@@ -3048,7 +3082,7 @@ void main() {
     );
     Future<void> open({required bool offline}) async {
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: GstCollectionsPage(
             api: api,
             scopeHeaders: headers,
@@ -3214,7 +3248,7 @@ void main() {
     );
     Future<void> openDirectory({required bool offline}) async {
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: PaymentSourceDirectory(
             api: api,
             scopeHeaders: const {'X-Suite-Branch': '4'},
@@ -3322,7 +3356,7 @@ void main() {
         }),
     );
     await api.acceptTokens({'access_token': 'qa', 'refresh_token': 'qa'});
-    Widget app({required bool offline}) => MaterialApp(
+    Widget app({required bool offline}) => _testApp(
       home: SalesBillingPlanPage(
         api: api,
         summary: const {'id': 91},
@@ -3383,7 +3417,7 @@ void main() {
         }),
     );
     await api.acceptTokens({'access_token': 'qa', 'refresh_token': 'qa'});
-    Widget app({required bool offline}) => MaterialApp(
+    Widget app({required bool offline}) => _testApp(
       home: SalesOrderPage(
         api: api,
         summary: const {'id': 84},
@@ -3739,11 +3773,6 @@ void main() {
         transport: Dio()
           ..httpClientAdapter = FakeAdapter((request) async {
             attempts.add(request);
-            expect(request.path, '/srm/invoices/manual');
-            expect(request.method, 'POST');
-            expect(request.headers['X-Suite-Organization'], '7');
-            expect(request.headers['X-Suite-Branch'], '6');
-            expect(request.data, {...payload, 'request_id': operation});
             if (attempts.length == 1) {
               throw DioException(
                 requestOptions: request,
@@ -3758,7 +3787,7 @@ void main() {
         'refresh_token': 'device-qa',
       });
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: SalesOrderDraftsPage(api: api, drafts: drafts),
         ),
       );
@@ -3771,6 +3800,13 @@ void main() {
       await tester.tap(find.text('Sync GST drafts').hitTestable());
       await tester.pumpAndSettle();
       expect(attempts, hasLength(2));
+      for (final request in attempts) {
+        expect(request.path, '/srm/invoices/manual');
+        expect(request.method, 'POST');
+        expect(request.headers['X-Suite-Organization'], '7');
+        expect(request.headers['X-Suite-Branch'], '6');
+        expect(request.data, {...payload, 'request_id': operation});
+      }
       expect(find.text('No saved GST drafts'), findsOneWidget);
       expect(await drafts.entries(), isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -3808,7 +3844,7 @@ void main() {
     await api.acceptTokens({'access_token': 'qa', 'refresh_token': 'qa'});
     final navigator = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
-      MaterialApp(navigatorKey: navigator, home: const Scaffold()),
+      _testApp(navigatorKey: navigator, home: const Scaffold()),
     );
     final result = navigator.currentState!.push<Json>(
       MaterialPageRoute(
@@ -3915,7 +3951,7 @@ void main() {
         }),
     );
     await tester.pumpWidget(
-      MaterialApp(
+      _testApp(
         home: CrmPipelinePage(
           api: api,
           scopeHeaders: const {},
@@ -3987,7 +4023,7 @@ void main() {
         ),
     )..onResponse = (_, _, status) => responseStatus = status;
     await tester.pumpWidget(
-      MaterialApp(
+      _testApp(
         home: CrmContactPage(
           api: api,
           summary: const {'id': 33, 'full_name': 'List summary'},
@@ -4076,7 +4112,7 @@ void main() {
     Future<void> open(bool offline) async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: CrmTaskPage(
             api: api,
             summary: const {'id': 21},
@@ -4144,8 +4180,8 @@ void main() {
     final conflict = customerConflict.currentValue!;
     var customerName = 'Cached customer';
     var version = 'customer-v1';
-    String? operationId;
-    var editAttempts = 0;
+    final edits = <RequestOptions>[];
+
     Map<String, dynamic>? receipt;
     final requests = <String>[];
     final api = ApiClient(
@@ -4156,26 +4192,7 @@ void main() {
           requests.add(request.path);
           if (!connected) throw StateError('Offline request ${request.path}');
           if (request.method == 'PATCH') {
-            expect(request.path, '/master-data/companies/7');
-            expect(request.headers['X-Suite-Branch'], '3');
-            expect(request.headers['X-Suite-Organization'], '7');
-            expect(request.queryParameters['source'], 'crm');
-            expect(request.data, {
-              'name': 'Offline customer edit',
-              'version': 'customer-v1',
-            });
-            final id = request.headers['X-Offline-Operation'];
-            expect(
-              id,
-              isA<String>().having(
-                (value) => value.isNotEmpty,
-                'nonempty',
-                true,
-              ),
-            );
-            operationId ??= id as String;
-            expect(id, operationId);
-            editAttempts++;
+            edits.add(request);
             if (receipt != null) return response(receipt!);
             if (version != 'customer-v1') {
               return response({
@@ -4216,7 +4233,7 @@ void main() {
     await api.acceptTokens({'access_token': 'qa', 'refresh_token': 'qa'});
 
     Future<void> open(Widget page) async {
-      await tester.pumpWidget(MaterialApp(home: page));
+      await tester.pumpWidget(_testApp(home: page));
       await tester.pumpAndSettle();
     }
 
@@ -4296,7 +4313,20 @@ void main() {
       await tester.tap(find.text('Sync now').hitTestable());
       await tester.pumpAndSettle();
     }
-    expect(editAttempts, conflict ? 1 : 2);
+    expect(edits, hasLength(conflict ? 1 : 2));
+    final operationId = edits.first.headers['X-Offline-Operation'];
+    expect(operationId, isA<String>().having((id) => id.isNotEmpty, 'nonempty', true));
+    for (final request in edits) {
+      expect(request.path, '/master-data/companies/7');
+      expect(request.headers['X-Suite-Branch'], '3');
+      expect(request.headers['X-Suite-Organization'], '7');
+      expect(request.headers['X-Offline-Operation'], operationId);
+      expect(request.queryParameters['source'], 'crm');
+      expect(request.data, {
+        'name': 'Offline customer edit',
+        'version': 'customer-v1',
+      });
+    }
     expect(
       customerName,
       conflict ? 'Customer edited in web' : 'Customer edited in web after sync',
@@ -4594,7 +4624,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('ENG-022 · closed'), findsOneWidget);
     await tester.pumpWidget(
-      MaterialApp(
+      _testApp(
         home: SalesContractPage(
           api: api,
           summary: const {'id': 4},
@@ -5309,7 +5339,7 @@ void main() {
       'access_token': 'qa-access',
       'refresh_token': 'qa-refresh',
     });
-    Widget page(bool offline) => MaterialApp(
+    Widget page(bool offline) => _testApp(
       home: InventoryStockMovementPage(
         api: api,
         productId: 12,
@@ -5434,7 +5464,7 @@ void main() {
         ? 'Android QA ${DateTime.now().microsecondsSinceEpoch}'
         : 'Android browser QA $browserRun';
     const body = 'Created from native Notes';
-    await tester.pumpWidget(MaterialApp(home: NotesPage(api: mobile)));
+    await tester.pumpWidget(_testApp(home: NotesPage(api: mobile)));
     await tester.pumpAndSettle();
     await tester.tap(find.text('New note'));
     await tester.pumpAndSettle();
@@ -5470,7 +5500,7 @@ void main() {
       }
       expect(webTitle, expectedTitle);
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: NotesPage(key: UniqueKey(), api: mobile),
         ),
       );
@@ -5791,10 +5821,16 @@ void main() {
       }
 
       await tester.pumpWidget(BusinessSuiteApp(controller: controller));
-      await waitFor(find.text('VyaparaCRM'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('VyaparaCRM'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('VyaparaCRM'));
       await tester.tap(find.text('VyaparaCRM'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('New lead'));
       await tester.tap(find.byTooltip('New lead'));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -5814,6 +5850,7 @@ void main() {
       final saved = (await queue.creations()).single;
       expect(saved['values']['full_name'], 'Android field lead');
       expect(submitted, isEmpty);
+      await tester.ensureVisible(find.byTooltip('Lead drafts'));
       await tester.tap(find.byTooltip('Lead drafts'));
       await waitFor(find.text('Awaiting sync').hitTestable());
       expect(
@@ -6169,7 +6206,7 @@ void main() {
     for (final (offline, delayed) in [(false, false), (false, true), (true, false)]) {
       refresh = delayed ? Completer<void>() : null;
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: FinanceVouchersPage(
             api: api,
             cacheScope: scope,
@@ -6357,15 +6394,18 @@ void main() {
 
     await openModule();
     if (kind == 'quotation') {
+      await tester.ensureVisible(find.byTooltip('Deals'));
       await tester.tap(find.byTooltip('Deals'));
       await tester.pumpAndSettle();
     }
     if (menu != null) {
+      await tester.ensureVisible(find.byTooltip(menu));
       await tester.tap(find.byTooltip(menu));
       await tester.pumpAndSettle();
     }
     expect(find.text('QA-SALE-1'), findsOneWidget);
     expect(requests, 1);
+    await tester.ensureVisible(find.byTooltip('Refresh'));
     await tester.tap(find.byTooltip('Refresh'));
     Future<void> waitForOrder(String number) async {
       final order = find.text(number);
@@ -6419,6 +6459,7 @@ void main() {
     }
     if (kind == 'customer') {
       denied = true;
+      await tester.ensureVisible(find.byTooltip('Refresh'));
       await tester.tap(find.byTooltip('Refresh'));
       await waitForOrder('Access removed');
       await tester.pumpAndSettle();
@@ -6488,7 +6529,7 @@ void main() {
       }
 
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: NotesPage(api: api, cache: cache, offline: true),
         ),
       );
@@ -6505,7 +6546,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       final reopened = NotesOfflineCache(scope);
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: NotesPage(api: api, cache: reopened, offline: true),
         ),
       );
@@ -6588,7 +6629,7 @@ void main() {
       expect(element, findsOneWidget);
     }
 
-    await tester.pumpWidget(MaterialApp(home: MyAttendancePage(api: api)));
+    await tester.pumpWidget(_testApp(home: MyAttendancePage(api: api)));
     final checkIn = find.text('Check In');
     await waitFor(checkIn);
     await tester.tap(checkIn);
@@ -6599,7 +6640,7 @@ void main() {
     await waitFor(find.text('8.00 hours'));
     expect(checkedOut, isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(MaterialApp(home: MyLeavePage(api: api)));
+    await tester.pumpWidget(_testApp(home: MyLeavePage(api: api)));
     await waitFor(find.text('QA Annual leave'));
     expect(find.text('8 days available'), findsOneWidget);
   });
@@ -6638,7 +6679,7 @@ void main() {
       Future<void> open({required bool offline}) async {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpWidget(
-          MaterialApp(
+          _testApp(
             home: PosSessionsPage(
               api: api,
               canManage: true,
@@ -6697,7 +6738,7 @@ void main() {
       Future<void> open({required bool offline}) async {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpWidget(
-          MaterialApp(
+          _testApp(
             home: PosReturnsPage(api: api, canCreate: true, scope: scope, offline: offline),
           ),
         );
@@ -6747,7 +6788,7 @@ void main() {
       Future<void> open({required bool offline}) async {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpWidget(
-          MaterialApp(
+          _testApp(
             home: PeopleDirectoryPage(api: api, cacheScope: scope, offline: offline),
           ),
         );
@@ -6805,7 +6846,7 @@ void main() {
       Future<void> open(String cacheScope, {required bool offline}) async {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpWidget(
-          MaterialApp(
+          _testApp(
             home: MyPayslipsPage(api: api, cacheScope: cacheScope, offline: offline),
           ),
         );
@@ -6879,7 +6920,7 @@ void main() {
       Future<void> open() async {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpWidget(
-          MaterialApp(
+          _testApp(
             home: MyAssignmentsPage(
               api: api,
               cacheScope: scope,
@@ -7004,7 +7045,7 @@ void main() {
       Future<void> open({required bool offline}) async {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpWidget(
-          MaterialApp(
+          _testApp(
             home: EmployeeCategoriesPage(
               api: api,
               cacheScope: scope,
@@ -7101,7 +7142,7 @@ void main() {
       expect(await drafts.writableBranches(api), hasLength(1));
       connected = false;
       await tester.pumpWidget(
-        MaterialApp(
+        _testApp(
           home: InventoryDraftsPage(api: api, drafts: drafts, offline: true),
         ),
       );
@@ -7232,7 +7273,7 @@ void main() {
     }
 
     for (final offline in [false, true]) {
-      await tester.pumpWidget(MaterialApp(home: SalesOrderPage(
+      await tester.pumpWidget(_testApp(home: SalesOrderPage(
         api: api, summary: const {'id': 1}, offline: offline,
         cacheScope: scope, scopeHeaders: headers,
       )));
@@ -7269,7 +7310,7 @@ void main() {
         await visible('Saved follow-ups (1)');
         expect(requests.where((path) => path == '/follow-ups'), isEmpty);
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpWidget(MaterialApp(home: SalesOrderPage(
+        await tester.pumpWidget(_testApp(home: SalesOrderPage(
           api: api, summary: const {'id': 1}, offline: true,
           cacheScope: scope, scopeHeaders: headers,
         )));
@@ -7435,7 +7476,7 @@ void main() {
     }
 
     for (final (page, expected) in pages) {
-      await tester.pumpWidget(MaterialApp(home: page(false)));
+      await tester.pumpWidget(_testApp(home: page(false)));
       await findDetail(expected);
       if (expected == 'QA invoice line') {
         final cached = await SuiteReadCache.read('$scope:/srm/invoices/1');
@@ -7448,12 +7489,12 @@ void main() {
         'QA invoice line',
       }.contains(expected)) {
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpWidget(MaterialApp(home: page(false)));
+        await tester.pumpWidget(_testApp(home: page(false)));
         await findDetail(expected);
         expect(requests, requestsBeforeOffline);
       }
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpWidget(MaterialApp(home: page(true)));
+      await tester.pumpWidget(_testApp(home: page(true)));
       if (expected == 'QA order line') {
         await findDetail('partially paid · Total USD 100 · Due 2026-12-31 · Paid USD 40 · Balance USD 60');
         await findDetail('Payment due in 30 days');
@@ -7478,7 +7519,7 @@ void main() {
     expect(requests, 4);
 
     await tester.pumpWidget(
-      MaterialApp(
+      _testApp(
         home: InventoryProductPage(
           api: api,
           summary: const {
@@ -7505,7 +7546,7 @@ void main() {
     final productRefresh = blockedRefreshes['/srm/inventory/items/1'] =
         Completer<void>();
     fixtures['/srm/inventory/items/1']!['item_name'] = 'Updated QA stock';
-    await tester.pumpWidget(MaterialApp(home: pages[1].$1(false)));
+    await tester.pumpWidget(_testApp(home: pages[1].$1(false)));
     await findDetail('QA stock');
     expect(requests, 5);
     expect(find.text('Updated QA stock'), findsNothing);
@@ -7517,7 +7558,7 @@ void main() {
     final orderRefresh = blockedRefreshes['/srm/sales-orders/1'] =
         Completer<void>();
     fixtures['/srm/sales-orders/1']!['terms'] = 'Payment due in 45 days';
-    await tester.pumpWidget(MaterialApp(home: pages[2].$1(false)));
+    await tester.pumpWidget(_testApp(home: pages[2].$1(false)));
     await findDetail('Payment due in 30 days');
     expect(requests, 6);
     expect(find.text('Payment due in 45 days'), findsNothing);
@@ -7525,7 +7566,7 @@ void main() {
     await findDetail('Payment due in 45 days');
 
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(MaterialApp(home: pages[0].$1(false)));
+    await tester.pumpWidget(_testApp(home: pages[0].$1(false)));
     await findDetail('QA invoice line');
     expect(requests, 6);
     fixtures['/srm/invoices/1']!['lines'] = [

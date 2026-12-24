@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -113,19 +114,23 @@ class _CrmLeadDraftsPageState extends State<CrmLeadDraftsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Lead drafts'),
-    ),
+    appBar: workspaceBar(SuiteArea.crm, title: const Text('Lead drafts')),
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: _drafts,
       builder: (context, snapshot) {
         if (_busy || snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final drafts = snapshot.requireData;
         if (drafts.isEmpty) {
-          return const Center(child: Text('No saved lead drafts'));
+          return const Center(
+            child: SuiteNotice(
+              'No saved lead drafts',
+              icon: Icons.drafts_outlined,
+              hint: 'Leads you save offline will appear here until they sync.',
+            ),
+          );
         }
         return ListView(
           children: [
@@ -220,7 +225,8 @@ class _CrmNewLeadPageState extends State<CrmNewLeadPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.crm,
       title: Text(
         widget.rejectedDraft == null ? 'New lead' : 'Correct lead draft',
       ),
@@ -239,7 +245,25 @@ class _CrmNewLeadPageState extends State<CrmNewLeadPage> {
             TextFormField(
               initialValue: _values[key],
               enabled: !_saving,
-              decoration: InputDecoration(labelText: label),
+              decoration: InputDecoration(
+                labelText: label,
+                prefixIcon: Icon(switch (key) {
+                  'full_name' => Icons.person_outline_rounded,
+                  'company_name' => Icons.business_rounded,
+                  'email' => Icons.alternate_email,
+                  _ => Icons.phone_outlined,
+                }),
+                helperText: key == 'full_name'
+                    ? 'Required • Other details are optional'
+                    : null,
+              ),
+              textCapitalization: key == 'full_name' || key == 'company_name'
+                  ? TextCapitalization.words
+                  : TextCapitalization.none,
+              textInputAction: key == 'phone'
+                  ? TextInputAction.done
+                  : TextInputAction.next,
+              onFieldSubmitted: key == 'phone' ? (_) => _save() : null,
               maxLength: limit,
               keyboardType: keyboard,
               onChanged: (value) => _values[key] = value.trim(),
@@ -249,10 +273,15 @@ class _CrmNewLeadPageState extends State<CrmNewLeadPage> {
                         : null
                   : null,
             ),
-          if (_error != null) Text(_error!),
-          FilledButton(
+          if (_error != null) SuiteNotice(_error!, icon: Icons.error_outline),
+          FilledButton.icon(
+            icon: Icon(
+              widget.offline
+                  ? Icons.save_outlined
+                  : Icons.person_add_alt_1_rounded,
+            ),
             onPressed: _saving ? null : _save,
-            child: Text(
+            label: Text(
               _saving
                   ? 'Saving…'
                   : widget.offline

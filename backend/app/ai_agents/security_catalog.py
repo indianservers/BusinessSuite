@@ -1,5 +1,16 @@
 """Code-reviewed AI capabilities. Runtime registrations are not automatically trusted."""
 
+# These routes have no general-purpose agent executor. Only the inbound MCP
+# adapter builds their arguments and projects their responses.
+MCP_READS = {
+    "hrms.attendance": ("HRMS", "GET", "/attendance/my", ()),
+    "hrms.roster": ("HRMS", "GET", "/hrms/shift-roster/my", ()),
+    "hrms.expenses": ("HRMS", "GET", "/expenses/claims/my", ()),
+    "srm.warehouse_stock": ("SRM", "GET", "/srm/inventory/reports/warehouse-stock", ("srm_view", "srm_manage", "srm_admin")),
+    "srm.stock_summary": ("SRM", "GET", "/srm/inventory/reports/stock-summary", ("srm_view", "srm_manage", "srm_admin")),
+    "srm.reorder": ("SRM", "GET", "/srm/inventory/reports/reorder", ("srm_view", "srm_manage", "srm_admin")),
+}
+
 LEGACY = {
     "crm_create_followup_task_draft": (
         "CRM",

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -167,7 +168,7 @@ class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.sales,
       title: const Text('Customer 360'),
       actions: [
         IconButton(
@@ -183,12 +184,12 @@ class _SalesCustomer360PageState extends State<SalesCustomer360Page> {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final result = snapshot.requireData;
         final record = result.record;
         if (record == null) {
           return const Center(
-            child: Text('Open Customer 360 online to save it on this device.'),
+            child: SuiteNotice('Open Customer 360 online to save it on this device.', icon: Icons.cloud_download_outlined),
           );
         }
         return DefaultTabController(
@@ -426,6 +427,10 @@ class _CustomerFeedState extends State<_CustomerFeed> {
         children: [
           if (widget.history)
             DropdownButtonFormField<String>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
+              isExpanded: true,
               initialValue: _filter,
               decoration: const InputDecoration(
                 labelText: 'History event type',
@@ -470,7 +475,7 @@ class _CustomerFeedState extends State<_CustomerFeed> {
               ),
             )
           else if (record == null)
-            const ListTile(title: Text('No saved page. Reconnect to load it.'))
+            const SuiteNotice('No saved page. Reconnect to load it.', icon: Icons.cloud_off_outlined, hint: 'Connect and refresh to load the latest data.')
           else ...[
             if (!snapshot.requireData.live)
               const ListTile(title: Text('Saved page')),

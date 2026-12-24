@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -163,7 +164,7 @@ class _CrmCustomerPageState extends State<CrmCustomerPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Customer details'),
       actions: [
         IconButton(
@@ -206,9 +207,9 @@ class _CrmCustomerPageState extends State<CrmCustomerPage> {
                   const LinearProgressIndicator()
                 else if (snapshot.data?.live != true)
                   const Text('Saved customer details'),
-                Text(
+                RecordHeading(
                   '${data['name'] ?? 'Customer'}',
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  Icons.business_outlined,
                 ),
                 if (pending != null)
                   ListTile(
@@ -249,7 +250,7 @@ class _CrmCustomerPageState extends State<CrmCustomerPage> {
                 for (final field in CrmCustomerPage.fields.entries)
                   if (data[field.key] case final String value
                       when value.isNotEmpty)
-                    ListTile(title: Text(field.value), subtitle: Text(value)),
+                    RecordField(field.value, value),
                 if (contacts.isNotEmpty)
                   Text(
                     'Contacts',
@@ -359,7 +360,7 @@ class _CrmCustomerFormState extends State<CrmCustomerForm> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_creating ? 'New customer' : 'Edit customer')),
+    appBar: workspaceBar(SuiteArea.crm, title: Text(_creating ? 'New customer' : 'Edit customer')),
     body: Form(
       key: _form,
       child: SingleChildScrollView(
@@ -368,6 +369,10 @@ class _CrmCustomerFormState extends State<CrmCustomerForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             DropdownButtonFormField<String>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Customer type'),
               initialValue: _kind,
               items: const [

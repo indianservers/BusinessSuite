@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'app_controller.dart';
+import 'suite_theme.dart';
 import 'core/api_client.dart';
 import 'features/login_page.dart';
 import 'features/suite_dashboard.dart';
@@ -121,6 +122,8 @@ class _ServerAppState extends State<_ServerApp> {
     final controller = _controller;
     if (controller == null) {
       return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: suiteTheme(),
         home: LoginPage(
           serverUrl: _url,
           onServerChanged: _save,
@@ -158,6 +161,14 @@ class _BusinessSuiteAppState extends State<BusinessSuiteApp> {
   final _navigator = GlobalKey<NavigatorState>();
   AppController get controller => widget.controller;
   bool _signedIn = false;
+  ThemeData _theme = suiteTheme();
+
+  void _selectAccent(Color color) {
+    if (mounted && _theme.colorScheme.primary != color) {
+      setState(() => _theme = suiteTheme(color));
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -187,14 +198,7 @@ class _BusinessSuiteAppState extends State<BusinessSuiteApp> {
     navigatorKey: _navigator,
     title: 'Business Suite',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF6554C0)),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-      ),
-      appBarTheme: const AppBarTheme(centerTitle: false),
-    ),
+    theme: _theme,
     home: ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
@@ -210,7 +214,10 @@ class _BusinessSuiteAppState extends State<BusinessSuiteApp> {
                 onServerChanged: widget.onServerChanged,
                 onServerTest: widget.onServerTest,
               )
-            : SuiteDashboard(controller: controller);
+            : SuiteDashboard(
+                controller: controller,
+                onAccentChanged: _selectAccent,
+              );
       },
     ),
   );

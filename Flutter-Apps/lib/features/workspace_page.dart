@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../app_controller.dart';
 import '../core/crm_offline_edits.dart';
@@ -143,6 +144,9 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     children: [
                       if (kind == 'task') ...[
                         DropdownButtonFormField<int>(
+                          borderRadius: menuCorners,
+                          menuMaxHeight: 360,
+                          icon: const MenuChevron(),
                           initialValue: projectId,
                           decoration: const InputDecoration(
                             labelText: 'Project',
@@ -210,6 +214,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
                         ),
                         const SizedBox(height: 12),
                         DropdownButtonFormField<String>(
+                          borderRadius: menuCorners,
+                          menuMaxHeight: 360,
+                          icon: const MenuChevron(),
+                          isExpanded: true,
                           initialValue: priority,
                           decoration: const InputDecoration(
                             labelText: 'Priority',
@@ -462,6 +470,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
                         onChanged: (value) => update(() => description = value),
                       ),
                       DropdownButtonFormField<String>(
+                        borderRadius: menuCorners,
+                        menuMaxHeight: 360,
+                        icon: const MenuChevron(),
+                        isExpanded: true,
                         initialValue: priority,
                         decoration: const InputDecoration(
                           labelText: 'Priority',
@@ -482,6 +494,10 @@ class _WorkspacePageState extends State<WorkspacePage> {
                     ],
                     const SizedBox(height: 20),
                     DropdownButtonFormField<String>(
+                      borderRadius: menuCorners,
+                      menuMaxHeight: 360,
+                      icon: const MenuChevron(),
+                      isExpanded: true,
                       initialValue: status,
                       decoration: const InputDecoration(labelText: 'Status'),
                       items:
@@ -793,7 +809,7 @@ class _WorkspacePageState extends State<WorkspacePage> {
         overview != null &&
         c.selected!.canEdit;
     return Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.business,
         title: const Text('KaryaFlow'),
         actions: [
           IconButton(
@@ -862,6 +878,9 @@ class _WorkspacePageState extends State<WorkspacePage> {
                   const SizedBox(height: 12),
                   if (c.workspaces.isNotEmpty)
                     DropdownButtonFormField<int>(
+                      borderRadius: menuCorners,
+                      menuMaxHeight: 360,
+                      icon: const MenuChevron(),
                       key: ValueKey(c.selected?.id),
                       initialValue: c.selected?.id,
                       isExpanded: true,
@@ -1057,6 +1076,9 @@ class _WorkspacePageState extends State<WorkspacePage> {
                             ),
                             const SizedBox(height: 12),
                             DropdownButtonFormField<int>(
+                              borderRadius: menuCorners,
+                              menuMaxHeight: 360,
+                              icon: const MenuChevron(),
                               key: ValueKey('filter-$_projectId'),
                               initialValue: _projectId,
                               decoration: const InputDecoration(

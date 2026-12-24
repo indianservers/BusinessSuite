@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -312,7 +313,7 @@ class _AppointmentBookingPageState extends State<AppointmentBookingPage> {
     final quote = options?['service'] as Json?;
     final canCheck = edit && _provider != null && _minutes != null;
     return Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.business,
         title: Text(grouped ? 'Reschedule service' : 'New appointment'),
       ),
       body: ListView(
@@ -354,6 +355,9 @@ class _AppointmentBookingPageState extends State<AppointmentBookingPage> {
             ),
           if (providers.isNotEmpty)
             DropdownButton<Json>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
               isExpanded: true,
               hint: const Text('Choose provider'),
               value: _provider,
@@ -533,7 +537,7 @@ class _ServicePickerState extends State<_ServicePicker> {
                 return ListView(
                   children: [
                     if (items.isEmpty)
-                      const ListTile(title: Text('No services found')),
+                      const SuiteNotice('No services found', icon: Icons.search_off_rounded, hint: 'Try a different search or filter.'),
                     for (final item in items)
                       ListTile(
                         title: Text('${item['name']}'),

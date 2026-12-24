@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../core/api_client.dart';
@@ -240,7 +241,7 @@ class _PmsBoardPageState extends State<PmsBoardPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.projects,
       title: Text(
         _selected.isEmpty ? 'Project board' : '${_selected.length} selected',
       ),

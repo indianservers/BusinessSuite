@@ -105,7 +105,7 @@ export default function SettingsHubPage({ sectionId, moduleHome, moduleLabel }: 
 
       {section&&option&&<nav aria-label="Breadcrumb" className="settings-breadcrumb"><Link to={directoryUrl}>{moduleLabel || "Settings"}</Link><span>/</span>{!moduleHome&&<><Link to={`/settings?category=${encodeURIComponent(settingsCategory(option))}`}>{settingsCategory(option)}</Link><span>/</span></>}<span aria-current="page">{option.title}</span></nav>}
 
-      <div className="settings-heading"><div><p className="settings-eyebrow"><Settings size={16}/>WORKSPACE SETTINGS</p><h1 id="settings-page-title" tabIndex={-1}>{section && option ? option.title : "Settings"}</h1><p>{section&&option?option.description:"One place for your account, company and application preferences."}</p></div><div className="settings-access-note"><ShieldCheck size={20}/>Permissions apply to every change</div></div>
+      <div className="settings-heading"><div><p className="settings-eyebrow"><Settings size={16}/>WORKSPACE SETTINGS</p><h1 id="settings-page-title" tabIndex={-1}>{section && option ? option.title : "Settings"}</h1><p>{section&&option?option.description:"One place for your account, company and application preferences."}</p></div><Link to="/settings/ai-connections" className="settings-access-note"><ShieldCheck size={20}/>AI connections <ArrowRight size={16}/></Link></div>
 
       {section && <Link className="settings-back" to={directoryUrl}><ArrowLeft size={16}/>{moduleLabel ? `Back to ${moduleLabel}` : "All settings"}</Link>}
 

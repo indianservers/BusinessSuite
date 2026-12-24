@@ -7,6 +7,10 @@ from sqlalchemy.engine import URL, make_url
 
 
 class Settings(BaseSettings):
+    MCP_ISSUER: str = ""
+    MCP_WEB_ORIGIN: str = ""
+    MCP_SIGNING_KEY: SecretStr = SecretStr("")
+    MCP_CLIENTS: dict[str, dict] = Field(default_factory=dict, repr=False)
     MASTERGST_SANDBOX_ORGANIZATION_ID: int | None = None
     MASTERGST_SANDBOX_INVOICE_ID: int | None = None
     MASTERGST_SANDBOX_EMAIL: str = ""

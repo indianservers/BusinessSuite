@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -103,7 +104,7 @@ class _CrmSalesTargetsPageState extends State<CrmSalesTargetsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Sales Targets'),
       actions: [
         IconButton(
@@ -153,7 +154,7 @@ class _CrmSalesTargetsPageState extends State<CrmSalesTargetsPage> {
               ),
             if (loading) const LinearProgressIndicator(),
             if (!loading && snapshot.hasError)
-              ListTile(title: Text('${snapshot.error}'))
+              SuiteNotice('${snapshot.error}',icon:Icons.info_outline)
             else if (data != null) ...[
               if (!live)
                 const ListTile(
@@ -167,7 +168,7 @@ class _CrmSalesTargetsPageState extends State<CrmSalesTargetsPage> {
                   ),
                 ),
               if (rows.isEmpty)
-                const ListTile(title: Text('No sales targets in this report.')),
+                const SuiteNotice('No sales targets in this report.', icon: Icons.inbox_outlined),
               for (final row in rows)
                 Card(
                   child: ExpansionTile(
@@ -209,7 +210,7 @@ class _CrmSalesTargetsPageState extends State<CrmSalesTargetsPage> {
                   ),
                 ),
             ] else if (!loading)
-              const ListTile(title: Text('No saved targets for this view.')),
+              const SuiteNotice('No saved targets for this view.', icon: Icons.cloud_off_outlined, hint: 'Connect and refresh to load the latest data.'),
           ],
         );
       },
@@ -313,6 +314,10 @@ class _CreateSalesTargetState extends State<_CreateSalesTarget> {
 
   Widget _choice(String key, String label, Map<String, String> options) =>
       DropdownButtonFormField<String>(
+        borderRadius: menuCorners,
+        menuMaxHeight: 360,
+        icon: const MenuChevron(),
+        isExpanded: true,
         initialValue: _draft[key] as String,
         decoration: InputDecoration(labelText: label),
         items: [

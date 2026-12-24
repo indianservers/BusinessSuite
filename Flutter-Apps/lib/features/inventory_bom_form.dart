@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -183,7 +184,7 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Create BOM')),
+        appBar: workspaceBar(SuiteArea.stock, title: const Text('Create BOM')),
         body: Form(
           key: _form,
           child: SingleChildScrollView(
@@ -235,6 +236,9 @@ class _InventoryBomFormState extends State<InventoryBomForm> {
                           )
                         else
                           DropdownButtonFormField<int>(
+                            borderRadius: menuCorners,
+                            menuMaxHeight: 360,
+                            icon: const MenuChevron(),
                             decoration: const InputDecoration(
                               labelText: 'Component warehouse',
                             ),

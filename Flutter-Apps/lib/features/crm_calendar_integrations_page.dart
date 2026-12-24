@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -289,7 +290,11 @@ class _CrmCalendarIntegrationsPageState
                       ),
               ),
               DropdownButtonFormField<String>(
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
                 key: ValueKey((id, target)),
+                isExpanded: true,
                 initialValue: target,
                 decoration: const InputDecoration(
                   labelText: 'Import external events to',
@@ -337,7 +342,7 @@ class _CrmCalendarIntegrationsPageState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Calendar Integrations'),
       actions: [
         IconButton(
@@ -360,7 +365,7 @@ class _CrmCalendarIntegrationsPageState
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final byProvider = {
           for (final row in snapshot.requireData) row['provider']: row,
         };

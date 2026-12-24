@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -302,7 +303,7 @@ class _InventoryPriceListFormState extends State<InventoryPriceListForm> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: Text(widget.canCreate ? 'Create price list' : 'Price lookup'),
     ),
     body: Form(

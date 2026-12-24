@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/api_client.dart';
@@ -118,7 +119,7 @@ class _MyAssignmentsPageState extends State<MyAssignmentsPage> {
     final rows = (_data?['items'] as List? ?? []).cast<Json>();
     final total = _data?['total'] as int? ?? 0;
     return Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.hr,
         title: const Text('My PMS Assignments'),
         actions: [
           IconButton(
@@ -582,7 +583,7 @@ class _AssignmentDetailsState extends State<_AssignmentDetails> {
         if (!didPop) _leave();
       },
       child: Scaffold(
-        appBar: AppBar(title: Text('${widget.task['title']}')),
+        appBar: workspaceBar(SuiteArea.hr, title: Text('${widget.task['title']}')),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [

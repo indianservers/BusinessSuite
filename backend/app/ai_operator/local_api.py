@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_current_user,get_db
 from app.models.user import User
 from app.ai_operator.local_corpus import VERSION,FAMILIES,examples
+from app.ai_operator import module_intents
 
 router=APIRouter(prefix='/suite',tags=['Local NLP model'])
 
@@ -35,19 +36,52 @@ def classify_pms(data:PmsClassifyInput,request:Request,db:Session=Depends(get_db
         raise HTTPException(503,'Server PMS routing model unavailable; no cloud request was made') from None
 
 
+class TopicInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    module: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=1000)
+
+
+@router.post('/local-topic')
+def preview_topic(data: TopicInput, request: Request, db: Session=Depends(get_db), user: User=Depends(get_current_user)):
+    from app.ai_operator.suite import authorize
+    from app.ai_agents.api import _require_ai_rate_limit
+    authorize(db, user, None)
+    _require_ai_rate_limit(db, request, user, bucket='module_topic')
+    if data.module not in module_intents.TOPICS:
+        raise HTTPException(422, 'Unknown local topic module')
+    result = module_intents.predict(data.module, data.text)
+    if not result:
+        raise HTTPException(503, 'Offline module model unavailable')
+    return {'intent': result['intent'] if result['accepted'] else None, 'cloud_calls': 0}
+
+
 @router.get('/local-model')
-def model(module: Literal['CRM','PMS','Sales','HRMS'] | None=None,workspace_id:int|None=Query(None,gt=0),db:Session=Depends(get_db),user:User=Depends(get_current_user)):
+def model(module: str | None=None,workspace_id:int|None=Query(None,gt=0),db:Session=Depends(get_db),user:User=Depends(get_current_user)):
     from app.ai_operator.suite import authorize
     from app.ai_operator.local_tensorflow import status,runtime_scope
     authorize(db,user,workspace_id)
+    if module and module not in FAMILIES and module not in module_intents.TOPICS:
+        raise HTTPException(422, 'Unknown local module')
     runtime=status(runtime_scope(db,user,workspace_id))
     rows=examples()
     trained=runtime.get('training_commands') or {}
-    if all(trained.get(key,0)>=1000 for key in ('CRM','PMS','HRMS')):
+    if runtime.get('vocabulary_source') == 'expanded-authored':
+        from app.ai_operator.local_features import expanded_fit
+        rows = expanded_fit()[0]
+    elif all(trained.get(key,0)>=1000 for key in ('CRM','PMS','HRMS')):
         from app.ai_operator.expanded_corpus import examples as expanded
         per_intent=60 if all(trained.get(key,0)>=1200 for key in ('CRM','PMS','HRMS')) else 50
         rows=expanded(per_intent)+[row for row in rows if row['module']=='Sales']
+    topic_modules = {}
+    if module_intents.load():
+        topic_modules = {key: {'preview_only': key not in module_intents.TOOLS, 'topics': list(labels)}
+                         for key, labels in module_intents.TOPICS.items()}
+        if module in topic_modules:
+            rows = rows + [dict(r, text=f"{module}: {r['text']}") for r in module_intents.dataset()[0]
+                           if r['module']==module and r['text'].startswith('Show ')]
     return {'version':VERSION,'type':runtime['description'],'runtime':runtime,'cloud_required':False,
+            'topic_modules':topic_modules,
             'training_data':'Authored synthetic command examples only; no customer records or automatic learning from chats',
             'modules':{key:{'commands':sum(row['module']==key for row in rows),'intent_families':len(intents)} for key,intents in FAMILIES.items()},
             'examples':[r for r in rows if r['module']==module] if module else [],

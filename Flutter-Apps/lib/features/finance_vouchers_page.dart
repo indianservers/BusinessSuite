@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/api_client.dart';
@@ -295,7 +296,7 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
       MaterialPageRoute(
         builder: (_) => StatefulBuilder(
           builder: (context, update) => Scaffold(
-            appBar: AppBar(title: Text('${row['voucher_number']}')),
+            appBar: workspaceBar(SuiteArea.finance, title: Text('${row['voucher_number']}')),
             body: FutureBuilder(
               future: detail,
               builder: (context, snapshot) {
@@ -303,7 +304,7 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (snapshot.hasError) {
-                  return Center(child: Text('${snapshot.error}'));
+                  return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
                 }
                 final result = snapshot.requireData;
                 final data = result.record ?? row;
@@ -477,7 +478,7 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.finance,
       title: const Text('Voucher register'),
       actions: [
         IconButton(
@@ -497,15 +498,13 @@ class _FinanceVouchersPageState extends State<FinanceVouchersPage> {
           return const Center(child: CircularProgressIndicator());
         }
         if (!loading && snapshot.hasError) {
-          return Center(child: Text('${snapshot.error}'));
+          return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         }
         final live = !loading && snapshot.requireData.live;
         final data = loading ? _savedRegister : snapshot.requireData.record;
         if (data == null) {
           return const Center(
-            child: Text(
-              'Open the voucher register online to save it on this device.',
-            ),
+            child: SuiteNotice('Open the voucher register online to save it on this device.',icon:Icons.cloud_download_outlined),
           );
         }
         final rows = (data['items'] as List)

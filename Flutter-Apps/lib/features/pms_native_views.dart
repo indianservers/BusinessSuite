@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 import '../app_controller.dart';
 import '../core/api_client.dart';
@@ -155,7 +156,7 @@ class _PmsTimerPageState extends State<PmsTimerPage>
     final clock =
         '${elapsed.inHours.toString().padLeft(2, '0')}:${(elapsed.inMinutes % 60).toString().padLeft(2, '0')}:${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}';
     return Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.projects,
         title: const Text('Project timer'),
         actions: [
           IconButton(
@@ -197,6 +198,9 @@ class _PmsTimerPageState extends State<PmsTimerPage>
             ),
           ] else ...[
             DropdownButtonFormField<int>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
               initialValue: _projectId,
               decoration: const InputDecoration(labelText: 'Project'),
               isExpanded: true,
@@ -212,6 +216,9 @@ class _PmsTimerPageState extends State<PmsTimerPage>
             ),
             const SizedBox(height: 16),
             DropdownButtonFormField<int>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
               key: ValueKey('timer-$_projectId'),
               initialValue: _taskId,
               decoration: const InputDecoration(labelText: 'Task (optional)'),
@@ -295,7 +302,7 @@ class _PmsMessagesPageState extends State<PmsMessagesPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.projects,
       title: const Text('Messages'),
       actions: [
         IconButton(
@@ -335,7 +342,7 @@ class _PmsMessagesPageState extends State<PmsMessagesPage> {
               padding: const EdgeInsets.all(16),
               children: [
                 if (!_loading && _rooms.isEmpty)
-                  const Text('No conversations yet.'),
+                  const SuiteNotice('No conversations yet.',icon:Icons.forum_outlined),
                 ..._rooms.map(
                   (room) => Card(
                     child: ListTile(
@@ -602,7 +609,7 @@ class _PmsChatRoomState extends State<PmsChatRoom> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.projects,
       title: Text(
         widget.parentId == null ? '${widget.room['name']}' : 'Replies',
       ),

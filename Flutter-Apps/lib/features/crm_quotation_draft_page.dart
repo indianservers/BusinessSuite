@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -129,13 +130,17 @@ class _CrmQuotationDraftPageState extends State<CrmQuotationDraftPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_editing ? 'Edit quotation' : 'New quotation')),
+    appBar: workspaceBar(
+      SuiteArea.crm,
+      title: Text(_editing ? 'Edit quotation' : 'New quotation'),
+    ),
     body: Form(
       key: _form,
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
           children: [
             if (!_editing) Text('${widget.deal['name'] ?? 'CRM deal'}'),
             TextFormField(

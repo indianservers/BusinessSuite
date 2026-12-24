@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -408,7 +409,7 @@ class _CrmQuotationPageState extends State<CrmQuotationPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Quotation details'),
       actions: [
         FutureBuilder<({Json? record, bool live})>(
@@ -496,9 +497,18 @@ class _CrmQuotationPageState extends State<CrmQuotationPage> {
                     const LinearProgressIndicator()
                   else if (snapshot.data?.live != true)
                     const Text('Saved quotation'),
-                  Text(
-                    '${record['quote_number'] ?? 'Quotation'}',
-                    style: Theme.of(context).textTheme.headlineSmall,
+                  Row(
+                    children: [
+                      Icon(Icons.request_quote_outlined,
+                          color: Theme.of(context).colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${record['quote_number'] ?? 'Quotation'}',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                    ],
                   ),
                   if (live && widget.canManage)
                     if (widget.summary['id'] case final int id)
@@ -588,10 +598,7 @@ class _CrmQuotationPageState extends State<CrmQuotationPage> {
                   for (final field in fields.entries)
                     if (field.value != null &&
                         field.value.toString().isNotEmpty)
-                      ListTile(
-                        title: Text(field.key),
-                        subtitle: Text('${field.value}'),
-                      ),
+                      RecordField(field.key, '${field.value}'),
                   if (record['sentVersionEvidence'] case final String evidence)
                     Text(evidence),
                   if (versions.isNotEmpty || approvals.isNotEmpty)

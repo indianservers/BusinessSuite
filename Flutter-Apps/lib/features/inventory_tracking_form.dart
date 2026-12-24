@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -153,7 +154,7 @@ class _InventoryTrackingFormState extends State<InventoryTrackingForm> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: Text(widget.serial ? 'Register serial number' : 'Create batch'),
     ),
     body: Form(
@@ -184,6 +185,9 @@ class _InventoryTrackingFormState extends State<InventoryTrackingForm> {
                   const LinearProgressIndicator()
                 else
                   DropdownButtonFormField<int>(
+                    borderRadius: menuCorners,
+                    menuMaxHeight: 360,
+                    icon: const MenuChevron(),
                     isExpanded: true,
                     initialValue: _warehouse ?? 0,
                     decoration: const InputDecoration(labelText: 'Warehouse'),

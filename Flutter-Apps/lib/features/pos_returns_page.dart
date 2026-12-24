@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
@@ -99,9 +100,9 @@ class _PosReturnsPageState extends State<PosReturnsPage> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
+            RecordHeading(
               '${row['return_number']}',
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.assignment_return_outlined,
             ),
             for (final field in const {
               'status': 'Status',
@@ -112,10 +113,7 @@ class _PosReturnsPageState extends State<PosReturnsPage> {
               'created_at': 'Created',
             }.entries)
               if (row[field.key] != null)
-                ListTile(
-                  title: Text(field.value),
-                  subtitle: Text('${row[field.key]}'),
-                ),
+                RecordField(field.value, '${row[field.key]}'),
             for (final line in (row['lines'] as List? ?? []).whereType<Json>())
               ListTile(
                 title: Text(
@@ -134,7 +132,7 @@ class _PosReturnsPageState extends State<PosReturnsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.sales,
       title: const Text('POS Returns'),
       actions: [
         IconButton(
@@ -400,7 +398,7 @@ class _PosReturnFormState extends State<_PosReturnForm> {
     return PopScope(
       canPop: !_busy,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Create POS return')),
+        appBar: workspaceBar(SuiteArea.sales, title: const Text('Create POS return')),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -467,7 +465,7 @@ class _PosReturnFormState extends State<_PosReturnForm> {
                     return Column(
                       children: [
                         if (rows.isEmpty)
-                          const ListTile(title: Text('No POS sales found.')),
+                          const SuiteNotice('No POS sales found.', icon: Icons.search_off_rounded, hint: 'Try a different search or filter.'),
                         for (final row in rows)
                           ListTile(
                             selected: _sale?['id'] == row['id'],
@@ -512,6 +510,9 @@ class _PosReturnFormState extends State<_PosReturnForm> {
                 if (_returnable.isEmpty)
                   const Text('This sale has no remaining returnable lines.'),
                 DropdownButtonFormField<int>(
+                  borderRadius: menuCorners,
+                  menuMaxHeight: 360,
+                  icon: const MenuChevron(),
                   key: ValueKey(_sale!['id']),
                   initialValue: _line?['id'] as int?,
                   isExpanded: true,
@@ -558,6 +559,9 @@ class _PosReturnFormState extends State<_PosReturnForm> {
                   ),
                 ),
                 DropdownButtonFormField<String>(
+                  borderRadius: menuCorners,
+                  menuMaxHeight: 360,
+                  icon: const MenuChevron(),
                   initialValue: _condition,
                   decoration: const InputDecoration(
                     labelText: 'Return condition',

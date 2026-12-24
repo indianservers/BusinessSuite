@@ -79,6 +79,8 @@ void main() {
       130,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(saveLocal);
+    await tester.pumpAndSettle();
     await tester.tap(saveLocal);
     await tester.pumpAndSettle();
     expect(writes, isEmpty);

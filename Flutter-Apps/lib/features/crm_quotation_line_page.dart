@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -171,13 +172,17 @@ class _CrmQuotationLinePageState extends State<CrmQuotationLinePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.line == null ? 'Add item' : 'Edit item')),
+    appBar: workspaceBar(
+      SuiteArea.crm,
+      title: Text(widget.line == null ? 'Add item' : 'Edit item'),
+    ),
     body: Form(
       key: _form,
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
           children: [
             if (widget.line == null)
               OutlinedButton(
@@ -189,6 +194,10 @@ class _CrmQuotationLinePageState extends State<CrmQuotationLinePage> {
             for (final field in _fields.entries) ...[
               if (field.key == 'discount_value')
                 DropdownButtonFormField<String>(
+                  borderRadius: menuCorners,
+                  menuMaxHeight: 360,
+                  icon: const MenuChevron(),
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Discount type'),
                   initialValue: _discountType,
                   items: const [

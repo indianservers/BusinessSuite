@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -123,7 +124,7 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.sales,
       title: const Text('Sales Report'),
       actions: [
         IconButton(
@@ -151,7 +152,12 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
             const Text(
               'Issued invoice lines by offering. Sales amounts include tax.',
             ),
+            const SizedBox(height:14),
             DropdownButtonFormField<String>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
+              isExpanded: true,
               initialValue: _kind,
               decoration: const InputDecoration(labelText: 'Offering type'),
               items: [
@@ -199,7 +205,7 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
                   trailing: Text('${total['gross']}'),
                 ),
               if (items.isEmpty)
-                const ListTile(title: Text('No sales found for this period.')),
+                const SuiteNotice('No sales found for this period.', icon: Icons.search_off_rounded, hint: 'Try a different search or filter.'),
               for (final item in items)
                 Card(
                   child: ListTile(
@@ -211,7 +217,7 @@ class _SalesOfferingReportPageState extends State<SalesOfferingReportPage> {
                   ),
                 ),
             ] else if (!loading)
-              const ListTile(title: Text('No saved sales for this view.')),
+              const SuiteNotice('No saved sales for this view.', icon: Icons.cloud_off_outlined, hint: 'Connect and refresh to load the latest data.'),
             if (!loading && (_page > 1 || hasMore))
               Wrap(
                 spacing: 8,

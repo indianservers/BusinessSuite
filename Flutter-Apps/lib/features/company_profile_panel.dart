@@ -110,7 +110,28 @@ class _CompanyProfilePanelState extends State<CompanyProfilePanel> {
                     key: ValueKey((field.key, _revision)),
                     initialValue: '${profile[field.key] ?? ''}',
                     readOnly: !editable || _saving,
-                    decoration: InputDecoration(labelText: field.value),
+                    keyboardType: switch (field.key) {
+                      'email' => TextInputType.emailAddress,
+                      'phone' => TextInputType.phone,
+                      'website' || 'logo_url' => TextInputType.url,
+                      _ => TextInputType.text,
+                    },
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: field.value,
+                      prefixIcon: Icon(switch (field.key) {
+                        'email' => Icons.alternate_email,
+                        'phone' => Icons.phone_outlined,
+                        'website' || 'logo_url' => Icons.link_rounded,
+                        'name' || 'legal_name' => Icons.business_outlined,
+                        'address' ||
+                        'city' ||
+                        'country' ||
+                        'state' ||
+                        'pincode' => Icons.location_on_outlined,
+                        _ => Icons.badge_outlined,
+                      }),
+                    ),
                     validator: (value) =>
                         field.key == 'name' && (value ?? '').trim().isEmpty
                         ? 'Enter a company name.'

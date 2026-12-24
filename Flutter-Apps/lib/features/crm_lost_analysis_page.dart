@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -111,7 +112,7 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Lost Analysis'),
       actions: [
         IconButton(
@@ -136,7 +137,7 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
         }
         if (!loading && error != null) return ListTile(title: Text('$error'));
         if (record == null)
-          return const ListTile(title: Text('No saved lost analysis.'));
+          return const SuiteNotice('No saved lost analysis.', icon: Icons.cloud_off_outlined, hint: 'Connect and refresh to load the latest data.');
         final summary = record['summary'] as Json?;
         final deals = _rows(record, 'deals');
         return ListView(
@@ -168,7 +169,7 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
                     ),
                   ),
                   if (_rows(record, key).isEmpty)
-                    const ListTile(title: Text('No entries')),
+                    const SuiteNotice('No entries', icon: Icons.inbox_outlined),
                   for (final row in _rows(record, key))
                     ListTile(
                       title: Text('${row[label] ?? 'Unknown'}'),
@@ -185,7 +186,7 @@ class _CrmLostAnalysisPageState extends State<CrmLostAnalysisPage> {
             ),
             Text('Lost Deals', style: Theme.of(context).textTheme.titleLarge),
             if (deals.isEmpty)
-              const ListTile(title: Text('No lost deals in this report.')),
+              const SuiteNotice('No lost deals in this report.', icon: Icons.inbox_outlined),
             for (final deal in deals)
               ListTile(
                 title: Text('${deal['name'] ?? 'Deal'}'),

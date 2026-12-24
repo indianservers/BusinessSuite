@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import event, select, func
 from sqlalchemy.orm import Session, object_session
 from app.core.config import settings
-from app.ai_agents.security_catalog import LEGACY, SUITE, ASSISTANT
+from app.ai_agents.security_catalog import LEGACY, SUITE, ASSISTANT, MCP_READS
 
 VERSION = "ai-zero-trust-1"
 MODULES = {
@@ -452,8 +452,8 @@ def _authorize_tool(db, user, engine, name, definition=None):
         ):
             raise HTTPException(403, "AI tool is not code-approved")
         module, _, permission, write = approved
-    elif engine == "suite":
-        approved = SUITE.get(name)
+    elif engine in ("suite", "mcp"):
+        approved = (MCP_READS if engine == "mcp" else SUITE).get(name)
         if (
             not approved
             or not definition
@@ -522,7 +522,7 @@ def _authorize_tool(db, user, engine, name, definition=None):
     ):
         raise HTTPException(403, "Native AI tool permission required")
     if (
-        engine == "suite"
+        engine in ("suite", "mcp")
         and definition.permissions
         and not user.is_superuser
         and not names.intersection(definition.permissions)
@@ -537,7 +537,7 @@ def _authorize_tool(db, user, engine, name, definition=None):
 def authorize_tool(db, user, engine, name, definition=None):
     from app.ai_agents.services.audit import AiAuditService
 
-    known = name in LEGACY or name in SUITE or name in ASSISTANT
+    known = name in LEGACY or name in SUITE or name in ASSISTANT or name in MCP_READS
     label = name if known else "unregistered:" + digest(str(name))[:12]
     try:
         module = _authorize_tool(db, user, engine, name, definition)
@@ -717,7 +717,7 @@ def metadata(value):
         for k, v in value.items()
         if k in allowed and isinstance(v, (str, int, float, bool, type(None)))
     }
-    known = set(LEGACY) | set(SUITE) | set(ASSISTANT)
+    known = set(LEGACY) | set(SUITE) | set(ASSISTANT) | set(MCP_READS)
     name = result.get("tool_name")
     if name and name not in known:
         result["tool_name"] = "unknown:" + digest(name)[:16]

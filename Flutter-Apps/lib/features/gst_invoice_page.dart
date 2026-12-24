@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -330,6 +331,9 @@ class _GstDraftFormState extends State<_GstDraftForm> {
                 builder: (context, snapshot) {
                   final choices = snapshot.data ?? const <Json>[];
                   return DropdownButton<String>(
+                    borderRadius: menuCorners,
+                    menuMaxHeight: 360,
+                    icon: const MenuChevron(),
                     isExpanded: true,
                     hint: Text(
                       snapshot.hasError
@@ -1073,7 +1077,7 @@ class _GstInvoicePageState extends State<GstInvoicePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Sales invoice')),
+    appBar: workspaceBar(SuiteArea.sales, title: const Text('Sales invoice')),
     body: FutureBuilder<(Json, bool)>(
       future: _invoice,
       builder: (context, snapshot) {
@@ -1103,9 +1107,9 @@ class _GstInvoicePageState extends State<GstInvoicePage> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
+            RecordHeading(
               '${invoice['invoice_number']}',
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.receipt_long_outlined,
             ),
             if (loading) const LinearProgressIndicator(),
             if (!loading && saved)

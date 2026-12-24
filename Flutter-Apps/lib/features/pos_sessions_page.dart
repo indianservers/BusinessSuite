@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
@@ -307,7 +308,7 @@ class _PosSessionsPageState extends State<PosSessionsPage> {
     final closing = _confirmedClosing;
     final pending = _pending;
     return Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.sales,
         title: const Text('POS Sessions'),
         actions: [
           IconButton(
@@ -488,6 +489,10 @@ class _RegisterAmountDialogState extends State<_RegisterAmountDialog> {
             ],
             if (action == _RegisterAction.movement)
               DropdownButtonFormField<String>(
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
+                isExpanded: true,
                 initialValue: _type,
                 decoration: const InputDecoration(labelText: 'Movement'),
                 items: const [

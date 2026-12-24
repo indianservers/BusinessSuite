@@ -69,6 +69,7 @@ COMMON_ROUTER_MODULES = (
 )
 
 COMMON_MODEL_MODULES = (
+    "app.suite_mcp.models",
     "app.shared.import_models",
     "app.shared.accounting_sync.models",
     "app.shared.payment_models",

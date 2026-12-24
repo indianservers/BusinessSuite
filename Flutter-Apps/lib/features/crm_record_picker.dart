@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -110,6 +111,10 @@ class _CrmRecordPickerState extends State<CrmRecordPicker> {
         children: [
           if (widget.entities.length > 1)
             DropdownButtonFormField<String>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
+              isExpanded: true,
               initialValue: _type,
               decoration: const InputDecoration(labelText: 'Record type'),
               items: [

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/api_client.dart';
@@ -169,6 +170,9 @@ class _MyTimesheetsPageState extends State<MyTimesheetsPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               DropdownButtonFormField<int>(
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
                 initialValue: projectId,
                 decoration: const InputDecoration(labelText: 'Project'),
                 isExpanded: true,
@@ -362,7 +366,7 @@ class _MyTimesheetsPageState extends State<MyTimesheetsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.hr,
       title: const Text('My Timesheets'),
       actions: [
         IconButton(
@@ -389,7 +393,7 @@ class _MyTimesheetsPageState extends State<MyTimesheetsPage> {
                 return const Center(child: CircularProgressIndicator());
               }
               if (snapshot.hasError) {
-                return Center(child: Text('${snapshot.error}'));
+                return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
               }
               final data = snapshot.requireData;
               final canEdit = widget.canCreate && !data.saved;
@@ -418,7 +422,7 @@ class _MyTimesheetsPageState extends State<MyTimesheetsPage> {
                       title: Text('No active projects available.'),
                     ),
                   if (data.sheets.isEmpty)
-                    const ListTile(title: Text('No timesheets yet.')),
+                    const SuiteNotice('No timesheets yet.', icon: Icons.inbox_outlined),
                   for (final sheet in data.sheets)
                     _sheet(sheet, names, canEdit: canEdit),
                 ],

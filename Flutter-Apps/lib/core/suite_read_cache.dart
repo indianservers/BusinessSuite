@@ -26,7 +26,9 @@ class SuiteReadCache {
   static Future<Database>? _opening;
   static DateTime? _lastPrune;
 
-  static Future<Database> _open() => _opening ??= _create();
+  // Store the future before a synchronous plugin failure can clear it.
+  static Future<Database> _open() =>
+      _opening ??= Future<Database>.microtask(_create);
 
   static Future<Database> _create() async {
     try {

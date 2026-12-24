@@ -348,12 +348,11 @@ void main() {
       await workspace(firstWorkspace);
       await tap(find.text('Tasks').last);
       expect(find.byType(FloatingActionButton), findsNothing);
-      final taskId = controller().overview!.tasks
-          .firstWhere((t) => t.title == taskA)
-          .id;
+      final task = controller().overview!.tasks
+          .firstWhere((t) => t.title == taskA);
       // Additional device-side API assertion confirms server enforcement beyond hidden buttons.
       try {
-        await controller().repository.setStatus(taskId, 'To Do');
+        await controller().repository.updateTask(task, {'status': 'To Do'});
         fail('Guest mutation unexpectedly succeeded');
       } on ApiFailure catch (e) {
         expect(e.status, 403);

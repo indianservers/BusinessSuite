@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -313,7 +314,7 @@ class _InventoryStockMovementPageState
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: Scaffold(
-      appBar: AppBar(title: Text(widget.mode.title)),
+      appBar: workspaceBar(SuiteArea.stock, title: Text(widget.mode.title)),
       body: FutureBuilder(
         future: _warehouses,
         builder: (context, snapshot) {
@@ -321,7 +322,7 @@ class _InventoryStockMovementPageState
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(child: Text('${snapshot.error}'));
+            return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
           }
           final data = snapshot.data;
           if (_uncertainAttempt case final attempt?) {
@@ -398,6 +399,10 @@ class _InventoryStockMovementPageState
               children: [
                 if (!_document || _adjustment)
                   DropdownButtonFormField<String>(
+                    borderRadius: menuCorners,
+                    menuMaxHeight: 360,
+                    icon: const MenuChevron(),
+                    isExpanded: true,
                     initialValue: _type,
                     decoration: InputDecoration(
                       labelText: _adjustment
@@ -452,6 +457,10 @@ class _InventoryStockMovementPageState
                           },
                   ),
                 DropdownButtonFormField<int>(
+                  borderRadius: menuCorners,
+                  menuMaxHeight: 360,
+                  icon: const MenuChevron(),
+                  isExpanded: true,
                   initialValue: _warehouse,
                   decoration: InputDecoration(
                     labelText: _transfer ? 'Source warehouse' : 'Warehouse',
@@ -471,6 +480,10 @@ class _InventoryStockMovementPageState
                 ),
                 if (_transfer)
                   DropdownButtonFormField<int>(
+                    borderRadius: menuCorners,
+                    menuMaxHeight: 360,
+                    icon: const MenuChevron(),
+                    isExpanded: true,
                     initialValue: _destination,
                     decoration: const InputDecoration(
                       labelText: 'Destination warehouse',

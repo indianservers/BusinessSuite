@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/api_client.dart';
@@ -154,7 +155,10 @@ class _CrmDashboardWorkPanelsState extends State<CrmDashboardWorkPanels> {
       if (total is int && total > _items(deals).length)
         const ListTile(title: Text('Based on the first 100 visible deals.')),
       if (groups.isEmpty)
-        const ListTile(title: Text('No open deals in this period.')),
+        const SuiteNotice(
+          'No open deals in this period.',
+          icon: Icons.inbox_outlined,
+        ),
       for (final name in names)
         ExpansionTile(
           title: Text(name),
@@ -221,7 +225,10 @@ class _CrmDashboardWorkPanelsState extends State<CrmDashboardWorkPanels> {
     return [
       for (final error in errors) ListTile(title: Text(error)),
       if (rows.isEmpty && errors.isEmpty)
-        const ListTile(title: Text('No open tasks or activities due today.')),
+        const SuiteNotice(
+          'No open tasks or activities due today.',
+          icon: Icons.task_alt_rounded,
+        ),
       for (final item in rows.take(7))
         ListTile(
           title: Text(
@@ -251,41 +258,54 @@ class _CrmDashboardWorkPanelsState extends State<CrmDashboardWorkPanels> {
     String title,
     IconData icon,
     List<Widget> Function(Json, bool) buildRows,
-  ) => ExpansionTile(
-    title: Text(title),
-    leading: Icon(icon),
-    onExpansionChanged: (expanded) {
-      if (expanded && _results == null)
-        setState(() {
-          _results = _load(widget.offline);
-        });
-    },
-    children: [
-      if (_results != null)
-        FutureBuilder<_Rows>(
-          future: _results,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done)
-              return const LinearProgressIndicator();
-            final result = snapshot.data;
-            final record = result?.record;
-            if (record == null) {
-              return ListTile(
-                title: Text(
-                  snapshot.error?.toString() ?? 'No saved dashboard records.',
-                ),
-              );
-            }
-            return Column(
-              children: [
-                if (result?.live == false)
-                  const ListTile(title: Text('Saved dashboard records')),
-                ...buildRows(record, result?.live == false),
-              ],
-            );
-          },
+  ) => Card(
+    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+    child: ExpansionTile(
+      title: Text(title),
+      leading: Builder(
+        builder: (context) => CircleAvatar(
+          radius: 17,
+          backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+          child: Icon(
+            icon,
+            size: 18,
+            color: Theme.of(context).colorScheme.primary,
+          ),
         ),
-    ],
+      ),
+      onExpansionChanged: (expanded) {
+        if (expanded && _results == null)
+          setState(() {
+            _results = _load(widget.offline);
+          });
+      },
+      children: [
+        if (_results != null)
+          FutureBuilder<_Rows>(
+            future: _results,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done)
+                return const LinearProgressIndicator();
+              final result = snapshot.data;
+              final record = result?.record;
+              if (record == null) {
+                return ListTile(
+                  title: Text(
+                    snapshot.error?.toString() ?? 'No saved dashboard records.',
+                  ),
+                );
+              }
+              return Column(
+                children: [
+                  if (result?.live == false)
+                    const ListTile(title: Text('Saved dashboard records')),
+                  ...buildRows(record, result?.live == false),
+                ],
+              );
+            },
+          ),
+      ],
+    ),
   );
 
   @override

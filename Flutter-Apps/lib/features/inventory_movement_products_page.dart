@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -84,7 +85,7 @@ class _InventoryMovementProductsPageState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: Text(switch (widget.mode) {
         InventoryMovementMode.transfer => 'Stock Transfers',
         InventoryMovementMode.adjustment => 'Stock Adjustments',
@@ -132,7 +133,7 @@ class _InventoryMovementProductsPageState
                 return const Center(child: CircularProgressIndicator());
               }
               if (snapshot.hasError) {
-                return Center(child: Text('${snapshot.error}'));
+                return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
               }
               final rows = snapshot.requireData;
               if (rows.isEmpty) {

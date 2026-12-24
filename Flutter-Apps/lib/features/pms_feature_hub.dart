@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -99,11 +100,11 @@ class _PmsFeatureHubState extends State<PmsFeatureHub> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.task?.key ?? 'PMS features')),
+    appBar: workspaceBar(SuiteArea.projects, title: Text(widget.task?.key ?? 'PMS features')),
     body: FutureBuilder<PmsCatalog>(
       future: _catalog,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -139,6 +140,9 @@ class _PmsFeatureHubState extends State<PmsFeatureHub> {
                 children: [
                   if (widget.task == null)
                     DropdownButtonFormField<int>(
+                      borderRadius: menuCorners,
+                      menuMaxHeight: 360,
+                      icon: const MenuChevron(),
                       initialValue: _project?.id,
                       isExpanded: true,
                       decoration: const InputDecoration(
@@ -797,7 +801,7 @@ class _PmsOperationPageState extends State<PmsOperationPage> {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          appBar: AppBar(
+          appBar: workspaceBar(SuiteArea.projects,
             title: Text(
               recordTitle(row),
               maxLines: 1,
@@ -852,7 +856,7 @@ class _PmsOperationPageState extends State<PmsOperationPage> {
       (p) => const {'skip', 'cursor', 'before', 'page'}.contains(p['name']),
     );
     return Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.projects,
         title: Text(_operationLabel(op)),
         actions: [
           if (_canHydrate)

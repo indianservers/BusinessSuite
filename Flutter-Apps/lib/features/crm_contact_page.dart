@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -93,7 +94,7 @@ class _CrmContactPageState extends State<CrmContactPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Contact details'),
       actions: [
         IconButton(
@@ -131,9 +132,9 @@ class _CrmContactPageState extends State<CrmContactPage> {
                     ? 'Saved contact summary'
                     : 'Saved contact details',
               ),
-            Text(
+            RecordHeading(
               '${data['full_name'] ?? 'Contact'}',
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.contact_phone_outlined,
             ),
             if (widget.canEdit &&
                 snapshot.connectionState == ConnectionState.done &&
@@ -147,7 +148,7 @@ class _CrmContactPageState extends State<CrmContactPage> {
               ),
             for (final field in CrmContactPage.summaryFields.entries)
               if (data[field.key] case final String value when value.isNotEmpty)
-                ListTile(title: Text(field.value), subtitle: Text(value)),
+                RecordField(field.value, value),
             if (history.isNotEmpty)
               Text('Activity', style: Theme.of(context).textTheme.titleLarge),
             for (final event in history)
@@ -235,7 +236,7 @@ class _CrmContactFormState extends State<CrmContactForm> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_creating ? 'New contact' : 'Edit contact')),
+    appBar: workspaceBar(SuiteArea.crm, title: Text(_creating ? 'New contact' : 'Edit contact')),
     body: Form(
       key: _form,
       child: SingleChildScrollView(

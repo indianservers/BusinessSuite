@@ -732,8 +732,9 @@ void runPmsDeviceMatrix(String plan) {
         if (spec['native'] == 'planner') {
           if (spec['action'] == 'navigate') {
             for (final view in ['Week', 'Day', 'Agenda', 'Month']) {
-              await tap(find.byType(DropdownButton<String>).first);
-              await tap(find.text(view).last);
+              final choice = find.widgetWithText(ChoiceChip, view);
+              await tester.ensureVisible(choice);
+              await tap(choice);
             }
             await tap(find.byTooltip('Next period'));
             await tap(find.byTooltip('Previous period'));

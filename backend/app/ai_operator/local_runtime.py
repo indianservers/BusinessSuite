@@ -195,6 +195,13 @@ async def respond(intent,context,sources,data,request,db,user):
         if data.mode=='summary' and proposal.get('steps'):proposal=ask('Summary-only mode cannot prepare actions. Choose Answer or prepare actions first.')
         return proposal,details,[]
     name=intent.intent
+    if intent.module in ('FAM', 'Inventory'):
+        from app.ai_operator.module_intents import TOOLS
+        packets = [p['records'] for p in context if p['tool'] == name]
+        if name not in TOOLS[intent.module].values() or not packets:
+            return ask('Select the authorized source for this read.'), details, []
+        details.update(kind='snapshot', model=intent.neural['engine'], release=None, data=bounded_result(db,user,packets))
+        return {'summary':f'{intent.module} · {intent.neural["intent"].replace("_", " ")}. Inspect the authorized sample below. No changes were made.', 'steps': []}, details, []
     if name=='sales.dashboard':
         details.update(kind='dashboard',data=bounded_result(db,user,[p['records'] for p in context if p['tool']=='srm.dashboard']))
         return {'summary':'Authorized native Sales dashboard snapshot. Inspect the displayed totals and scope; no cloud call or write was made.','steps':[]},details,[]

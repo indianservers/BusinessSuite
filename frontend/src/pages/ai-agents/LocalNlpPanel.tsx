@@ -15,10 +15,66 @@ export function LocalAnswer({ value }: { value: any }) {
   </section>;
 }
 
-export default function LocalNlpPanel({ module, onUse }: { module:string; onUse:(text:string)=>void }){
-  const [catalog,setCatalog]=useState<any>(null),[examples,setExamples]=useState<any[]>([]),[selected,setSelected]=useState(module==='SRM'?'Sales':['CRM','PMS','HRMS'].includes(module)?module:'CRM'),[search,setSearch]=useState(''),[error,setError]=useState('');
+const core = ['CRM', 'PMS', 'Sales', 'HRMS'];
+type Example = { text:string; intent:string };
+type Catalog = {
+  type:string;
+  modules:Record<string,{commands:number}>;
+  topic_modules:Record<string,{preview_only:boolean; topics:string[]}>;
+  examples:Example[];
+};
+
+export default function LocalNlpPanel({ module, onUse }: { module:string; onUse:(text:string)=>void }) {
+  const [catalog,setCatalog] = useState<Catalog>();
+  const [selected,setSelected] = useState(module==='SRM'?'Sales':core.includes(module)||module==='FAM'?module:'CRM');
+  const [search,setSearch] = useState('');
+  const [error,setError] = useState('');
+  const [suggestion,setSuggestion] = useState('');
   const epoch=useRef(0);
   useEffect(()=>()=>{epoch.current++;},[]);
-  async function load(){const current=epoch.current;setError('');try{const response=await api.get('/ai-operator/suite/local-model',{params:{module:selected}});if(current===epoch.current){setCatalog(response.data);setExamples(response.data.examples || []);}}catch{if(current===epoch.current)setError('Unable to load local examples in this scope.');}}
-  return <details className="rounded-lg border p-3"><summary className="cursor-pointer font-medium">Local command library · 100+ examples per module</summary><div className="mt-3 space-y-3"><p className="text-xs text-muted-foreground">A local example-trained intent model and typed rules handle reads, drafts and guided handoffs. Examples are paraphrases across 20 intent families per module; this is not general-purpose offline LLM training.</p><div className="flex flex-wrap gap-2"><NativeSelect aria-label="Local example module" value={selected} onChange={event=>{epoch.current++;setSelected(event.target.value);setExamples([]);}} className="rounded border bg-background p-2 text-sm">{['CRM','PMS','Sales','HRMS'].map(name=><option key={name}>{name}</option>)}</NativeSelect><Button variant="outline" onClick={()=>void load()}>Load local command examples</Button><input aria-label="Search local command examples" className="rounded border bg-background p-2 text-sm" placeholder="Search command or intent" value={search} onChange={event=>setSearch(event.target.value)}/></div>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{catalog&&<p className="text-xs">{catalog.type} · {Object.entries(catalog.modules || {}).map(([name,row]:any)=>`${name}: ${row.commands} commands`).join(' · ')}</p>}<div className="grid max-h-80 gap-2 overflow-auto sm:grid-cols-2">{examples.filter(row=>`${row.text} ${row.intent}`.toLowerCase().includes(search.toLowerCase())).map(row=><button key={row.text} type="button" className="rounded border p-2 text-left text-sm hover:bg-muted" onClick={()=>onUse(row.text)}>{row.text}<span className="block text-xs text-muted-foreground">{row.intent}</span></button>)}</div></div></details>;
+  const topic = catalog?.topic_modules?.[selected];
+  const options = Array.from(new Set([...core,selected,...Object.keys(catalog?.topic_modules || {})]));
+  async function load(name:string) {
+    const current=++epoch.current;
+    setError(''); setSelected(name); setSearch(''); setSuggestion('');
+    setCatalog(old=>old && {...old, examples:[]});
+    try {
+      const response=await api.get<Catalog>('/ai-operator/suite/local-model',{params:{module:name}});
+      if(current===epoch.current) setCatalog(response.data);
+    } catch { if(current===epoch.current) setError('Unable to load local examples in this scope.'); }
+  }
+  async function preview(text:string) {
+    const current=++epoch.current;
+    setError(''); setSuggestion('');
+    try {
+      const {data}=await api.post<{intent:string|null}>('/ai-operator/suite/local-topic',{module:selected,text},{readOnlyPreview:true});
+      if(current===epoch.current) setSuggestion(data.intent ? 'Suggested topic · '+data.intent.replace(/_/g,' ') : 'No confident match. Try a single read request.');
+    } catch { if(current===epoch.current) setError('Offline topic preview is unavailable.'); }
+  }
+  return <details className="rounded-lg border p-3" onToggle={e=>{if(e.currentTarget.open&&!catalog) void load(selected);}}>
+    <summary className="cursor-pointer font-medium">Local command library</summary>
+    <div className="mt-3 space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <NativeSelect aria-label="Local example module" value={selected} onChange={e=>void load(e.target.value)} className="rounded border bg-background p-2 text-sm">
+          {options.map(name=><option key={name}>{name}</option>)}
+        </NativeSelect>
+        <Button type="button" variant="outline" onClick={()=>void load(selected)}>Load local command examples</Button>
+        <input aria-label="Search local command examples" className="rounded border bg-background p-2 text-sm" placeholder={topic?'Try a read request':'Search command or intent'} value={search}
+          onChange={e=>{epoch.current++;setSuggestion('');setSearch(e.target.value);}}/>
+        {topic && <Button type="button" disabled={!search.trim()||search.length>1000} onClick={()=>void preview(search)}>Preview topic</Button>}
+      </div>
+      {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+      {suggestion&&<p role="status">{suggestion}</p>}
+      {topic ? <p className="text-xs">{topic.preview_only?'Topic preview only. No records are read or changed.':'Choose an example to prepare an authorized, read-only request.'}</p>
+        : catalog && <p className="text-xs">{catalog.type} · {catalog.modules[selected]?.commands ?? 0} examples</p>}
+      <div className="grid max-h-80 gap-2 overflow-auto sm:grid-cols-2">
+        {catalog?.examples.filter(row=>topic || (row.text+' '+row.intent).toLowerCase().includes(search.toLowerCase())).map(row=>
+          <button key={row.text} type="button" className="rounded border p-2 text-left text-sm hover:bg-muted" onClick={()=>{
+            if(!topic?.preview_only) return onUse(row.text);
+            const text=row.text.slice(selected.length+2);
+            setSearch(text); void preview(text);
+          }}>{row.text}<span className="block text-xs text-muted-foreground">{row.intent}</span></button>)}
+      </div>
+    </div>
+  </details>;
 }

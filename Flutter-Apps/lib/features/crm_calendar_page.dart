@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -830,7 +831,11 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
           childrenPadding: const EdgeInsets.symmetric(horizontal: 16),
           children: [
             DropdownButtonFormField<String>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
               key: ValueKey(('type', _type)),
+              isExpanded: true,
               initialValue: _type,
               decoration: const InputDecoration(labelText: 'Event type'),
               items: [
@@ -844,7 +849,11 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
               onChanged: (value) => setState(() => _type = value!),
             ),
             DropdownButtonFormField<String>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
               key: ValueKey((_day, _status)),
+              isExpanded: true,
               initialValue: statuses.contains(_status) ? _status : '',
               decoration: const InputDecoration(labelText: 'Status'),
               items: [
@@ -855,7 +864,11 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
               onChanged: (value) => setState(() => _status = value!),
             ),
             DropdownButtonFormField<int>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
               key: ValueKey(('owner', _ownerId)),
+              isExpanded: true,
               initialValue: _ownerId,
               decoration: const InputDecoration(labelText: 'Owner'),
               items: [
@@ -959,7 +972,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('CRM Calendar'),
       actions: [
         IconButton(
@@ -990,6 +1003,8 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
           child: SegmentedButton<_CalendarView>(
+            showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 3)),
             segments: const [
               ButtonSegment(value: _CalendarView.agenda, label: Text('Agenda')),
               ButtonSegment(value: _CalendarView.day, label: Text('Day')),
@@ -1125,7 +1140,7 @@ class _CrmCalendarPageState extends State<CrmCalendarPage> {
                         );
                 }
                 if (snapshot.hasError) {
-                  return Center(child: Text('${snapshot.error}'));
+                  return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
                 }
                 final result = snapshot.requireData;
                 return _list(

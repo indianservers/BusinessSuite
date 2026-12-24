@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/api_client.dart';
@@ -74,7 +75,7 @@ class _FinanceChartPageState extends State<FinanceChartPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.finance,
       title: const Text('Chart of Accounts'),
       actions: [
         IconButton(
@@ -90,14 +91,12 @@ class _FinanceChartPageState extends State<FinanceChartPage> {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final result = snapshot.requireData;
         final data = result.record;
         if (data == null) {
           return const Center(
-            child: Text(
-              'Open Chart of Accounts online to save it on this device.',
-            ),
+            child: SuiteNotice('Open Chart of Accounts online to save it on this device.',icon:Icons.cloud_download_outlined),
           );
         }
         final groups = _rows(data, 'groups');
@@ -166,7 +165,7 @@ class _FinanceChartPageState extends State<FinanceChartPage> {
                     ),
                   ),
                   if (visible.isEmpty)
-                    const ListTile(title: Text('No matching ledgers')),
+                    const SuiteNotice('No matching ledgers', icon: Icons.search_off_rounded, hint: 'Try a different search or filter.'),
                 ],
               ),
             ),

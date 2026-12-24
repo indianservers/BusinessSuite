@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -128,7 +129,7 @@ class _CrmDealPageState extends State<CrmDealPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Deal details'),
       actions: [
         IconButton(
@@ -187,9 +188,9 @@ class _CrmDealPageState extends State<CrmDealPage> {
                     ? 'Saved deal summary'
                     : 'Saved deal details',
               ),
-            Text(
+            RecordHeading(
               '${data['name'] ?? 'Deal'}',
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.handshake_outlined,
             ),
             if (widget.canMove &&
                 snapshot.connectionState == ConnectionState.done &&
@@ -231,10 +232,7 @@ class _CrmDealPageState extends State<CrmDealPage> {
               ),
             for (final field in fields.entries)
               if (field.value != null && field.value.toString().isNotEmpty)
-                ListTile(
-                  title: Text(field.key),
-                  subtitle: Text('${field.value}'),
-                ),
+                RecordField(field.key, '${field.value}'),
           ],
         );
       },
@@ -315,6 +313,9 @@ class _CrmDealFormState extends State<CrmDealForm> {
       final items = snapshot.data ?? [];
       if (items.isEmpty) return Text('No $label choices available');
       return DropdownButtonFormField<int>(
+        borderRadius: menuCorners,
+        menuMaxHeight: 360,
+        icon: const MenuChevron(),
         decoration: InputDecoration(labelText: label),
         isExpanded: true,
         items: [
@@ -387,7 +388,7 @@ class _CrmDealFormState extends State<CrmDealForm> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_creating ? 'New deal' : 'Edit deal')),
+    appBar: workspaceBar(SuiteArea.crm, title: Text(_creating ? 'New deal' : 'Edit deal')),
     body: Form(
       key: _form,
       child: SingleChildScrollView(

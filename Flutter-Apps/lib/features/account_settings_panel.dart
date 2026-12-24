@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -213,7 +214,7 @@ class _AccountSettingsPanelState extends State<AccountSettingsPanel> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (active.isEmpty)
-                const ListTile(title: Text('No active sessions')),
+                const SuiteNotice('No active sessions', icon: Icons.inbox_outlined),
               for (final session in active)
                 ListTile(
                   leading: const Icon(Icons.devices_outlined),

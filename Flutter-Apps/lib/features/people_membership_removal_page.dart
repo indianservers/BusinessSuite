@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -134,7 +135,7 @@ class _PeopleMembershipRemovalPageState
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy,
     child: Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.hr,
         title: Text(
           widget.isWorkspace ? 'Remove from workspace' : 'Remove from project',
         ),
@@ -224,6 +225,9 @@ class _PeopleMembershipRemovalPageState
                   ),
                 ),
                 DropdownButtonFormField<int>(
+                  borderRadius: menuCorners,
+                  menuMaxHeight: 360,
+                  icon: const MenuChevron(),
                   key: ValueKey(_replacement),
                   initialValue: _replacement,
                   isExpanded: true,

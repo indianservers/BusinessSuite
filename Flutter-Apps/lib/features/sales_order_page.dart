@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -307,7 +308,10 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Sales Order Detail')),
+    appBar: workspaceBar(
+      SuiteArea.sales,
+      title: const Text('Sales Order Detail'),
+    ),
     body: FutureBuilder<Json?>(
       future: _order,
       builder: (context, snapshot) {
@@ -326,6 +330,8 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
         final detail = (pending ? null : snapshot.data) ?? _saved;
         final data = detail ?? widget.summary;
         final currency = data['currency'] ?? '';
+        final orderNumber = (data['order_number'] ?? '').toString().trim();
+        final orderTitle = (data['title'] ?? '').toString().trim();
         final lines = (data['lines'] as List? ?? []).whereType<Json>();
         final action = switch (snapshot.data?['status']) {
           'draft' => ('submit', 'Submit order for approval'),
@@ -335,23 +341,47 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
-              '${data['order_number'] ?? ''}',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            Text('${data['title'] ?? ''}'),
-            if (data['customer_id'] case final int customerId when customerId > 0)
-              OutlinedButton(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => SalesCustomer360Page(
-                    api: widget.api,
-                    customerId: customerId,
-                    scopeHeaders: widget.scopeHeaders,
-                    cacheScope: widget.cacheScope,
-                    offline: pending || snapshot.data == null,
+            Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: Theme.of(
+                    context,
+                  ).colorScheme.secondaryContainer,
+                  child: Icon(
+                    Icons.receipt_long_outlined,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
-                )),
-                child: const Text('Open customer 360'),
+                ),
+                title: Text(
+                  orderNumber.isNotEmpty
+                      ? orderNumber
+                      : orderTitle.isNotEmpty
+                      ? orderTitle
+                      : 'Sales order',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                subtitle: orderNumber.isNotEmpty && orderTitle.isNotEmpty
+                    ? Text(orderTitle)
+                    : null,
+              ),
+            ),
+            if (data['customer_id'] case final int customerId
+                when customerId > 0)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.person_outline),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SalesCustomer360Page(
+                      api: widget.api,
+                      customerId: customerId,
+                      scopeHeaders: widget.scopeHeaders,
+                      cacheScope: widget.cacheScope,
+                      offline: pending || snapshot.data == null,
+                    ),
+                  ),
+                ),
+                label: const Text('Open customer 360'),
               ),
             if (_actionError != null) Text(_actionError!),
             if (!pending &&
@@ -366,11 +396,12 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
                 scopeHeaders: widget.scopeHeaders,
               ),
             if (!pending && widget.canEdit && action != null)
-              OutlinedButton(
+              ElevatedButton.icon(
+                icon: const Icon(Icons.fact_check_outlined),
                 onPressed: _saving
                     ? null
                     : () => _changeStatus(data, action.$1, action.$2),
-                child: Text(action.$2),
+                label: Text(action.$2),
               ),
             if (!pending &&
                 snapshot.data != null &&
@@ -447,7 +478,9 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
               if (data[field.key] != null)
                 ListTile(
                   title: Text(field.value),
-                  trailing: Text('${data[field.key]}'),
+                  trailing: field.key == 'status'
+                      ? StatusLabel('${data[field.key]}')
+                      : Text('${data[field.key]}'),
                 ),
             const Divider(),
             for (final field in const {
@@ -457,9 +490,25 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
               'total_amount': 'Total',
             }.entries)
               if (data[field.key] != null)
-                ListTile(
-                  title: Text(field.value),
-                  trailing: Text('$currency ${data[field.key]}'.trim()),
+                Card(
+                  margin: const EdgeInsets.symmetric(vertical: 2),
+                  color: field.key == 'total_amount'
+                      ? Theme.of(context).colorScheme.secondaryContainer
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 12,
+                      children: [
+                        Text(field.value),
+                        Text(
+                          '$currency ${data[field.key]}'.trim(),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
             if (detail != null) ...[
               if (data['terms'] case final String terms
@@ -470,7 +519,8 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
                 'Line items',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
-              if (lines.isEmpty) const ListTile(title: Text('No line items')),
+              if (lines.isEmpty)
+                const SuiteNotice('No line items', icon: Icons.inbox_outlined),
               for (final line in lines)
                 ListTile(
                   title: Text(
@@ -543,7 +593,11 @@ class _SalesOrderPageState extends State<SalesOrderPage> {
         'Total ${amount(total)}',
       if (invoice['due_date'] case final String date) 'Due $date',
       if (status.isNotEmpty &&
-          !const {'draft', 'pending_approval', 'cancelled'}.contains(status)) ...[
+          !const {
+            'draft',
+            'pending_approval',
+            'cancelled',
+          }.contains(status)) ...[
         if (invoice['paid_amount'] case final Object paid)
           'Paid ${amount(paid)}',
         if (invoice['balance_amount'] case final Object balance)

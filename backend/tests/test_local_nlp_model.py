@@ -25,6 +25,10 @@ def test_every_training_source_uses_the_existing_canonical_tool_contract():
     from app.ai_operator.suite_tools import TOOLS,validate_payload
     for row in ROWS:
         intent=parse(row['text'],row['module'])
+        if row['text'] in ('CRM: find leads named Acme', 'CRM: show leads matching Acme'):
+            # The explicit lead grammar requires a quoted value before reading records.
+            assert intent.question and not contexts(intent,1)
+            intent=parse(row['text'].replace('Acme','"Acme"'),row['module'])
         if row['intent'].endswith('.search'):assert intent.slots['search']=='Acme',row
         for step in contexts(intent,1):
             assert step['tool'] in TOOLS,row

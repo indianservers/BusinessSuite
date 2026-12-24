@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -532,7 +533,7 @@ class _InventoryProcurementPageState extends State<InventoryProcurementPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: Text(
         widget.kind == ProcurementRecord.order
             ? 'Purchase order'
@@ -562,7 +563,7 @@ class _InventoryProcurementPageState extends State<InventoryProcurementPage> {
     body: FutureBuilder<({Json? record, bool live})>(
       future: _record,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final kind = widget.kind;
         final data = snapshot.data?.record ?? _cached;
         final archivedRecord = data?['record'];
@@ -598,9 +599,9 @@ class _InventoryProcurementPageState extends State<InventoryProcurementPage> {
                     const LinearProgressIndicator()
                   else if (snapshot.data?.live != true)
                     Text(data == null ? 'Saved summary' : 'Saved record'),
-                  Text(
+                  RecordHeading(
                     '${row[kind.number] ?? 'Procurement record'}',
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    Icons.local_shipping_outlined,
                   ),
                   if (canReceive)
                     FilledButton(
@@ -681,10 +682,7 @@ class _InventoryProcurementPageState extends State<InventoryProcurementPage> {
                     ),
                   for (final field in kind.fields.entries)
                     if (row[field.key] case final Object value)
-                      ListTile(
-                        title: Text(field.value),
-                        subtitle: Text('$value'),
-                      ),
+                      RecordField(field.value, '$value'),
                   if (kind == ProcurementRecord.receipt &&
                       row['purchase_order_id'] is int)
                     TextButton(

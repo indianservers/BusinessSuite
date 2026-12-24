@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -157,7 +158,7 @@ class _InventoryGoodsReceiptFormState extends State<InventoryGoodsReceiptForm> {
         .where((line) => line['id'] is int && _remaining(line) > 0)
         .toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Receive goods')),
+      appBar: workspaceBar(SuiteArea.stock, title: const Text('Receive goods')),
       body: Form(
         key: _form,
         child: SingleChildScrollView(
@@ -233,6 +234,9 @@ class _InventoryGoodsReceiptFormState extends State<InventoryGoodsReceiptForm> {
                 ],
               ),
             DropdownButtonFormField<int>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
               isExpanded: true,
               initialValue: draft.orderLine?['id'] as int?,
               decoration: const InputDecoration(

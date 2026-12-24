@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -364,6 +365,10 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
       childrenPadding: const EdgeInsets.symmetric(horizontal: 16),
       children: [
         DropdownButtonFormField<String>(
+          borderRadius: menuCorners,
+          menuMaxHeight: 360,
+          icon: const MenuChevron(),
+          isExpanded: true,
           initialValue: _view,
           decoration: const InputDecoration(labelText: 'When'),
           items: [
@@ -381,6 +386,10 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
           },
         ),
         DropdownButtonFormField<String>(
+          borderRadius: menuCorners,
+          menuMaxHeight: 360,
+          icon: const MenuChevron(),
+          isExpanded: true,
           initialValue: _statusFilter,
           decoration: InputDecoration(
             labelText: meeting ? 'Meeting status' : 'Call direction',
@@ -419,7 +428,7 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: Text(widget.kind.title),
       actions: [
         PopupMenuButton<String>(
@@ -485,7 +494,7 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
                 return const Center(child: CircularProgressIndicator());
               }
               if (!refreshing && snapshot.hasError) {
-                return Center(child: Text('${snapshot.error}'));
+                return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
               }
               final result = refreshing
                   ? (record: _savedWhileRefreshing, live: false)
@@ -513,10 +522,10 @@ class _CrmEngagementsPageState extends State<CrmEngagementsPage> {
                   Expanded(
                     child: rows.isEmpty
                         ? Center(
-                            child: Text(
+                            child: SuiteNotice(
                               record == null
                                   ? 'Connect to load activities.'
-                                  : 'No matching activities.',
+                                  : 'No matching activities.', icon:Icons.filter_alt_outlined,
                             ),
                           )
                         : _activityList(
@@ -568,7 +577,7 @@ class CrmRelatedActivityRecord extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title)),
+    appBar: workspaceBar(SuiteArea.crm, title: Text(title)),
     body: FutureBuilder(
       future: detail,
       builder: (context, snapshot) {
@@ -576,7 +585,7 @@ class CrmRelatedActivityRecord extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
         if (snapshot.hasError) {
-          return Center(child: Text('${snapshot.error}'));
+          return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         }
         final result = snapshot.requireData;
         final record = result.record;
@@ -873,7 +882,7 @@ class _EngagementFormState extends State<CrmEngagementForm> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.crm,
         title: Text(_meeting ? 'Meeting details' : 'Call details'),
       ),
       body: Form(
@@ -885,6 +894,10 @@ class _EngagementFormState extends State<CrmEngagementForm> {
               _field('title', 'Title', required: true),
               _field('location', 'Location'),
               DropdownButtonFormField<String>(
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
+                isExpanded: true,
                 initialValue: _status,
                 decoration: const InputDecoration(labelText: 'Status'),
                 items: [
@@ -914,6 +927,10 @@ class _EngagementFormState extends State<CrmEngagementForm> {
                 defaultValue: '0',
               ),
               DropdownButtonFormField<String>(
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
+                isExpanded: true,
                 initialValue: _direction,
                 decoration: const InputDecoration(labelText: 'Direction'),
                 items: [

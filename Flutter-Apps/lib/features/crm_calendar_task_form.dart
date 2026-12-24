@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -104,7 +105,7 @@ class _CrmCalendarTaskFormState extends State<CrmCalendarTaskForm> {
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: workspaceBar(SuiteArea.crm,
           title: Text(widget.record == null ? 'Create task' : 'Edit task'),
         ),
         body: Form(
@@ -145,6 +146,10 @@ class _CrmCalendarTaskFormState extends State<CrmCalendarTaskForm> {
                   ),
                 ])
                   DropdownButtonFormField<String>(
+                    borderRadius: menuCorners,
+                    menuMaxHeight: 360,
+                    icon: const MenuChevron(),
+                    isExpanded: true,
                     initialValue: '${widget.record?[key] ?? fallback}',
                     decoration: InputDecoration(labelText: label),
                     items: [

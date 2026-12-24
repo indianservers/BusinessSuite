@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -273,6 +274,10 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DropdownButtonFormField<String>(
+                    borderRadius: menuCorners,
+                    menuMaxHeight: 360,
+                    icon: const MenuChevron(),
+                    isExpanded: true,
                     initialValue: draft['period'] as String,
                     decoration: const InputDecoration(
                       labelText: 'Reporting period',
@@ -315,6 +320,9 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                       ),
                   for (final entry in _scopeFields.entries)
                     DropdownButtonFormField<int>(
+                      borderRadius: menuCorners,
+                      menuMaxHeight: 360,
+                      icon: const MenuChevron(),
                       isExpanded: true,
                       initialValue:
                           _rows(
@@ -557,7 +565,11 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
         ),
       if (records.isEmpty &&
           (drilling || (series.isEmpty && section != 'events')))
-        const ListTile(title: Text('No matching records.')),
+        const SuiteNotice(
+          'No matching records.',
+          icon: Icons.search_off_rounded,
+          hint: 'Try a different search or filter.',
+        ),
     ];
     return [
       if (offline)
@@ -604,10 +616,7 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
             ] else
               _dataCard(item, offline: offline),
         ] else if (metric.value != null && metric.value is! Map)
-          ListTile(
-            title: Text(_label(metric.key)),
-            subtitle: Text(_display(metric.value)),
-          ),
+          RecordField(_label(metric.key), _display(metric.value)),
       if (!drilling) ...recordCards,
       for (final note
           in (record['notes'] as List? ?? const []).whereType<String>())
@@ -628,7 +637,8 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
           ? _selected
           : allowed.firstOrNull;
       return Scaffold(
-        appBar: AppBar(
+        appBar: workspaceBar(
+          SuiteArea.sales,
           title: const Text('Sales dashboard'),
           actions: [
             IconButton(
@@ -660,6 +670,9 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
               children: [
                 if (section != null)
                   DropdownButtonFormField<String>(
+                    borderRadius: menuCorners,
+                    menuMaxHeight: 360,
+                    icon: const MenuChevron(),
                     key: ValueKey(section),
                     initialValue: section,
                     isExpanded: true,
@@ -682,13 +695,20 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                       _reloadSection();
                     }),
                   ),
-                ListTile(
-                  title: Text(_periods[_filters['period']]!),
-                  subtitle: _filters['period'] == 'custom'
-                      ? Text(
-                          '${_filters['start_date']} to ${_filters['end_date']}',
-                        )
-                      : null,
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.date_range_rounded),
+                    trailing: access == null
+                        ? null
+                        : const Icon(Icons.keyboard_arrow_down_rounded),
+                    onTap: access == null ? null : () => _editFilters(access),
+                    title: Text(_periods[_filters['period']]!),
+                    subtitle: _filters['period'] == 'custom'
+                        ? Text(
+                            '${_filters['start_date']} to ${_filters['end_date']}',
+                          )
+                        : null,
+                  ),
                 ),
                 if (section == 'summary' && _invoiceDrill != null)
                   Align(
@@ -719,7 +739,7 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                   ),
                 if (loading) const LinearProgressIndicator(),
                 if (!loading && snapshot.hasError)
-                  ListTile(title: Text('${snapshot.error}'))
+                  SuiteNotice('${snapshot.error}',icon:Icons.info_outline)
                 else if (report != null)
                   ..._sectionBody(
                     report,
@@ -736,11 +756,18 @@ class _SalesDashboardPageState extends State<SalesDashboardPage> {
                         : null,
                   )
                 else if (!loading)
-                  ListTile(
-                    title: Text(
-                      section == null && authorization.data?.live == true
-                          ? 'No dashboard sections are available.'
-                          : 'No saved dashboard results for this report.',
+                  SuiteNotice(
+                    section == null && authorization.data?.live == true
+                        ? 'No dashboard sections are available.'
+                        : 'No saved dashboard results for this report.',
+                    icon: Icons.analytics_outlined,
+                    hint: section == null && authorization.data?.live == true
+                        ? null
+                        : 'Connect to refresh this reporting period.',
+                    action: TextButton.icon(
+                      onPressed: _refresh,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Refresh report'),
                     ),
                   ),
               ],

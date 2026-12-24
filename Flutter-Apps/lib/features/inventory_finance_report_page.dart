@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../core/api_client.dart';
@@ -687,6 +688,9 @@ class _InventoryFinanceReportPageState
                     ),
                     if (group)
                       DropdownButtonFormField<int>(
+                        borderRadius: menuCorners,
+                        menuMaxHeight: 360,
+                        icon: const MenuChevron(),
                         initialValue: parent,
                         isExpanded: true,
                         decoration: const InputDecoration(
@@ -844,7 +848,7 @@ class _InventoryFinanceReportPageState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: Text(
         widget.movementId == null ? widget.report.title : 'Stock Movement',
       ),
@@ -946,7 +950,7 @@ class _InventoryFinanceReportPageState
                   if (snapshot.hasError) Text('${snapshot.error}'),
                   if (!done) const LinearProgressIndicator(),
                   if (done && !snapshot.hasError && snapshot.data?.live != true)
-                    Text(data == null ? 'No saved report.' : 'Saved report'),
+                    data == null ? const SuiteNotice('No saved report.', icon: Icons.analytics_outlined) : const Text('Saved report'),
                   if (done && _offline)
                     const Text('Offline · Refresh to reconnect'),
                   if (!done && data != null)
@@ -979,6 +983,9 @@ class _InventoryFinanceReportPageState
                           child: const Text('Next page'),
                         ),
                         DropdownButton<int>(
+                          borderRadius: menuCorners,
+                          menuMaxHeight: 360,
+                          icon: const MenuChevron(),
                           value: _pageSize,
                           onChanged: !done
                               ? null

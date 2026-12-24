@@ -52,6 +52,7 @@ const SuiteAccountPage = lazyRoute(() => import("@/pages/SuiteAccountPage"));
 const SuiteHelpPage = lazyRoute(() => import("@/pages/SuiteHelpPage"));
 const PostLoginPage = lazyRoute(() => import("@/pages/PostLoginPage"));
 const SettingsHubPage = lazyRoute(() => import("@/pages/SettingsHubPage"));
+const AIConnections = lazyRoute(() => import("@/pages/settings/AIConnections"));
 const CompanyAdminPage = lazyRoute(() => import("@/pages/CompanyAdminPage"));
 const ModuleDashboardPage = lazyRoute(() => import("@/pages/ModuleDashboardPage"));
 const IntegrationsPage = lazyRoute(() => import("@/apps/power-apps/applications/integrations/IntegrationsPage"));
@@ -261,6 +262,7 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/dashboard" element={<ModuleDashboardPage />} />
           <Route path="/settings/company/profile" element={<CentralSettingsRedirect section="company-profile" />} />
+          <Route path="/settings/ai-connections" element={<ProtectedRoute sessionOnly><AIConnections /></ProtectedRoute>} />
           <Route path="/settings/:section?" element={<SettingsHubPage />} />
           <Route path="/continue" element={<PostLoginPage />} />
           <Route path="/help" element={<SuiteHelpPage />} />

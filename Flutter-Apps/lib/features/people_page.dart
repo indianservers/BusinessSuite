@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../core/models.dart';
@@ -131,6 +132,10 @@ class _PeoplePageState extends State<PeoplePage> {
                           ),
                           const SizedBox(height: 16),
                           DropdownButtonFormField<String>(
+                            borderRadius: menuCorners,
+                            menuMaxHeight: 360,
+                            icon: const MenuChevron(),
+                            isExpanded: true,
                             initialValue: role,
                             decoration: const InputDecoration(
                               labelText: 'Workspace role',
@@ -256,7 +261,7 @@ class _PeoplePageState extends State<PeoplePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.hr,
       title: const Text('Workspace people'),
       actions: [
         IconButton(

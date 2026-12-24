@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -136,7 +137,7 @@ class _SalesRevenueEventsPageState extends State<SalesRevenueEventsPage> {
               ),
             ...content(record),
           ] else if (!loading)
-            ListTile(title: Text('No saved ${title.toLowerCase()}.')),
+            SuiteNotice('No saved ${title.toLowerCase()}.',icon:Icons.analytics_outlined),
         ],
       );
     },
@@ -181,7 +182,7 @@ class _SalesRevenueEventsPageState extends State<SalesRevenueEventsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.sales,
       title: const Text('Revenue Events'),
       actions: [
         IconButton(

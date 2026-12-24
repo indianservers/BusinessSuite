@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -243,7 +244,7 @@ class _GstCollectionsPageState extends State<GstCollectionsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.sales,
       title: const Text('Collections'),
       actions: [
         IconButton(
@@ -277,14 +278,14 @@ class _GstCollectionsPageState extends State<GstCollectionsPage> {
             builder: (context, snapshot) {
               final loading = snapshot.connectionState != ConnectionState.done;
               if (!loading && snapshot.hasError) {
-                return Center(child: Text('${snapshot.error}'));
+                return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
               }
               final record = loading ? _cached : snapshot.data?.record;
               if (record == null) {
                 return Center(
                   child: loading
                       ? const CircularProgressIndicator()
-                      : const Text('No collections saved on this device'),
+                      : const SuiteNotice('No collections saved on this device',icon:Icons.cloud_off_outlined, hint:'Connect to load your records.'),
                 );
               }
               final live = !loading && snapshot.data?.live == true;

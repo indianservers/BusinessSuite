@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -204,7 +205,7 @@ class _CrmTaskPageState extends State<CrmTaskPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Task details'),
       actions: [
         IconButton(
@@ -236,9 +237,9 @@ class _CrmTaskPageState extends State<CrmTaskPage> {
               const LinearProgressIndicator()
             else if (snapshot.data?.live != true)
               const Text('Saved task details'),
-            Text(
+            RecordHeading(
               '${data['title'] ?? 'Task'}',
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.task_alt_rounded,
             ),
             if (widget.canEdit &&
                 !_readingPending &&
@@ -272,7 +273,7 @@ class _CrmTaskPageState extends State<CrmTaskPage> {
             for (final field in CrmTaskPage.fields.entries)
               if ((data[field.key] ?? widget.summary[field.key])
                   case final String value when value.isNotEmpty)
-                ListTile(title: Text(field.value), subtitle: Text(value)),
+                RecordField(field.value, value),
           ],
         );
       },

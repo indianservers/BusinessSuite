@@ -16,7 +16,7 @@ from app.ai_agents.security import (
     _authorize_tool,
     metadata,
 )
-from app.ai_agents.security_catalog import LEGACY, SUITE, ASSISTANT, ACTIONS
+from app.ai_agents.security_catalog import LEGACY, SUITE, ASSISTANT, ACTIONS, MCP_READS
 from app.ai_agents.models import AiAuditLog
 from app.shared.models import ServicePolicy
 from app.models.user import User
@@ -59,6 +59,11 @@ def tool_catalog():
                 "version": 1,
             }
         )
+    from app.suite_mcp.tools import schema
+    for name, (module, method, path, permissions) in MCP_READS.items():
+        rows.append({"id": "mcp:" + name, "module": module, "permission": list(permissions),
+                     "risk": "read", "confirmation": False, "approved": method == "GET",
+                     "schema": schema(name)["inputSchema"], "handler": method + " " + path, "version": 1})
     from app.ai_operator.assistant_tools import registry
 
     for t in registry():

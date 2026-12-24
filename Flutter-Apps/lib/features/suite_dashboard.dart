@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../app_controller.dart';
@@ -87,12 +88,14 @@ import 'inventory_stock_movement_page.dart';
 import 'inventory_pending_movements_page.dart';
 import 'inventory_movement_products_page.dart';
 import 'inventory_warehouse_form.dart';
+import '../suite_theme.dart';
 
 typedef _App = ({
   String key,
   String grant,
   String title,
   String caption,
+  String tasks,
   IconData icon,
   Color color,
   String? endpoint,
@@ -104,8 +107,9 @@ const List<_App> _apps = [
     grant: 'srm',
     title: 'Appointments',
     caption: 'Bookings & schedule',
+    tasks: 'Book a visit or check the calendar',
     icon: LucideIcons.calendarDays,
-    color: Color(0xff965831),
+    color: Color(0xff995129),
     endpoint: '/srm/industry/records',
   ),
   (
@@ -113,8 +117,9 @@ const List<_App> _apps = [
     grant: 'power_apps',
     title: 'Power Apps',
     caption: 'Build & automate',
+    tasks: 'Create apps and automate workflows',
     icon: LucideIcons.zap,
-    color: Color(0xff7638c8),
+    color: Color(0xff7423ce),
     endpoint: PowerEnvironmentPage.endpoint,
   ),
   (
@@ -122,8 +127,9 @@ const List<_App> _apps = [
     grant: 'hrms',
     title: 'AI HRMS',
     caption: 'People & payroll',
+    tasks: 'Find employees, leave and payslips',
     icon: LucideIcons.users,
-    color: Color(0xff2964c2),
+    color: Color(0xff165ad8),
     endpoint: '/employees/',
   ),
   (
@@ -131,8 +137,9 @@ const List<_App> _apps = [
     grant: 'crm',
     title: 'VyaparaCRM',
     caption: 'Leads & customers',
+    tasks: 'Follow leads, deals and contacts',
     icon: LucideIcons.users,
-    color: Color(0xff087c68),
+    color: Color(0xff007a44),
     endpoint: CrmLeadPage.endpoint,
   ),
   (
@@ -140,8 +147,9 @@ const List<_App> _apps = [
     grant: 'project_management',
     title: 'KaryaFlow PMS',
     caption: 'Projects & tasks',
+    tasks: 'Track project tasks and deadlines',
     icon: LucideIcons.listChecks,
-    color: Color(0xff6145ce),
+    color: Color(0xffab0c83),
     endpoint: null,
   ),
   (
@@ -149,8 +157,9 @@ const List<_App> _apps = [
     grant: 'srm',
     title: 'Sales & POS',
     caption: 'Sales & inventory',
+    tasks: 'Manage orders, invoices and stock',
     icon: LucideIcons.shoppingCart,
-    color: Color(0xffc25448),
+    color: Color(0xffb54c09),
     endpoint: '/srm/sales-orders',
   ),
   (
@@ -158,14 +167,16 @@ const List<_App> _apps = [
     grant: 'fam',
     title: 'Finance & Accounting',
     caption: 'Accounts & ledgers',
+    tasks: 'Review payments, accounts and balances',
     icon: LucideIcons.chartNoAxesColumnIncreasing,
-    color: Color(0xff6244c6),
+    color: Color(0xff007674),
     endpoint: FinancePartyPage.endpoint,
   ),
 ];
 
 class SuiteDashboard extends StatefulWidget {
-  const SuiteDashboard({super.key, required this.controller});
+  const SuiteDashboard({super.key, required this.controller, this.onAccentChanged});
+  final ValueChanged<Color>? onAccentChanged;
   final AppController controller;
 
   @override
@@ -179,6 +190,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
   bool _favoritesOnly = false;
   bool _savingFavorites = false;
   int _favoritesRequest = 0;
+  final _search = TextEditingController();
   String _query = '';
   Timer? _syncTimer;
   AppLifecycleListener? _lifecycle;
@@ -324,6 +336,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
 
   @override
   void dispose() {
+    _search.dispose();
     _syncTimer?.cancel();
     _lifecycle?.dispose();
     super.dispose();
@@ -484,7 +497,8 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
           }
         }
       }
-      if (_canViewRevenueEvents(access) &&
+      if (!controller.offline &&
+          _canViewRevenueEvents(access) &&
           mounted &&
           identical(_access, accessFuture) &&
           revision == controller.api.sessionRevision) {
@@ -561,7 +575,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
     return access;
   }
 
-  void _push(Widget screen) => Navigator.of(
+  Future<void> _push(Widget screen) => Navigator.of(
     context,
   ).push(MaterialPageRoute<void>(builder: (_) => screen));
 
@@ -711,14 +725,54 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
             : controller.user?.permissions.any(permissions.contains) == true);
   }
 
+  Future<void> _quickCreate(_App app, String? scope) async {
+    final controller = widget.controller;
+    final lead = app.key == 'crm';
+    final offline = controller.offline;
+    if (offline && scope == null) return;
+    final revision = controller.api.sessionRevision;
+    widget.onAccentChanged?.call(app.color);
+    try {
+      final saved = await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(
+        builder: (_) => lead
+          ? CrmNewLeadPage(
+              api: controller.api,
+              queue: scope == null ? null : CrmOfflineEdits(scope),
+              offline: offline,
+            )
+          : NewSalesOrderPage(
+              api: controller.api,
+              drafts: scope == null ? null : SalesOrderDrafts(scope, invalidate: SuiteReadCache.invalidate),
+              offline: offline,
+            ),
+      ));
+      if (saved == true && mounted && controller.api.sessionRevision == revision) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(lead ? 'Lead saved.' : 'Sales order saved.'),
+        ));
+      }
+    } finally {
+      if (mounted) widget.onAccentChanged?.call(suitePurple);
+    }
+  }
+
   void _open(_App app, Json access) {
+    Future<void> openModule(Widget page) async {
+      widget.onAccentChanged?.call(app.color);
+      try {
+        await _push(page);
+      } finally {
+        if (mounted) widget.onAccentChanged?.call(suitePurple);
+      }
+    }
+
     final controller = widget.controller;
     if (app.title == 'Appointments') {
-      _push(_AppointmentBranches(controller: controller));
+      openModule(_AppointmentBranches(controller: controller));
       return;
     }
     if (app.grant == 'project_management') {
-      _push(
+      openModule(
         ListenableBuilder(
           listenable: controller,
           builder: (_, _) => controller.user == null
@@ -773,7 +827,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
         access['managed'] != true ||
         ((hr?['permissions'] as List?)?.contains('timesheet_view') == true &&
             (hr?['actions'] as List?)?.contains('create') == true);
-    _push(
+    openModule(
       _SuiteRecords(
         title: app.title,
         controller: controller,
@@ -991,10 +1045,13 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xfff8f7ff),
     appBar: AppBar(
-      backgroundColor: const Color(0xfff8f7ff),
-      title: const Text('Business Suite'),
+      backgroundColor: suiteInk,
+      flexibleSpace: const DecoratedBox(decoration: BoxDecoration(gradient: suiteHeader), child: SizedBox.expand()),
+      actionsIconTheme: const IconThemeData(color: Colors.white),
+      leading: const Center(child: SuiteMark()),
+      titleSpacing: 2,
+      title: const Text('Business Suite', style: TextStyle(color: Colors.white)),
       actions: [
         IconButton(
           tooltip: 'Notifications',
@@ -1083,6 +1140,13 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
             .toList();
         final favoriteKeys = _favorites ?? const <String>[];
         final byKey = {for (final app in allowed) app.key: app};
+        final scope = _localScope(access);
+        final shortcuts = [
+          if (!widget.controller.offline || scope != null) ...[
+            if (byKey['crm'] != null && _canCreateLead(access)) byKey['crm']!,
+            if (byKey['srm'] != null && _canCreateOrder(access)) byKey['srm']!,
+          ],
+        ];
         final ordered = [
           for (final key in favoriteKeys) ?byKey[key],
           if (!_favoritesOnly)
@@ -1090,7 +1154,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
         ];
         final shown = ordered
             .where(
-              (app) => '${app.title} ${app.caption}'.toLowerCase().contains(
+              (app) => '${app.title} ${app.caption} ${app.tasks}'.toLowerCase().contains(
                 _query.trim().toLowerCase(),
               ),
             )
@@ -1117,42 +1181,49 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
                   title: Text('Offline · Saved records only'),
                   subtitle: Text('Pull to refresh when you reconnect.'),
                 ),
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(22),
-                  gradient: const LinearGradient(
-                    colors: [Color(0xffeeeaff), Color(0xffe3d8fa)],
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Your work starts here.',
-                      style: Theme.of(context).textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    const Text('Open an application to continue.'),
-                  ],
-                ),
+              _LauncherEntrance(
+                child: _WorkspaceBanner(company: access['companyName'] as String?),
               ),
-              const SizedBox(height: 16),
-              if (access['companyName'] case final String company)
-                ListTile(
-                  leading: const Icon(LucideIcons.building2),
-                  title: Text(company),
-                  subtitle: const Text('Current company'),
-                ),
+              const SizedBox(height: 12),
               TextField(
+                controller: _search,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (text) {
+                  if (text.trim().isNotEmpty && shown.length == 1) {
+                    _open(shown.single, access);
+                  }
+                },
                 onChanged: (value) => setState(() => _query = value),
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(LucideIcons.search),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(LucideIcons.search),
                   hintText: 'Find an application',
+                  suffixIcon: _query.isEmpty ? null : IconButton(
+                    tooltip: 'Clear search',
+                    onPressed: () {
+                      _search.clear();
+                      setState(() => _query = '');
+                    },
+                    icon: const Icon(Icons.close),
+                  ),
                   filled: true,
                   fillColor: Colors.white,
                 ),
               ),
+              if (shortcuts.isNotEmpty && _query.trim().isEmpty && !_favoritesOnly)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Wrap(spacing: 8, runSpacing: 6, children: [
+                    for (final app in shortcuts)
+                      ActionChip(
+                        avatar: Icon(Icons.add_rounded, size: 18, color: app.color),
+                        label: Text(app.key == 'crm' ? 'New lead' : 'New sales order'),
+                        labelStyle: TextStyle(color: app.color, fontWeight: FontWeight.w600),
+                        backgroundColor: Color.lerp(Colors.white, app.color, .07),
+                        side: BorderSide(color: app.color.withValues(alpha: .25)),
+                        onPressed: () => _quickCreate(app, scope),
+                      ),
+                  ]),
+                ),
               const SizedBox(height: 18),
               Text(
                 'Your applications (${allowed.length})',
@@ -1161,6 +1232,7 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
               const SizedBox(height: 10),
               if (_favorites != null) ...[
                 SegmentedButton<bool>(
+                  showSelectedIcon: false,
                   segments: [
                     const ButtonSegment(
                       value: false,
@@ -1181,85 +1253,62 @@ class _SuiteDashboardState extends State<SuiteDashboard> {
                 ),
                 const SizedBox(height: 10),
               ],
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisExtent: _favorites == null ? 126 : 144,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                ),
-                itemCount: shown.length,
-                itemBuilder: (context, index) {
-                  final app = shown[index];
-                  return Card(
-                    margin: EdgeInsets.zero,
-                    color: Colors.white,
-                    elevation: 0,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => _open(app, access),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              LayoutBuilder(
+                builder: (context, box) {
+                  final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+                  final columns = (box.maxWidth / (144 * scale.clamp(1, 2)))
+                      .floor()
+                      .clamp(1, 4);
+                  return Column(
+                    children: [
+                      for (
+                        var start = 0;
+                        start < shown.length;
+                        start += columns
+                      )
+                        Padding(
+                          padding: EdgeInsets.only(top: start == 0 ? 0 : 10),
+                          child: IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Icon(app.icon, color: app.color),
-                                if (_favorites != null)
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints.tightFor(
-                                      width: 42,
-                                      height: 32,
-                                    ),
-                                    tooltip: _favorites!.contains(app.key)
-                                        ? 'Remove ${app.title} from favorites'
-                                        : 'Add ${app.title} to favorites',
-                                    onPressed:
-                                        _savingFavorites ||
-                                            widget.controller.offline
-                                        ? null
-                                        : () => _toggleFavorite(app.key),
-                                    icon: Icon(
-                                      _favorites!.contains(app.key)
-                                          ? Icons.star
-                                          : LucideIcons.star,
-                                      size: 18,
+                                for (final app
+                                    in shown.skip(start).take(columns)) ...[
+                                  if (app != shown[start])
+                                    const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _ModuleCard(
+                                      showTasks:
+                                          _query.trim().isNotEmpty ||
+                                          columns == 1 ||
+                                          start == shown.length - 1,
+                                      app: app,
+                                      favorite: _favorites?.contains(app.key),
+                                      onOpen: () => _open(app, access),
+                                      onFavorite:
+                                          _savingFavorites ||
+                                              widget.controller.offline
+                                          ? null
+                                          : () => _toggleFavorite(app.key),
                                     ),
                                   ),
+                                ],
                               ],
                             ),
-                            const SizedBox(height: 8),
-                            Text(
-                              app.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Text(
-                              app.caption,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
+                    ],
                   );
                 },
               ),
+              const SizedBox(height: 8),
               if (shown.isEmpty)
                 Text(
                   allowed.isEmpty
                       ? 'No applications assigned.'
-                      : 'No matching applications.',
+                      : _favoritesOnly && _query.isEmpty
+                          ? 'Tap the star on an app in All to add it here.'
+                          : 'No matching applications.',
                 ),
               if (_allowed(access, 'project_management'))
                 ListTile(
@@ -1360,7 +1409,7 @@ class _SuiteSettingsState extends State<_SuiteSettings> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Settings')),
+    appBar: workspaceBar(SuiteArea.business, title: const Text('Settings')),
     body: ListView(
       children: [
         ListTile(
@@ -1473,11 +1522,11 @@ class _SettingOptionState extends State<_SettingOption> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
+    appBar: workspaceBar(SuiteArea.business, title: Text(widget.title)),
     body: FutureBuilder(
       future: _access,
       builder: (_, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final data = snapshot.data;
         if (data is! Json) {
           return const Center(child: CircularProgressIndicator());
@@ -1549,11 +1598,11 @@ class _AppointmentBranchesState extends State<_AppointmentBranches> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Appointments')),
+    appBar: workspaceBar(SuiteArea.business, title: const Text('Appointments')),
     body: FutureBuilder(
       future: _context,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final data = snapshot.data;
         if (data is! Json) {
           return const Center(child: CircularProgressIndicator());
@@ -1780,7 +1829,7 @@ class _AppointmentDetailsState extends State<_AppointmentDetails> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Appointment')),
+    appBar: workspaceBar(SuiteArea.business, title: const Text('Appointment')),
     body: FutureBuilder(
       future: _details,
       builder: (context, snapshot) {
@@ -2110,7 +2159,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: Text("${bom['bom_name'] ?? 'Bill of materials'}")),
+          appBar: workspaceBar(SuiteArea.stock, title: Text("${bom['bom_name'] ?? 'Bill of materials'}")),
           body: ListView(
             padding: const EdgeInsets.all(12),
             children: [
@@ -2124,7 +2173,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               if (components == null)
                 const ListTile(title: Text('Refresh Bills of Materials to load components.'))
               else if (components.isEmpty)
-                const ListTile(title: Text('No components recorded'))
+                const SuiteNotice('No components recorded', icon: Icons.inbox_outlined)
               else
                 for (final component in components.whereType<Json>())
                   ListTile(
@@ -2161,7 +2210,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: Text("${order['production_number'] ?? 'Production order'}")),
+          appBar: workspaceBar(SuiteArea.stock, title: Text("${order['production_number'] ?? 'Production order'}")),
           body: ListView(
             padding: const EdgeInsets.all(12),
             children: [
@@ -2381,6 +2430,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
         : null;
   }
 
+  final _recordSearch = TextEditingController();
   String _term = '';
   String _serverSearch = '';
   int _page = 1;
@@ -3128,7 +3178,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
         ),
       ),
     ];
-    return PopupMenuButton<Widget>(
+    return _ToolMenu<Widget>(
       tooltip: 'Employee services',
       icon: const Icon(LucideIcons.users),
       onSelected: (page) => Navigator.of(
@@ -3299,7 +3349,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             future: branches,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return ListTile(title: Text('${snapshot.error}'));
+                return SuiteNotice('${snapshot.error}',icon:Icons.info_outline);
               }
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
@@ -3309,7 +3359,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   .whereType<Json>()
                   .where((row) => row['id'] is int && row['is_active'] == true);
               if (options.isEmpty) {
-                return const ListTile(title: Text('No active branches found'));
+                return const SuiteNotice('No active branches found', icon: Icons.search_off_rounded, hint: 'Try a different search or filter.');
               }
               return Column(
                 mainAxisSize: MainAxisSize.min,
@@ -3373,16 +3423,176 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _recordSearch.dispose();
     super.dispose();
+  }
+
+  // Use the same permission-filtered actions as the toolbar.
+  Future<void> _showTools(List<Widget> actions) async {
+    final tools = <({String name, Widget icon, VoidCallback run, String? group})>[];
+    for (final action in actions) {
+      if (action is IconButton && action.onPressed != null && action.tooltip != null) {
+        tools.add((name: action.tooltip!, icon: action.icon, run: action.onPressed!, group: null));
+      } else if (action is _ToolMenu && action.enabled) {
+        // Flatten named menu entries so a search can open the destination directly.
+        for (final entry in action.itemBuilder(context)) {
+          if (entry is! PopupMenuItem || !entry.enabled || entry.value == null) continue;
+          final content = entry.child;
+          final label = switch (content) {
+            Text(:final data) => data,
+            ListTile(title: Text(:final data)) => data,
+            Row(:final children) => children.whereType<Text>().firstOrNull?.data,
+            _ => null,
+          };
+          if (label == null) continue;
+          tools.add((
+            name: label,
+            group: action.tooltip,
+            icon: action.icon ?? const Icon(Icons.arrow_outward),
+            run: () {
+              entry.onTap?.call();
+              action.selectValue(entry.value);
+            },
+          ));
+        }
+      }
+    }
+    final module = _apps.where((a) => a.title == widget.title).firstOrNull;
+    var query = '';
+    final selected = await showModalBottomSheet<VoidCallback>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheet).bottom),
+        child: FractionallySizedBox(
+          heightFactor: .9,
+          child: StatefulBuilder(
+            builder: (context, update) {
+              final matches = tools
+                  .where((t) => t.name.toLowerCase().contains(query))
+                  .toList();
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.title,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close tools',
+                        onPressed: () => Navigator.pop(sheet),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  if (module != null) Text(module.tasks),
+                  const SizedBox(height: 12),
+                  TextField(
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (text) {
+                      if (text.trim().isNotEmpty && matches.length == 1) {
+                        Navigator.pop(sheet, matches.single.run);
+                      }
+                    },
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Search tools',
+                    ),
+                    onChanged: (value) =>
+                        update(() => query = value.trim().toLowerCase()),
+                  ),
+                  const SizedBox(height: 8),
+                  if (matches.isEmpty)
+                    const ListTile(
+                      title: Text('No tools found'),
+                      subtitle: Text('Try a shorter search.'),
+                    ),
+                  for (final tool in matches)
+                    ListTile(
+                      leading: tool.icon,
+                      title: Text(tool.name),
+                      subtitle: tool.group == null ? null : Text(tool.group!),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.pop(sheet, tool.run),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    if (mounted) selected?.call();
+  }
+
+  bool get _canAddLead => _isCrm && widget.canCreateLead && (!_offlineOnly || _crmEdits != null);
+
+  Future<void> _addLead() async {
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => CrmNewLeadPage(
+          api: widget.controller.api,
+          queue: _crmEdits,
+          offline: _offlineOnly,
+        ),
+      ),
+    );
+    if (created == true && mounted) {
+      _page = 1;
+      if (!_offlineOnly) _refresh();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Lead saved.')));
+    }
   }
 
   AppBar _recordsAppBar(BuildContext context, {required List<Widget> actions}) {
     // Leave room for the back button, title and toolbar padding.
     final compact =
-        MediaQuery.sizeOf(context).width < 220 + actions.length * 48;
-    return AppBar(
+        MediaQuery.sizeOf(context).width <
+        220 + actions.length * 48 + (actions.length >= 4 ? 96 : 0);
+    final create = actions.whereType<IconButton>().where(
+      (button) => button.onPressed != null && (button.tooltip?.startsWith('New ') ?? false),
+    ).firstOrNull;
+    final salesMenu = actions.whereType<PopupMenuButton<String>>().where(
+      (menu) => menu.tooltip == 'Sales order actions' && menu.enabled,
+    ).firstOrNull;
+    final newOrder = salesMenu?.itemBuilder(context).whereType<PopupMenuItem<String>>()
+        .any((item) => item.value == 'new' && item.enabled) ?? false;
+    final path = widget.path ?? '';
+    final area = switch (path) {
+      _ when _isEmployees => SuiteArea.hr,
+      _ when path.startsWith('/crm/') => SuiteArea.crm,
+      _ when path.startsWith('/srm/inventory/') || path.startsWith('/inventory/') => SuiteArea.stock,
+      _ when path.startsWith('/srm/') => SuiteArea.sales,
+      _ when path.startsWith('/fam/') || path.startsWith('/finance/') => SuiteArea.finance,
+      _ => SuiteArea.business,
+    };
+    return workspaceBar(area,
       title: Text(widget.title),
-      actions: compact ? null : actions,
+      actions: [
+        if (compact && (create != null || newOrder))
+          IconButton.filledTonal(
+            tooltip: newOrder ? 'Quick create sales order' : 'Quick create: ${create!.tooltip}',
+            icon: const Icon(Icons.add_rounded),
+            onPressed: newOrder ? () => salesMenu!.onSelected?.call('new') : create?.onPressed,
+          ),
+        if (!compact) ...actions,
+        if ((compact || actions.length >= 4) &&
+            actions.any((a) => a is IconButton || a is PopupMenuButton))
+          TextButton.icon(
+            icon: const Icon(Icons.apps_rounded, size: 19),
+            label: const Text('Tools'),
+            onPressed: () => _showTools(actions),
+          ),
+      ],
       bottom: compact
           ? PreferredSize(
               preferredSize: const Size.fromHeight(48),
@@ -3391,7 +3601,12 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                 width: double.infinity,
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  child: Row(children: actions),
+                  child: IconTheme.merge(
+                    data: IconThemeData(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    child: Row(children: actions),
+                  ),
                 ),
               ),
             )
@@ -3440,7 +3655,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             (widget.showInventory &&
                 (widget.cachePrefix != null ||
                     (!_offlineOnly && !_usedSavedFallback))))
-          PopupMenuButton<String>(
+          _ToolMenu<String>(
             tooltip: 'Sales order actions',
             onSelected: (action) async {
               if (action == 'sales-dashboard') {
@@ -3710,7 +3925,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             ),
           ),
         if (_isCrm)
-          PopupMenuButton<Object>(
+          _ToolMenu<Object>(
             tooltip: 'CRM calendar, calls and meetings',
             icon: const Icon(LucideIcons.phoneCall),
             itemBuilder: (_) => [
@@ -4034,30 +4249,11 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
               }
             },
           ),
-        if (_isCrm &&
-            widget.canCreateLead &&
-            (!_offlineOnly || _crmEdits != null))
+        if (_canAddLead)
           IconButton(
-            tooltip: 'New lead',
-            icon: const Icon(LucideIcons.plus),
-            onPressed: () async {
-              final created = await Navigator.of(context).push<bool>(
-                MaterialPageRoute<bool>(
-                  builder: (_) => CrmNewLeadPage(
-                    api: widget.controller.api,
-                    queue: _crmEdits,
-                    offline: _offlineOnly,
-                  ),
-                ),
-              );
-              if (created == true && context.mounted) {
-                _page = 1;
-                if (!_offlineOnly) _refresh();
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('Lead saved.')));
-              }
-            },
+            tooltip:'New lead',
+            icon:const Icon(LucideIcons.plus),
+            onPressed:_addLead,
           ),
         if (_crmEdits case final CrmOfflineEdits queue)
           IconButton(
@@ -4095,7 +4291,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             ),
           ),
         if (_inventory && widget.canCreateOrder && widget.cachePrefix != null)
-          PopupMenuButton<InventoryMovementMode>(
+          _ToolMenu<InventoryMovementMode>(
             tooltip: 'Stock movements',
             icon: const Icon(LucideIcons.arrowLeftRight),
             itemBuilder: (_) => [
@@ -4140,7 +4336,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           onPressed: _refresh,
         ),
         if (_inventory)
-          PopupMenuButton<ProcurementRecord>(
+          _ToolMenu<ProcurementRecord>(
             tooltip: 'Procurement',
             icon: const Icon(Icons.receipt_long_outlined),
             onSelected: (kind) => Navigator.of(context).push(
@@ -4264,7 +4460,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             },
           ),
         if (_inventory)
-          PopupMenuButton<String>(
+          _ToolMenu<String>(
             tooltip: 'Manufacturing',
             icon: const Icon(Icons.precision_manufacturing_outlined),
             onSelected: _openManufacturing,
@@ -4443,7 +4639,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
             onPressed: _openStockLedger,
           ),
         if (_stockSummary)
-          PopupMenuButton<Object>(
+          _ToolMenu<Object>(
             tooltip: 'Stock activity reports',
             icon: const Icon(LucideIcons.chartNoAxesColumn),
             onSelected: (report) {
@@ -4533,7 +4729,7 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
           ),
         if (widget.canViewFinanceInventory &&
             (_stockSummary || widget.path == FinancePartyPage.endpoint))
-          PopupMenuButton<InventoryFinanceReport>(
+          _ToolMenu<InventoryFinanceReport>(
             tooltip: 'Inventory financial reports',
             icon: const Icon(Icons.analytics_outlined),
             onSelected: (report) => Navigator.of(context).push(
@@ -4826,7 +5022,11 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                   !_stockAlerts &&
                   !_searchOnServer &&
                   !_usedSavedFallback) {
-                return const Center(child: Text('No records found'));
+                return _RecordEmptyState(
+                  title: 'No records found',
+                  hint: _offlineOnly ? 'Reconnect to load records for this workspace.' : 'Refresh to check for new records.',
+                  onRefresh: _refresh,
+                );
               }
               final cached = snapshot.data == null || _usedSavedFallback;
               final loading = snapshot.connectionState != ConnectionState.done;
@@ -5032,8 +5232,18 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                       child: TextField(
+                        controller: _recordSearch,
+                        textInputAction: TextInputAction.search,
                         onChanged: _changeSearch,
                         decoration: InputDecoration(
+                          suffixIcon: _recordSearch.text.isEmpty ? null : IconButton(
+                            tooltip: 'Clear search',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () {
+                              _recordSearch.clear();
+                              _changeSearch('');
+                            },
+                          ),
                           prefixIcon: const Icon(LucideIcons.search),
                           labelText: _appointments
                               ? 'Search customer'
@@ -5092,6 +5302,10 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                       child: DropdownButtonFormField<String>(
+                        borderRadius: menuCorners,
+                        menuMaxHeight: 360,
+                        icon: const MenuChevron(),
+                        isExpanded: true,
                         initialValue: _appointmentStatus,
                         decoration: const InputDecoration(labelText: 'Status'),
                         items: [
@@ -5110,15 +5324,6 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                           _appointmentStatus = value ?? '';
                         }),
                       ),
-                    ),
-                  if (visible.isEmpty &&
-                      (rows.isNotEmpty || !_usedSavedFallback))
-                    Text(
-                      _stockAlerts && _term.isEmpty
-                          ? 'No low stock items'
-                          : _appointments
-                          ? 'No appointments match this view'
-                          : 'No matching records',
                     ),
                   if (_hasPages && !cached && (_page > 1 || _hasNextPage))
                     Row(
@@ -5140,7 +5345,42 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                       ],
                     ),
                   Expanded(
-                    child: ListView.builder(
+                    child: visible.isEmpty && !cached && !loading
+                        ? _RecordEmptyState(
+                            title: _stockAlerts && _term.isEmpty
+                                ? 'No low stock items'
+                                : _appointments
+                                ? 'No appointments match this view'
+                                : 'No matching records',
+                            hint: _term.isNotEmpty
+                                ? 'Try a shorter name or clear your search.'
+                                : _appointments
+                                ? 'Choose a different date or status.'
+                                : _stockAlerts
+                                ? 'No products are below the alert level.'
+                                : _canAddLead
+                                ? 'Add a prospect to start tracking conversations and deals.'
+                                : 'Refresh to check for new records.',
+                            action: _term.isNotEmpty
+                                ? FilledButton.icon(
+                                    onPressed: () {
+                                      _recordSearch.clear();
+                                      _changeSearch('');
+                                    },
+                                    icon: const Icon(Icons.close_rounded),
+                                    label: const Text('Reset results'),
+                                  )
+                                : _canAddLead
+                                ? FilledButton.icon(
+                                    onPressed: _addLead,
+                                    icon: const Icon(Icons.person_add_alt),
+                                    label: const Text('Add a lead'),
+                                  )
+                                : null,
+                            onRefresh: _refresh,
+                          )
+                        : ListView.separated(
+                      separatorBuilder: (_, _) => const Divider(height: 1, indent: 16, endIndent: 16),
                       itemCount: visible.length + (cached ? 1 : 0),
                       itemBuilder: (_, index) {
                         if (cached && index == 0) {
@@ -5552,6 +5792,12 @@ class _SuiteRecordsState extends State<_SuiteRecords> {
                           );
                         }
                         return ListTile(
+                          leading: _stockAlerts ? null : CircleAvatar(
+                            radius:19,
+                            backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+                            child: Text('$label'.trim().characters.firstOrNull?.toUpperCase() ?? '•',
+                              style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w700)),
+                          ),
                           title: Text('$label'),
                           subtitle: subtitle.isEmpty ? null : Text(subtitle),
                           trailing: _stockAlerts
@@ -5912,7 +6158,7 @@ class _EmployeeDetailsPageState extends State<_EmployeeDetailsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Employee profile')),
+    appBar: workspaceBar(SuiteArea.hr, title: const Text('Employee profile')),
     body: FutureBuilder<Json>(
       future: _employee,
       builder: (context, snapshot) {
@@ -5939,9 +6185,9 @@ class _EmployeeDetailsPageState extends State<_EmployeeDetailsPage> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
+            RecordHeading(
               name.isEmpty ? 'Employee' : name,
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.badge_outlined,
             ),
             FutureBuilder<List<(String, String)?>>(
               future: _organizationLabels,
@@ -5963,10 +6209,7 @@ class _EmployeeDetailsPageState extends State<_EmployeeDetailsPage> {
             }.entries)
               if (employee[field.key] case final String value
                   when value.isNotEmpty)
-                ListTile(
-                  title: Text(field.value),
-                  subtitle: SelectableText(value),
-                ),
+                RecordField(field.value, value, selectable: true),
           ],
         );
       },
@@ -6272,7 +6515,7 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: const Text('Product details'),
       actions: [
         IconButton(
@@ -6304,9 +6547,9 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
+            RecordHeading(
               '${data['item_name'] ?? data['name'] ?? 'Product'}',
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.inventory_2_outlined,
             ),
             if (pending) const LinearProgressIndicator(),
             if (widget.canViewLedgerMapping && !pending)
@@ -6455,7 +6698,7 @@ class _InventoryProductPageState extends State<InventoryProductPage> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               if (ledger.isEmpty)
-                const ListTile(title: Text('No stock movements')),
+                const SuiteNotice('No stock movements', icon: Icons.inbox_outlined),
               for (final row in ledger)
                 ListTile(
                   title: Text(
@@ -6615,4 +6858,261 @@ class _InventoryProductEditDialogState
       ),
     ],
   );
+}
+class _WorkspaceBanner extends StatelessWidget {
+  const _WorkspaceBanner({required this.company});
+  final String? company;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color(0xffedeaff),
+      borderRadius: BorderRadius.circular(18),
+      image: const DecorationImage(
+        image: AssetImage('assets/suite-office-hero.webp'),
+        fit: BoxFit.cover,
+        alignment: Alignment.centerRight,
+      ),
+    ),
+    child: Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: const LinearGradient(
+          colors: [Color(0xffedeaff), Color(0xf5edeaff), Color(0x10edeaff)],
+          stops: [0, .53, 1],
+        ),
+      ),
+      child: FractionallySizedBox(
+        alignment: Alignment.centerLeft,
+        widthFactor: .65,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (company?.trim().isNotEmpty == true) ...[
+              Text(
+                company!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: suitePurple,
+                ),
+              ),
+              const SizedBox(height: 4),
+            ],
+            const Text(
+              'Your work starts here.',
+              style: TextStyle(
+                fontSize: 23,
+                height: 1.1,
+                letterSpacing: -.7,
+                fontWeight: FontWeight.w800,
+                color: suiteInk,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Choose an app or search by task.',
+              style: TextStyle(fontSize: 13, height: 1.3),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _ModuleCard extends StatelessWidget {
+  const _ModuleCard({
+    required this.showTasks,
+    required this.app,
+    required this.favorite,
+    required this.onOpen,
+    required this.onFavorite,
+  });
+  final bool showTasks;
+  final _App app;
+  final bool? favorite;
+  final VoidCallback onOpen;
+  final VoidCallback? onFavorite;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
+    child: InkWell(
+      onTap: onOpen,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(height: 4, color: app.color),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: app.color.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(app.icon, size: 22, color: app.color),
+                ),
+                const Spacer(),
+                if (favorite != null)
+                  IconButton(
+                    tooltip: favorite!
+                        ? 'Remove ${app.title} from favorites'
+                        : 'Add ${app.title} to favorites',
+                    onPressed: onFavorite,
+                    color: favorite!
+                        ? const Color(0xffac6200)
+                        : const Color(0xff656885),
+                    icon: AnimatedSwitcher(
+                      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 180),
+                      transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: child),
+                      child: Icon(favorite! ? Icons.star : LucideIcons.star, key: ValueKey(favorite), size: 19),
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Icon(
+                      Icons.arrow_forward_rounded,
+                      color: app.color,
+                      size: 18,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 10, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  app.title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    height: 1.22,
+                    letterSpacing: -.25,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  app.caption,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.3,
+                    color: app.color,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (showTasks) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    app.tasks,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _RecordEmptyState extends StatelessWidget {
+  const _RecordEmptyState({
+    this.action,
+    required this.title,
+    required this.hint,
+    required this.onRefresh,
+  });
+  final String title;
+  final String hint;
+  final VoidCallback onRefresh;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: 30,
+              backgroundColor: theme.colorScheme.secondaryContainer,
+              child: Icon(
+                Icons.inbox_outlined,
+                color: theme.colorScheme.primary,
+                size: 30,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: theme.textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              hint,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            if (action != null) action! else OutlinedButton.icon(
+              onPressed: onRefresh,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Check again'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// Keep the popup's concrete value type when collecting different menus in Tools.
+class _ToolMenu<T> extends PopupMenuButton<T> {
+  const _ToolMenu({
+    required super.itemBuilder,
+    required super.onSelected,
+    required super.tooltip,
+    super.icon,
+  });
+
+  void selectValue(Object? value) => onSelected?.call(value as T);
+}
+
+class _LauncherEntrance extends StatelessWidget {
+  const _LauncherEntrance({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      child: child,
+      builder: (_, value, content) => Transform.translate(
+        offset: Offset(0, 10 * (1 - value)),
+        child: Opacity(opacity: value, child: content),
+      ),
+    );
+  }
 }

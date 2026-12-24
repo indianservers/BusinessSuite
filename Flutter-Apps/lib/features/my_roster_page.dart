@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -126,7 +127,8 @@ class _MyRosterPageState extends State<MyRosterPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.hr,
       title: const Text('My Roster'),
       actions: [
         if (widget.employeeId != null)
@@ -164,7 +166,12 @@ class _MyRosterPageState extends State<MyRosterPage> {
                       return const Center(child: CircularProgressIndicator());
                     }
                     if (snapshot.hasError) {
-                      return Center(child: Text('${snapshot.error}'));
+                      return Center(
+                        child: SuiteNotice(
+                          '${snapshot.error}',
+                          icon: Icons.info_outline,
+                        ),
+                      );
                     }
                     final result = snapshot.requireData;
                     return ListView(
@@ -172,8 +179,9 @@ class _MyRosterPageState extends State<MyRosterPage> {
                         if (result.saved)
                           const ListTile(title: Text('Saved shift schedule')),
                         if (result.rows.isEmpty)
-                          const ListTile(
-                            title: Text('No roster found for this period.'),
+                          const SuiteNotice(
+                            'No roster found for this period.',
+                            icon: Icons.event_busy_outlined,
                           ),
                         for (final row in result.rows)
                           ListTile(
@@ -184,7 +192,9 @@ class _MyRosterPageState extends State<MyRosterPage> {
                                 row['code'],
                               ].whereType<String>().join(' · '),
                             ),
-                            trailing: Text('${row['status'] ?? 'Scheduled'}'),
+                            trailing: StatusLabel(
+                              '${row['status'] ?? 'Scheduled'}',
+                            ),
                           ),
                       ],
                     );

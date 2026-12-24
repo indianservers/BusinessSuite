@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -150,7 +151,7 @@ class _MappingChoicesState extends State<_MappingChoices> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: Text(widget.title),
       actions: [
         IconButton(
@@ -166,7 +167,7 @@ class _MappingChoicesState extends State<_MappingChoices> {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final data = snapshot.data;
         final rows = _options(data?.record).where(
           (row) => '${row['label']} ${row['code'] ?? ''}'
@@ -197,7 +198,7 @@ class _MappingChoicesState extends State<_MappingChoices> {
               child: ListView(
                 children: [
                   if (rows.isEmpty)
-                    const ListTile(title: Text('No matching choices.')),
+                    const SuiteNotice('No matching choices.', icon: Icons.search_off_rounded, hint: 'Try a different search or filter.'),
                   for (final row in rows)
                     ListTile(
                       title: Text('${row['label']}'),
@@ -441,7 +442,7 @@ class _InventoryLedgerMappingPageState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: const Text('Ledger mapping'),
       actions: [
         IconButton(
@@ -462,7 +463,7 @@ class _InventoryLedgerMappingPageState
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final data = snapshot.data;
         final record = data?.record;
         if (record == null)

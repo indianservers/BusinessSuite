@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -181,7 +182,23 @@ class _NewSalesOrderPageState extends State<NewSalesOrderPage> {
   }
 
   Future<void> _save() async {
-    if (_saving || !_form.currentState!.validate()) return;
+    if (_saving) return;
+    final invalid = _form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      if (_error != null) setState(() => _error = null);
+      final first = invalid.first;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !first.mounted) return;
+        Scrollable.ensureVisible(
+          first.context,
+          alignment: .25,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+        );
+      });
+      return;
+    }
     final start = _details['expected_start_date'];
     final end = _details['expected_end_date'];
     if (start != null && end != null && start.compareTo(end) > 0) {
@@ -318,7 +335,8 @@ class _NewSalesOrderPageState extends State<NewSalesOrderPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.sales,
       title: Text(
         widget.rejectedDraft == null
             ? 'New sales order'
@@ -327,131 +345,177 @@ class _NewSalesOrderPageState extends State<NewSalesOrderPage> {
     ),
     body: Form(
       key: _form,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+      child: Column(
         children: [
-          _field(_details, 'title', 'Order title', maxLength: 220),
-          if (widget.drafts case final drafts?)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Destination branch'),
-              subtitle: Text(
-                _branchName ??
-                    (_branch == null ? 'Default branch' : 'Branch #$_branch'),
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _saving ? null : () => _chooseBranch(drafts),
-            ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(_customer?['name'] as String? ?? 'Choose customer'),
-            subtitle: _customer == null ? null : const Text('Customer'),
-            onTap: _saving ? null : _chooseCustomer,
-            trailing: _customer == null
-                ? const Icon(Icons.chevron_right)
-                : IconButton(
-                    tooltip: 'Remove customer',
+          Expanded(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _field(_details, 'title', 'Order title', maxLength: 220),
+                  if (widget.drafts case final drafts?)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Destination branch'),
+                      subtitle: Text(
+                        _branchName ??
+                            (_branch == null
+                                ? 'Default branch'
+                                : 'Branch #$_branch'),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _saving ? null : () => _chooseBranch(drafts),
+                    ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      _customer?['name'] as String? ?? 'Choose customer',
+                    ),
+                    subtitle: _customer == null ? null : const Text('Customer'),
+                    onTap: _saving ? null : _chooseCustomer,
+                    trailing: _customer == null
+                        ? const Icon(Icons.chevron_right)
+                        : IconButton(
+                            tooltip: 'Remove customer',
+                            onPressed: _saving
+                                ? null
+                                : () => setState(() => _customer = null),
+                            icon: const Icon(Icons.close),
+                          ),
+                  ),
+                  _field(_details, 'currency', 'Currency', maxLength: 3),
+                  _field(
+                    _details,
+                    'terms',
+                    'Terms',
+                    required: false,
+                    maxLength: 4000,
+                  ),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('Order schedule'),
+                    children: [
+                      for (final (key, label) in const [
+                        ('expected_start_date', 'Expected start date'),
+                        ('expected_end_date', 'Expected end date'),
+                      ])
+                        ListTile(
+                          title: Text(label),
+                          subtitle: Text(_details[key] ?? 'Choose date'),
+                          onTap: _saving ? null : () => _chooseDate(key, label),
+                          trailing: !_details.containsKey(key)
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Clear $label',
+                                  onPressed: _saving
+                                      ? null
+                                      : () => setState(() {
+                                          _details.remove(key);
+                                          _error = null;
+                                        }),
+                                  icon: const Icon(Icons.close),
+                                ),
+                        ),
+                    ],
+                  ),
+                  for (final (index, line) in _lines.indexed)
+                    Column(
+                      key: ObjectKey(line),
+                      spacing: 10,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('Line ${index + 1}'),
+                          trailing: _lines.length > 1
+                              ? IconButton(
+                                  tooltip: 'Remove line',
+                                  onPressed: _saving
+                                      ? null
+                                      : () => setState(
+                                          () => _lines.removeAt(index),
+                                        ),
+                                  icon: const Icon(Icons.remove_circle_outline),
+                                )
+                              : null,
+                        ),
+                        _field(
+                          line,
+                          'description',
+                          'Description',
+                          maxLength: 500,
+                        ),
+                        TextButton(
+                          onPressed: _saving
+                              ? null
+                              : () => _chooseProduct(index),
+                          child: Text(
+                            line['product_id'] == null
+                                ? 'Choose product'
+                                : 'Change product',
+                          ),
+                        ),
+                        _field(
+                          line,
+                          'quantity',
+                          'Quantity',
+                          decimals: 2,
+                          positive: true,
+                        ),
+                        _field(line, 'unit_price', 'Unit price', decimals: 2),
+                        _field(
+                          line,
+                          'discount_amount',
+                          'Discount amount',
+                          decimals: 2,
+                          required: false,
+                        ),
+                        _field(
+                          line,
+                          'tax_amount',
+                          'Tax amount',
+                          decimals: 2,
+                          required: false,
+                        ),
+                      ],
+                    ),
+                  TextButton(
                     onPressed: _saving
                         ? null
-                        : () => setState(() => _customer = null),
-                    icon: const Icon(Icons.close),
+                        : () => setState(() => _lines.add({'quantity': '1'})),
+                    child: const Text('Add line'),
                   ),
-          ),
-          _field(_details, 'currency', 'Currency', maxLength: 3),
-          _field(_details, 'terms', 'Terms', required: false, maxLength: 4000),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: const Text('Order schedule'),
-            children: [
-              for (final (key, label) in const [
-                ('expected_start_date', 'Expected start date'),
-                ('expected_end_date', 'Expected end date'),
-              ])
-                ListTile(
-                  title: Text(label),
-                  subtitle: Text(_details[key] ?? 'Choose date'),
-                  onTap: _saving ? null : () => _chooseDate(key, label),
-                  trailing: !_details.containsKey(key)
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear $label',
-                          onPressed: _saving
-                              ? null
-                              : () => setState(() {
-                                  _details.remove(key);
-                                  _error = null;
-                                }),
-                          icon: const Icon(Icons.close),
-                        ),
-                ),
-            ],
-          ),
-          for (final (index, line) in _lines.indexed)
-            Column(
-              key: ObjectKey(line),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('Line ${index + 1}'),
-                  trailing: _lines.length > 1
-                      ? IconButton(
-                          tooltip: 'Remove line',
-                          onPressed: _saving
-                              ? null
-                              : () => setState(() => _lines.removeAt(index)),
-                          icon: const Icon(Icons.remove_circle_outline),
-                        )
-                      : null,
-                ),
-                _field(line, 'description', 'Description', maxLength: 500),
-                TextButton(
-                  onPressed: _saving ? null : () => _chooseProduct(index),
-                  child: Text(
-                    line['product_id'] == null
-                        ? 'Choose product'
-                        : 'Change product',
-                  ),
-                ),
-                _field(
-                  line,
-                  'quantity',
-                  'Quantity',
-                  decimals: 2,
-                  positive: true,
-                ),
-                _field(line, 'unit_price', 'Unit price', decimals: 2),
-                _field(
-                  line,
-                  'discount_amount',
-                  'Discount amount',
-                  decimals: 2,
-                  required: false,
-                ),
-                _field(
-                  line,
-                  'tax_amount',
-                  'Tax amount',
-                  decimals: 2,
-                  required: false,
-                ),
-              ],
+                ],
+              ),
             ),
-          TextButton(
-            onPressed: _saving
-                ? null
-                : () => setState(() => _lines.add({'quantity': '1'})),
-            child: const Text('Add line'),
           ),
-          if (_error != null) Text(_error!),
-          FilledButton(
-            onPressed: _saving ? null : _save,
-            child: Text(
-              _saving
-                  ? 'Saving…'
-                  : widget.offline
-                  ? 'Save order draft'
-                  : 'Create order',
+          if (_error != null)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 60),
+              child: SingleChildScrollView(
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            ),
+          SafeArea(
+            top: false,
+            minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _saving ? null : _save,
+                child: Text(
+                  _saving
+                      ? 'Saving…'
+                      : widget.offline
+                      ? 'Save order draft'
+                      : 'Create order',
+                ),
+              ),
             ),
           ),
         ],
@@ -523,16 +587,20 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
         rows: saved
             .where(_selectable)
             .where(
-              (row) => "${row[_nameField]} ${row['sku'] ?? ''} ${row['barcode'] ?? ''}"
-                  .toLowerCase()
-                  .contains(term),
+              (row) =>
+                  "${row[_nameField]} ${row['sku'] ?? ''} ${row['barcode'] ?? ''}"
+                      .toLowerCase()
+                      .contains(term),
             )
             .toList(),
         next: false,
       );
     }
     final drafts = widget.drafts;
-    if (drafts != null && widget.product && widget.offline && !widget.orderPicker) {
+    if (drafts != null &&
+        widget.product &&
+        widget.offline &&
+        !widget.orderPicker) {
       final rows = await drafts.savedInventoryProducts(widget.api, search);
       return (rows: rows.where(_selectable).toList(), next: false);
     }
@@ -675,7 +743,12 @@ class _SalesRecordPickerState extends State<SalesRecordPicker> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (snapshot.hasError) {
-                  return Center(child: Text('${snapshot.error}'));
+                  return Center(
+                    child: SuiteNotice(
+                      '${snapshot.error}',
+                      icon: Icons.info_outline,
+                    ),
+                  );
                 }
                 final data = snapshot.requireData;
                 final rows = data.rows;
@@ -846,7 +919,8 @@ class _SalesOrderDraftsPageState extends State<SalesOrderDraftsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.sales,
       title: Text(
         widget.drafts.gst
             ? 'Saved GST drafts'
@@ -861,14 +935,18 @@ class _SalesOrderDraftsPageState extends State<SalesOrderDraftsPage> {
         if (_syncing || snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError)
+          return Center(
+            child: SuiteNotice('${snapshot.error}', icon: Icons.info_outline),
+          );
         final rows = snapshot.requireData;
         if (rows.isEmpty) {
           return Center(
-            child: Text(
+            child: SuiteNotice(
               widget.drafts.gst
                   ? 'No saved GST drafts'
                   : 'No saved order drafts',
+              icon: Icons.drafts_outlined,
             ),
           );
         }

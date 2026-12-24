@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -173,6 +174,9 @@ class _SalesCollectionPlanDialogState extends State<SalesCollectionPlanDialog> {
                   onSaved: (value) => _amount = value!.trim(),
                 ),
                 DropdownButtonFormField<int>(
+                  borderRadius: menuCorners,
+                  menuMaxHeight: 360,
+                  icon: const MenuChevron(),
                   initialValue: _owner,
                   decoration: const InputDecoration(
                     labelText: 'Collection owner',

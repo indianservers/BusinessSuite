@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -166,7 +167,7 @@ class _InventorySalesProductLinksPageState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: const Text('Linked Sales products'),
       actions: [
         IconButton(
@@ -197,14 +198,14 @@ class _InventorySalesProductLinksPageState
             ),
             if (loading) const LinearProgressIndicator(),
             if (!loading && snapshot.hasError)
-              ListTile(title: Text('${snapshot.error}'))
+              SuiteNotice('${snapshot.error}',icon:Icons.info_outline)
             else if (!loading && result?.record == null)
-              const ListTile(title: Text('No saved Sales product links.'))
+              const SuiteNotice('No saved Sales product links.', icon: Icons.cloud_off_outlined, hint: 'Connect and refresh to load the latest data.')
             else if (!loading) ...[
               if (!live)
                 const ListTile(title: Text('Saved product links · Read-only')),
               if (rows.isEmpty)
-                const ListTile(title: Text('No Sales products linked.')),
+                const SuiteNotice('No Sales products linked.', icon: Icons.inbox_outlined),
               for (final row in rows)
                 ListTile(
                   title: Text('${row['label']}'),
@@ -290,7 +291,7 @@ class _SalesProductOptionsState extends State<_SalesProductOptions> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Choose Sales product')),
+    appBar: workspaceBar(SuiteArea.stock, title: const Text('Choose Sales product')),
     body: FutureBuilder<Json>(
       future: _options,
       builder: (context, snapshot) {
@@ -317,7 +318,7 @@ class _SalesProductOptionsState extends State<_SalesProductOptions> {
             if (loading)
               const LinearProgressIndicator()
             else if (snapshot.hasError) ...[
-              ListTile(title: Text('${snapshot.error}')),
+              SuiteNotice('${snapshot.error}',icon:Icons.info_outline),
               TextButton(
                 onPressed: () => _move(_page),
                 child: const Text('Retry choices'),
@@ -336,7 +337,7 @@ class _SalesProductOptionsState extends State<_SalesProductOptions> {
                       : () => Navigator.pop(context, row),
                 ),
               if (rows.isEmpty)
-                const ListTile(title: Text('No matching products.')),
+                const SuiteNotice('No matching products.', icon: Icons.search_off_rounded, hint: 'Try a different search or filter.'),
               Wrap(
                 spacing: 8,
                 children: [

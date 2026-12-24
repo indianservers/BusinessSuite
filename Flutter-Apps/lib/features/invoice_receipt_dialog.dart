@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
@@ -188,7 +189,11 @@ class _InvoiceReceiptDialogState extends State<InvoiceReceiptDialog> {
                 },
               ),
               DropdownButtonFormField<String>(
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
                 key: ValueKey(_method),
+                isExpanded: true,
                 initialValue: _method,
                 decoration: const InputDecoration(labelText: 'Payment method'),
                 items: [

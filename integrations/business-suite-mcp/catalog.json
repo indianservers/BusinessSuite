@@ -1,0 +1,479 @@
+[
+  {
+    "area": "actions",
+    "policy": "proposal",
+    "source": "ACTIONS",
+    "features": [
+      "CREATE_CRM_DRAFT_MESSAGE",
+      "CREATE_CRM_FOLLOWUP_TASK",
+      "CREATE_HRMS_ATTENDANCE_ALERT",
+      "CREATE_HRMS_LEAVE_REQUEST",
+      "CREATE_HRMS_LETTER_DRAFT",
+      "CREATE_PMS_RISK_LOG",
+      "CREATE_PMS_SUBTASK",
+      "CREATE_PMS_TASK",
+      "UPDATE_CRM_LEAD_SCORE_STATUS"
+    ]
+  },
+  {
+    "area": "actions",
+    "policy": "suite_only",
+    "source": "ACTIONS",
+    "features": [
+      "EXECUTE_PMS_OPERATOR_PLAN",
+      "EXECUTE_PMS_OPERATOR_SETUP",
+      "SAVE_CANDIDATE_SCREENING_SUMMARY"
+    ]
+  },
+  {
+    "area": "assistant",
+    "policy": "proposal",
+    "source": "ASSISTANT",
+    "features": [
+      "invoices.prepare",
+      "projects.create",
+      "tasks.assign",
+      "tasks.create"
+    ]
+  },
+  {
+    "area": "assistant",
+    "policy": "restricted",
+    "source": "ASSISTANT",
+    "features": [
+      "custom_fields.get",
+      "customers.search",
+      "documents.search",
+      "invoices.search",
+      "projects.search",
+      "projects.summary",
+      "reports.customer_revenue",
+      "reports.invoice_aging",
+      "tasks.mine",
+      "tasks.overdue",
+      "tasks.search",
+      "time.summary",
+      "users.search",
+      "users.workload"
+    ]
+  },
+  {
+    "area": "assistant",
+    "policy": "suite_only",
+    "source": "ASSISTANT",
+    "features": [
+      "invoices.issue",
+      "invoices.send",
+      "payments.record"
+    ]
+  },
+  {
+    "area": "crm",
+    "policy": "pilot",
+    "source": "SUITE",
+    "features": [
+      "crm.deals",
+      "crm.leads",
+      "crm.task",
+      "crm.tasks"
+    ]
+  },
+  {
+    "area": "crm",
+    "policy": "proposal",
+    "source": "LEGACY",
+    "features": [
+      "crm_create_followup_task_draft",
+      "crm_draft_message",
+      "crm_propose_lead_update"
+    ]
+  },
+  {
+    "area": "crm",
+    "policy": "proposal",
+    "source": "SUITE",
+    "features": [
+      "crm.add_note",
+      "crm.convert_lead",
+      "crm.create_artifact",
+      "crm.create_form",
+      "crm.create_lead",
+      "crm.create_reminder",
+      "crm.create_saved_view",
+      "crm.create_task",
+      "crm.edit_artifact",
+      "crm.edit_form",
+      "crm.qualify_lead",
+      "crm.update_lead",
+      "crm.update_saved_view",
+      "crm.update_task"
+    ]
+  },
+  {
+    "area": "crm",
+    "policy": "restricted",
+    "source": "LEGACY",
+    "features": [
+      "crm_get_customer",
+      "crm_get_customer_activities",
+      "crm_get_customer_deals",
+      "crm_get_deal",
+      "crm_get_deal_activities",
+      "crm_get_deal_notes",
+      "crm_get_lead",
+      "crm_get_lead_activities",
+      "crm_get_overdue_followups",
+      "crm_search_duplicate_leads"
+    ]
+  },
+  {
+    "area": "crm",
+    "policy": "restricted",
+    "source": "SUITE",
+    "features": [
+      "crm.artifact",
+      "crm.artifacts",
+      "crm.companies",
+      "crm.contacts",
+      "crm.dashboard_panel",
+      "crm.deal",
+      "crm.form",
+      "crm.forms",
+      "crm.lead",
+      "crm.lead_qualification",
+      "crm.people",
+      "crm.report",
+      "crm.saved_views",
+      "crm.search_knowledge",
+      "crm.shared_artifact"
+    ]
+  },
+  {
+    "area": "crm",
+    "policy": "suite_only",
+    "source": "SUITE",
+    "features": [
+      "crm.close_form",
+      "crm.connector_action",
+      "crm.connector_read",
+      "crm.edit_image",
+      "crm.event_message",
+      "crm.generate_image",
+      "crm.import_image",
+      "crm.mcp_action",
+      "crm.publish_form",
+      "crm.remember",
+      "crm.remove_saved_view",
+      "crm.send_lead_message",
+      "crm.transcribe_audio"
+    ]
+  },
+  {
+    "area": "cross",
+    "policy": "restricted",
+    "source": "LEGACY",
+    "features": [
+      "cross_get_alerts",
+      "cross_get_business_summary",
+      "cross_get_pending_approvals",
+      "cross_safe_search_crm",
+      "cross_safe_search_hrms",
+      "cross_safe_search_pms"
+    ]
+  },
+  {
+    "area": "fam",
+    "policy": "proposal",
+    "source": "SUITE",
+    "features": [
+      "fam.create_cost_center",
+      "fam.draft_voucher"
+    ]
+  },
+  {
+    "area": "fam",
+    "policy": "restricted",
+    "source": "SUITE",
+    "features": [
+      "fam.branches",
+      "fam.cost_centers",
+      "fam.dashboard",
+      "fam.financial_years",
+      "fam.ledgers",
+      "fam.search_knowledge",
+      "fam.voucher",
+      "fam.voucher_types",
+      "fam.vouchers"
+    ]
+  },
+  {
+    "area": "fam",
+    "policy": "suite_only",
+    "source": "SUITE",
+    "features": [
+      "fam.remember"
+    ]
+  },
+  {
+    "area": "hrms",
+    "policy": "pilot",
+    "source": "SUITE",
+    "features": [
+      "hrms.leave_balance",
+      "hrms.leave_types",
+      "hrms.my_leave",
+      "hrms.my_tickets",
+      "hrms.ticket_categories"
+    ]
+  },
+  {
+    "area": "hrms",
+    "policy": "proposal",
+    "source": "LEGACY",
+    "features": [
+      "hrms_create_attendance_alert_proposal",
+      "hrms_create_leave_request_proposal",
+      "hrms_generate_letter_draft"
+    ]
+  },
+  {
+    "area": "hrms",
+    "policy": "proposal",
+    "source": "SUITE",
+    "features": [
+      "hrms.assign_ticket",
+      "hrms.create_artifact",
+      "hrms.create_form",
+      "hrms.create_reminder",
+      "hrms.create_saved_view",
+      "hrms.create_ticket",
+      "hrms.edit_artifact",
+      "hrms.edit_form",
+      "hrms.escalate_ticket",
+      "hrms.request_leave",
+      "hrms.status_ticket",
+      "hrms.update_saved_view"
+    ]
+  },
+  {
+    "area": "hrms",
+    "policy": "restricted",
+    "source": "LEGACY",
+    "features": [
+      "hrms_get_attendance",
+      "hrms_get_candidate",
+      "hrms_get_employee",
+      "hrms_get_job_opening",
+      "hrms_get_leave_balance",
+      "hrms_get_policy_document",
+      "hrms_get_shift",
+      "hrms_get_team_leave_calendar",
+      "hrms_search_policy"
+    ]
+  },
+  {
+    "area": "hrms",
+    "policy": "restricted",
+    "source": "SUITE",
+    "features": [
+      "hrms.artifact",
+      "hrms.artifacts",
+      "hrms.dashboard_panel",
+      "hrms.directory",
+      "hrms.employee",
+      "hrms.form",
+      "hrms.forms",
+      "hrms.pending_leave",
+      "hrms.people",
+      "hrms.policies",
+      "hrms.report",
+      "hrms.saved_views",
+      "hrms.search_knowledge",
+      "hrms.shared_artifact",
+      "hrms.team_availability",
+      "hrms.ticket"
+    ]
+  },
+  {
+    "area": "hrms",
+    "policy": "suite_only",
+    "source": "LEGACY",
+    "features": [
+      "hrms_get_candidate_resume_text"
+    ]
+  },
+  {
+    "area": "hrms",
+    "policy": "suite_only",
+    "source": "SUITE",
+    "features": [
+      "hrms.approve_leave",
+      "hrms.close_form",
+      "hrms.connector_action",
+      "hrms.connector_read",
+      "hrms.edit_image",
+      "hrms.generate_image",
+      "hrms.import_image",
+      "hrms.mcp_action",
+      "hrms.publish_form",
+      "hrms.remember",
+      "hrms.remove_saved_view",
+      "hrms.reply_ticket",
+      "hrms.transcribe_audio",
+      "hrms.update_employee"
+    ]
+  },
+  {
+    "area": "pms",
+    "policy": "pilot",
+    "source": "SUITE",
+    "features": [
+      "pms.milestone",
+      "pms.milestones",
+      "pms.projects",
+      "pms.tasks"
+    ]
+  },
+  {
+    "area": "pms",
+    "policy": "proposal",
+    "source": "LEGACY",
+    "features": [
+      "pms_create_project_status_report_draft",
+      "pms_create_risk_log_proposal",
+      "pms_create_subtask_draft",
+      "pms_create_task_draft"
+    ]
+  },
+  {
+    "area": "pms",
+    "policy": "proposal",
+    "source": "SUITE",
+    "features": [
+      "pms.create_artifact",
+      "pms.create_calendar_event",
+      "pms.create_form",
+      "pms.create_milestone",
+      "pms.create_project",
+      "pms.create_reminder",
+      "pms.create_saved_view",
+      "pms.create_task",
+      "pms.create_time_log",
+      "pms.edit_artifact",
+      "pms.edit_calendar_event",
+      "pms.edit_form",
+      "pms.edit_time_log",
+      "pms.kickoff",
+      "pms.start_timer",
+      "pms.stop_timer",
+      "pms.task_plan",
+      "pms.update_milestone",
+      "pms.update_saved_view"
+    ]
+  },
+  {
+    "area": "pms",
+    "policy": "restricted",
+    "source": "LEGACY",
+    "features": [
+      "pms_get_delayed_tasks",
+      "pms_get_milestones",
+      "pms_get_project",
+      "pms_get_project_comments",
+      "pms_get_project_tasks",
+      "pms_get_task_dependencies",
+      "pms_get_team_members",
+      "pms_get_team_workload"
+    ]
+  },
+  {
+    "area": "pms",
+    "policy": "restricted",
+    "source": "SUITE",
+    "features": [
+      "pms.artifact",
+      "pms.artifacts",
+      "pms.calendar_event",
+      "pms.calendar_events",
+      "pms.calendar_policy",
+      "pms.calendar_slots",
+      "pms.dashboard_panel",
+      "pms.form",
+      "pms.forms",
+      "pms.rebalance_workload",
+      "pms.report",
+      "pms.saved_views",
+      "pms.search_knowledge",
+      "pms.shared_artifact",
+      "pms.time_log",
+      "pms.time_summary",
+      "pms.timer",
+      "pms.workload"
+    ]
+  },
+  {
+    "area": "pms",
+    "policy": "suite_only",
+    "source": "SUITE",
+    "features": [
+      "pms.close_form",
+      "pms.connector_action",
+      "pms.connector_read",
+      "pms.discard_timer",
+      "pms.edit_image",
+      "pms.event_message",
+      "pms.generate_image",
+      "pms.import_image",
+      "pms.mcp_action",
+      "pms.publish_form",
+      "pms.remember",
+      "pms.remember_module",
+      "pms.remove_calendar_event",
+      "pms.remove_saved_view",
+      "pms.remove_time_log",
+      "pms.run_playbook",
+      "pms.save_playbook",
+      "pms.schedule",
+      "pms.transcribe_audio",
+      "pms.undo",
+      "pms.watch"
+    ]
+  },
+  {
+    "area": "srm",
+    "policy": "pilot",
+    "source": "SUITE",
+    "features": [
+      "srm.inventory"
+    ]
+  },
+  {
+    "area": "srm",
+    "policy": "proposal",
+    "source": "SUITE",
+    "features": [
+      "srm.draft_invoice"
+    ]
+  },
+  {
+    "area": "srm",
+    "policy": "restricted",
+    "source": "SUITE",
+    "features": [
+      "srm.dashboard",
+      "srm.invoice",
+      "srm.invoices",
+      "srm.report",
+      "srm.sales_orders",
+      "srm.search_knowledge"
+    ]
+  },
+  {
+    "area": "srm",
+    "policy": "suite_only",
+    "source": "SUITE",
+    "features": [
+      "srm.remember"
+    ]
+  }
+]

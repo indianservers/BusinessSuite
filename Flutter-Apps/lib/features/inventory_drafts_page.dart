@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/inventory_offline_creates.dart';
@@ -208,7 +209,7 @@ class _InventoryDraftsPageState extends State<InventoryDraftsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Product drafts')),
+    appBar: workspaceBar(SuiteArea.stock, title: const Text('Product drafts')),
     body: ListView(
       controller: _scroll,
       padding: const EdgeInsets.all(16),
@@ -249,6 +250,9 @@ class _InventoryDraftsPageState extends State<InventoryDraftsPage> {
                       ? _branchId
                       : null;
                   return DropdownButtonFormField<int>(
+                    borderRadius: menuCorners,
+                    menuMaxHeight: 360,
+                    icon: const MenuChevron(),
                     key: ValueKey(selected),
                     initialValue: selected,
                     isExpanded: true,
@@ -354,7 +358,7 @@ class _InventoryDraftsPageState extends State<InventoryDraftsPage> {
           future: _entries,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return ListTile(title: Text('${snapshot.error}'));
+              return SuiteNotice('${snapshot.error}',icon:Icons.info_outline);
             }
             final entries = snapshot.data;
             if (entries == null) return const LinearProgressIndicator();
@@ -362,7 +366,7 @@ class _InventoryDraftsPageState extends State<InventoryDraftsPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (entries.isEmpty)
-                  const ListTile(title: Text('No saved product drafts')),
+                  const SuiteNotice('No saved product drafts', icon: Icons.cloud_off_outlined, hint: 'Connect and refresh to load the latest data.'),
                 for (final entry in entries)
                   ListTile(
                     title: Text('${entry['product']['name']}'),

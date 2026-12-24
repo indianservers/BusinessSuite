@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -48,7 +49,7 @@ class _PowerEnvironmentPageState extends State<PowerEnvironmentPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.business,
       title: Text(
         widget._automationId == null
             ? 'Power Apps · ${widget.environment}'
@@ -97,7 +98,7 @@ class _PowerEnvironmentPageState extends State<PowerEnvironmentPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             if (recent.isEmpty)
-              const ListTile(title: Text('No recent resources')),
+              const SuiteNotice('No recent resources', icon: Icons.inbox_outlined),
             for (final resource in recent)
               if (resource['name'] case final String name)
                 ListTile(
@@ -157,7 +158,7 @@ class _AutomationDetails extends StatelessWidget {
             ListTile(title: Text(label), subtitle: Text('$value')),
         const Divider(),
         Text('Workflow steps', style: Theme.of(context).textTheme.titleMedium),
-        if (nodes.isEmpty) const ListTile(title: Text('No workflow steps')),
+        if (nodes.isEmpty) const SuiteNotice('No workflow steps', icon: Icons.inbox_outlined),
         for (final node in nodes)
           ListTile(
             title: Text('${node['label'] ?? node['id'] ?? 'Step'}'),

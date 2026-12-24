@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -79,7 +80,7 @@ class _InventoryBatchPageState extends State<InventoryBatchPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: const Text('Batch details'),
       actions: [
         IconButton(
@@ -94,7 +95,7 @@ class _InventoryBatchPageState extends State<InventoryBatchPage> {
     body: FutureBuilder<({Json? record, bool live})>(
       future: _detail,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final cached = snapshot.data?.record ?? _saved;
         final record = cached ?? widget.summary;
         final serials = _serials(record).toList();
@@ -121,16 +122,13 @@ class _InventoryBatchPageState extends State<InventoryBatchPage> {
                   const LinearProgressIndicator()
                 else if (snapshot.data?.live != true)
                   Text(cached == null ? 'Saved batch summary' : 'Saved batch'),
-                Text(
+                RecordHeading(
                   '${record['batch_number'] ?? 'Batch'}',
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  Icons.inventory_2_outlined,
                 ),
                 for (final field in InventoryBatchPage.fields.entries)
                   if (field.key != 'batch_number' && record[field.key] != null)
-                    ListTile(
-                      title: Text(field.value),
-                      subtitle: Text('${record[field.key]}'),
-                    ),
+                    RecordField(field.value, '${record[field.key]}'),
                 if (cached != null && serials.isEmpty)
                   const Text('No serial numbers in this batch.'),
                 if (serials.isNotEmpty)

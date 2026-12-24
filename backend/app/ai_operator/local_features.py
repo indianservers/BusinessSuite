@@ -32,6 +32,13 @@ def fit():
     return rows,idf,vectors
 
 
+@lru_cache(maxsize=1)
+def expanded_fit():
+    from app.ai_operator.expanded_corpus import examples as expanded, sales_examples
+    rows = expanded(60) + sales_examples()
+    return rows, *fit_rows(rows)
+
+
 def fit_rows(rows,max_vocabulary=None,feature_extractor=None):
     extractor=feature_extractor or features
     counts=[extractor(row['text']) for row in rows]

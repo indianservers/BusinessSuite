@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from app.ai_operator.local_corpus import VERSION, examples
 
 ALIASES = {'SRM':'Sales','SALES':'Sales','CRM':'CRM','PMS':'PMS','HRMS':'HRMS','HR':'HRMS'}
-SCOPES = {'Sales':'SRM','CRM':'CRM','PMS':'PMS','HRMS':'HRMS'}
+SCOPES = {'Sales':'SRM','CRM':'CRM','PMS':'PMS','HRMS':'HRMS','FAM':'FAM','Inventory':'SRM'}
 from app.ai_operator.local_features import features,fit,head
 
 
@@ -92,6 +92,10 @@ def _quoted_lead_read(command, module):
 
 def parse(text, module=None, *, timezone='Asia/Kolkata', instant=None, model_scope=None, read_context=()):
     text=text.strip(); command=head(text)
+    prefix = re.match(r'^(FAM|Inventory)\s*:\s*', text, re.I)
+    if prefix or module in ('FAM', 'Inventory'):
+        selected = 'FAM' if module == 'FAM' or (prefix and prefix[1].upper() == 'FAM') else 'Inventory'
+        return topic_read(selected, text[prefix.end():] if prefix else text)
     unquoted=re.sub(r'"[^"\n]*"|“[^”\n]*”', ' ',command)
     explicit=re.match(r'^\s*(CRM|PMS|HRMS|HR|Sales|SRM)\s*:',text,re.I)
     selected=ALIASES.get(str(module).upper(),'CRM')
@@ -115,6 +119,12 @@ def parse(text, module=None, *, timezone='Asia/Kolkata', instant=None, model_sco
     compound=re.sub(r'\bmemory and playbooks\b','playbooks',unquoted.partition(':')[0],flags=re.I)
     if re.search(r'\band\b|\balso\b|;',compound,re.I):
         return Interpretation(selected,'unsupported',question='Please request one operation at a time so its scope and review are clear.')
+    if selected == 'Sales' and re.search(r'\b(stock|inventory)\b', unquoted, re.I) and not re.search(r'["“]|matching|named|containing|search', command, re.I):
+        from app.ai_operator.module_intents import predict as topic_predict
+        prediction = topic_predict('Inventory', command)
+        if prediction and prediction['accepted']:
+            intent = 'inventory.list' if prediction['intent'] == 'items' else 'sales.dashboard'
+            return Interpretation('Sales', intent, prediction['score'], neural={**prediction, 'used': True})
     if selected=='HRMS':
         from app.ai_operator.ticket_actions import interpret as ticket_intent
         ticket=ticket_intent(text)
@@ -205,9 +215,23 @@ def parse(text, module=None, *, timezone='Asia/Kolkata', instant=None, model_sco
     return Interpretation(selected,intent,round(confidence,3),slots,question,neural)
 
 
+def topic_read(module, command):
+    from app.ai_operator.module_intents import predict, TOOLS
+    prediction = predict(module, command)
+    if not prediction or not prediction['accepted'] or re.search(r'\band\b|\balso\b|;|["“]|\d', command, re.I):
+        if module == 'FAM':
+            raise HTTPException(422, 'Local NLP is not trained for Finance requests of this kind. Ask for one read, such as "Show ledgers".')
+        return Interpretation(module, 'unsupported', question='Ask for the stock item list or inventory dashboard.')
+    prediction['used'] = True
+    return Interpretation(module, TOOLS[module][prediction['intent']], prediction['score'], neural=prediction)
+
+
 def contexts(intent, project_id=None, timezone='Asia/Kolkata'):
     name=intent.intent; module=intent.module
     if intent.question:return []
+    if module in ('FAM', 'Inventory'):
+        from app.ai_operator.module_intents import TOOLS
+        return [{'tool': name, 'payload': {}}] if name in TOOLS[module].values() else []
     if name=='milestone.update':
         ident=intent.slots.get('record_id')
         return [{'tool':'pms.milestone','record_id':ident}] if ident else []

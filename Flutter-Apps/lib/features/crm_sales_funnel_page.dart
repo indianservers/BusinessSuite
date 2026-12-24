@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -95,7 +96,7 @@ class _CrmSalesFunnelPageState extends State<CrmSalesFunnelPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Sales Funnel'),
       actions: [
         IconButton(
@@ -125,7 +126,7 @@ class _CrmSalesFunnelPageState extends State<CrmSalesFunnelPage> {
           children: [
             if (loading) const LinearProgressIndicator(),
             if (!loading && snapshot.hasError)
-              ListTile(title: Text('${snapshot.error}'))
+              SuiteNotice('${snapshot.error}',icon:Icons.info_outline)
             else if (record != null) ...[
               if (loading || snapshot.data?.live == false)
                 const ListTile(title: Text('Saved sales funnel')),
@@ -170,9 +171,9 @@ class _CrmSalesFunnelPageState extends State<CrmSalesFunnelPage> {
                     ),
                   ),
               ] else
-                const ListTile(title: Text('No funnel stages in this report.')),
+                const SuiteNotice('No funnel stages in this report.', icon: Icons.inbox_outlined),
             ] else if (!loading)
-              const ListTile(title: Text('No saved sales funnel.')),
+              const SuiteNotice('No saved sales funnel.', icon: Icons.cloud_off_outlined, hint: 'Connect and refresh to load the latest data.'),
           ],
         );
       },

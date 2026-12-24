@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import '../app_controller.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -241,7 +242,10 @@ class _PmsPlannerPageState extends State<PmsPlannerPage> {
       builder: (context, candidates, rejected) => InkWell(
         key: ValueKey('calendar-day-${date(day)}'),
         onTap: () => setState(() => _day = day),
-        child: Container(
+        child: AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 160),
           margin: const EdgeInsets.all(2),
           decoration: BoxDecoration(
             border: Border.all(
@@ -252,16 +256,40 @@ class _PmsPlannerPageState extends State<PmsPlannerPage> {
                 : null,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text('${day.day}'),
-              if (count > 0)
-                Text(
-                  '$count items',
-                  style: Theme.of(context).textTheme.labelSmall,
+          child: Semantics(
+            selected: DateUtils.isSameDay(day, _day),
+            label: MaterialLocalizations.of(context).formatFullDate(day),
+            value: count == 1 ? '1 item' : '${count} items',
+            excludeSemantics: true,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${day.day}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    if (count > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.primary,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '$count',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-            ],
+              ),
+            ),
           ),
         ),
       ),
@@ -303,7 +331,11 @@ class _PmsPlannerPageState extends State<PmsPlannerPage> {
     setState(
       () => _day = _view == 'Month'
           ? DateTime(_day.year, _day.month + step, 1)
-          : _day.add(Duration(days: step * (_view == 'Week' ? 7 : 1))),
+          : _day.add(
+              Duration(
+                days: step * (_view == 'Week' || _view == 'Agenda' ? 7 : 1),
+              ),
+            ),
     );
     await _load();
   }
@@ -312,7 +344,9 @@ class _PmsPlannerPageState extends State<PmsPlannerPage> {
   Widget build(BuildContext context) {
     final month = DateTime(_day.year, _day.month),
         days = DateTime(_day.year, _day.month + 1, 0).day;
-    final agenda = _view == 'Week'
+    final agenda = _view == 'Agenda'
+        ? List.generate(7, (i) => DateTime(_day.year, _day.month, _day.day + i))
+        : _view == 'Week'
         ? List.generate(
             7,
             (i) => _day
@@ -321,7 +355,7 @@ class _PmsPlannerPageState extends State<PmsPlannerPage> {
           )
         : [_day];
     return Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.projects,
         title: const Text('Calendar & planner'),
         actions: [
           IconButton(
@@ -343,7 +377,9 @@ class _PmsPlannerPageState extends State<PmsPlannerPage> {
           ),
         ],
       ),
-      body: Column(
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 84),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
           if (_loading) const LinearProgressIndicator(),
           if (_error != null)
@@ -358,6 +394,10 @@ class _PmsPlannerPageState extends State<PmsPlannerPage> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: DropdownButtonFormField<int>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
+              isExpanded: true,
               initialValue: _projectId,
               decoration: const InputDecoration(labelText: 'Project'),
               items: [
@@ -376,14 +416,36 @@ class _PmsPlannerPageState extends State<PmsPlannerPage> {
             ),
           ),
           Row(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               IconButton(
                 tooltip: 'Previous period',
                 onPressed: () => _navigate(-1),
                 icon: const Icon(Icons.chevron_left),
               ),
-              Text('${_day.year}-${_day.month.toString().padLeft(2, '0')}'),
+              Expanded(
+                child: TextButton(
+                  onPressed: () async {
+                    final chosen = await showDatePicker(
+                      context: context,
+                      initialDate: _day,
+                      firstDate: DateTime(_day.year - 100),
+                      lastDate: DateTime(_day.year + 101),
+                    );
+                    if (!mounted || chosen == null) return;
+                    setState(() => _day = chosen);
+                    await _load();
+                  },
+                  child: Text(
+                    MaterialLocalizations.of(context).formatMonthYear(_day),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Next period',
+                onPressed: () => _navigate(1),
+                icon: const Icon(Icons.chevron_right),
+              ),
               TextButton(
                 onPressed: () async {
                   setState(() => _day = DateUtils.dateOnly(DateTime.now()));
@@ -391,43 +453,61 @@ class _PmsPlannerPageState extends State<PmsPlannerPage> {
                 },
                 child: const Text('Today'),
               ),
-              IconButton(
-                tooltip: 'Next period',
-                onPressed: () => _navigate(1),
-                icon: const Icon(Icons.chevron_right),
-              ),
-              DropdownButton<String>(
-                value: _view,
-                items: const ['Month', 'Week', 'Day', 'Agenda']
-                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                    .toList(),
-                onChanged: (v) => setState(() => _view = v!),
-              ),
             ],
           ),
-          Expanded(
-            child: ListView(
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
               children: [
-                if (_view == 'Month')
-                  GridView.count(
-                    crossAxisCount: 7,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    children: [
-                      for (var i = 1; i < month.weekday; i++) const SizedBox(),
-                      for (var d = 1; d <= days; d++)
-                        _dayCell(DateTime(_day.year, _day.month, d)),
-                    ],
+                for (final view in const ['Month', 'Week', 'Day', 'Agenda'])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      showCheckmark: false,
+                      label: Text(view),
+                      selected: _view == view,
+                      onSelected: (_) => setState(() => _view = view),
+                    ),
                   ),
-                for (final day in agenda) ...[
-                  ListTile(title: Text(date(day))),
-                  if (_items(day).isEmpty)
-                    const ListTile(title: Text('No scheduled items')),
-                  ..._items(day).map(_item),
-                ],
               ],
             ),
           ),
+          if (_view == 'Month') ...[
+            Row(
+              children: [
+                for (final i in const [1, 2, 3, 4, 5, 6, 0])
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        MaterialLocalizations.of(context).narrowWeekdays[i],
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            GridView.count(
+              crossAxisCount: 7,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (var i = 1; i < month.weekday; i++) const SizedBox(),
+                for (var d = 1; d <= days; d++)
+                  _dayCell(DateTime(_day.year, _day.month, d)),
+              ],
+            ),
+          ],
+          for (final day in agenda) ...[
+            ListTile(
+              title: Text(
+                MaterialLocalizations.of(context).formatFullDate(day),
+              ),
+            ),
+            if (_items(day).isEmpty)
+              const SuiteNotice('No scheduled items', icon: Icons.inbox_outlined),
+            ..._items(day).map(_item),
+          ],
         ],
       ),
       floatingActionButton: c.selected?.canEdit == true

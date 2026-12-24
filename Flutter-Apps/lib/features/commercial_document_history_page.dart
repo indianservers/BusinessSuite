@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -131,7 +132,7 @@ class _CommercialDocumentHistoryPageState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.sales,
       title: const Text('Document history'),
       actions: [
         IconButton(
@@ -144,7 +145,7 @@ class _CommercialDocumentHistoryPageState
     body: FutureBuilder<({Json? record, bool live})>(
       future: _history,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final done = snapshot.connectionState == ConnectionState.done;
         final record = snapshot.data?.record ?? _cached;
         final live = done && snapshot.data?.live == true;
@@ -160,12 +161,10 @@ class _CommercialDocumentHistoryPageState
             if (index == 0) {
               if (!done) return const LinearProgressIndicator();
               if (record == null) {
-                return const ListTile(
-                  title: Text('No saved document history.'),
-                );
+                return const SuiteNotice('No saved document history.',icon:Icons.cloud_off_outlined, hint:'Connect and refresh to load the latest data.');
               }
               if (entries.isEmpty) {
-                return const ListTile(title: Text('No document history yet.'));
+                return const SuiteNotice('No document history yet.', icon: Icons.inbox_outlined);
               }
               return live
                   ? const SizedBox.shrink()

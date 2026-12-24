@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -324,6 +325,9 @@ class _InventoryPurchaseOrderFormState
             child: Text("${line.product?['item_name'] ?? 'Choose product'}"),
           ),
           DropdownButtonFormField<int>(
+            borderRadius: menuCorners,
+            menuMaxHeight: 360,
+            icon: const MenuChevron(),
             isExpanded: true,
             initialValue: warehouses.any((row) => row['id'] == line.warehouse)
                 ? line.warehouse
@@ -351,7 +355,7 @@ class _InventoryPurchaseOrderFormState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: Text(
         widget.rejectedDraft == null
             ? 'New purchase order'

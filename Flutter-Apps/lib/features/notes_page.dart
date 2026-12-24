@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -34,7 +35,7 @@ class _NoteHistoryState extends State<_NoteHistory> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Version history')),
+    appBar: workspaceBar(SuiteArea.business, title: const Text('Version history')),
     body: FutureBuilder(
       future: _preview ?? _versions,
       builder: (context, snapshot) {
@@ -42,14 +43,14 @@ class _NoteHistoryState extends State<_NoteHistory> {
           return const Center(child: CircularProgressIndicator());
         }
         if (snapshot.hasError) {
-          return Center(child: Text('${snapshot.error}'));
+          return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         }
         final data = snapshot.data;
         if (data is List) {
           return ListView(
             children: [
               if (data.isEmpty)
-                const ListTile(title: Text('No saved versions')),
+                const SuiteNotice('No saved versions', icon: Icons.cloud_off_outlined, hint: 'Connect and refresh to load the latest data.'),
               for (final revision in data.whereType<Map<String, dynamic>>())
                 ListTile(
                   title: Text(
@@ -666,7 +667,7 @@ class _NotesPageState extends State<NotesPage> {
           }).toList()
         : const <Map<String, dynamic>>[];
     return Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.business,
         title: const Text('Notes'),
         actions: [
           PopupMenuButton<String>(
@@ -1484,7 +1485,7 @@ class _NoteEditorState extends State<_NoteEditor> {
       if (discard == true && context.mounted) Navigator.of(context).pop();
     },
     child: Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.business,
         title: Text(widget.summary == null ? 'New note' : 'Note'),
         actions: [
           if (widget.summary != null)

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -140,7 +141,7 @@ class _BranchSettingsPanelState extends State<BranchSettingsPanel> {
               ),
           ],
           if (branches.isEmpty)
-            const ListTile(title: Text('No accessible branches')),
+            const SuiteNotice('No accessible branches', icon: Icons.inbox_outlined),
           for (final branch in branches)
             ListTile(
               leading: const Icon(Icons.location_on_outlined),

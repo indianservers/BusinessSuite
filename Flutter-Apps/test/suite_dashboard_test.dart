@@ -87,7 +87,7 @@ class _DelayedNoteBodies extends NotesOfflineCache {
 }
 
 void main() {
-  testWidgets('First launch opens server setup directly from sign-in', (
+  testWidgets('First launch tests and saves the server without opening another screen', (
     tester,
   ) async {
     String? saved;
@@ -104,9 +104,8 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Set server address'));
     await tester.pumpAndSettle();
-    expect(find.text('Server settings'), findsOneWidget);
+    expect(find.text('Connect your workspace'), findsOneWidget);
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Business Suite server URL'),
       'http://10.0.2.2:1534/api/v1',
@@ -121,7 +120,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Business Suite server reached.'), findsOneWidget);
     expect(saved, isNull);
-    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     expect(saved, 'http://10.0.2.2:1534/api/v1');
     expect(find.text('Server settings'), findsNothing);

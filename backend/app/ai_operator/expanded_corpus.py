@@ -99,6 +99,45 @@ def candidates(module,intent):
     raise ValueError((module,intent))
 
 
+def sales_examples():
+    """Extend the authored base without modifying platform or tenant datasets."""
+    phrases = {
+        'sales.dashboard': 'sales dashboard|billing overview|sales totals|sales performance dashboard',
+        'invoices.list': 'invoice register|all invoices|billing documents|sales invoices',
+        'invoices.overdue': 'past due invoices|overdue bills|invoices past their deadline|late invoices',
+        'invoices.unpaid': 'unpaid invoices|invoices awaiting payment|outstanding balances|invoices pending payment',
+        'invoices.draft': 'draft invoices|unissued invoices|invoice drafts|bills in draft status',
+        'invoices.today': 'invoices due today|today invoice deadlines|bills payable today|invoices with a deadline today',
+        'customers.list': 'customer list|customer directory|client companies|sales customers',
+        'inventory.list': 'inventory items|stock items|product catalog|stock register',
+        'inventory.search': 'inventory matching "Pen"|stock named "Pen"|products containing "Pen"|item called "Pen"',
+        'orders.list': 'sales orders|order register|customer orders|order records',
+        'reminders.today': 'today reminders|sales reminders due today|billing alerts today|my reminders today',
+        'jobs.today': 'today jobs|work due today|today tasks|billing jobs for today',
+        'invoices.report': 'invoice report|invoice totals by currency|billing report|invoice amounts grouped by currency',
+        'invoice.create': 'draft an invoice|prepare a new bill|create a sales invoice|make an invoice draft',
+        'invoice.send': 'email an invoice|send the bill|deliver invoice to customer|dispatch invoice',
+        'invoice.issue': 'issue the invoice|finalize the bill|release sales invoice|issue invoice document',
+        'payment.record': 'record a payment|register payment|add a payment receipt|log customer payment',
+        'orders.create': 'create a sales order|draft an order|prepare customer order|add new order',
+        'summary': 'sales summary|billing recap|sales highlights|business summary',
+        'risk': 'sales risks|billing concerns|accounts at risk|collection risks',
+    }
+    from app.ai_operator.local_corpus import examples as base
+    rows = [r for r in base() if r['module']=='Sales']
+    seen = {tuple(sorted(features(r['text']).items())) for r in rows}
+    for label, terms in phrases.items():
+        prefixes = ('I need to', 'help me', 'I want to', 'kindly', 'please', 'could we now') if label.startswith(('invoice.', 'payment.','orders.create')) else READ[:10]
+        for term in terms.split('|'):
+            for prefix in prefixes:
+                text = f'Sales: {prefix} {term}'
+                key = tuple(sorted(features(text).items()))
+                if key not in seen:
+                    rows.append(dict(module='Sales', intent=label, text=text))
+                    seen.add(key)
+    return rows
+
+
 def examples(per_intent=50):
     result=[];seen={}
     for module in ['PMS','CRM','HRMS']:

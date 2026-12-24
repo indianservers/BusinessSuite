@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -265,7 +266,7 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
             future: branches,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return ListTile(title: Text('${snapshot.error}'));
+                return SuiteNotice('${snapshot.error}',icon:Icons.info_outline);
               }
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Center(child: CircularProgressIndicator());
@@ -277,7 +278,7 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (active.isEmpty)
-                    const ListTile(title: Text('No active branches found.')),
+                    const SuiteNotice('No active branches found.', icon: Icons.store_outlined),
                   for (final branch in active)
                     ListTile(
                       title: Text('${branch['name']}'),
@@ -326,7 +327,8 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.hr,
       title: const Text('Employee categories'),
       actions: [
         IconButton(
@@ -345,7 +347,26 @@ class _EmployeeCategoriesPageState extends State<EmployeeCategoriesPage> {
         if (_message != null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(_message!),
+            child: Card(
+              child: ListTile(
+                leading: const Icon(Icons.info_outline_rounded),
+                title: Text(_message!),
+                subtitle:
+                    _snapshot == null &&
+                        !_busy &&
+                        _draft == null &&
+                        _serviceLinks.isEmpty
+                    ? Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () => _load(retry: true),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Try again'),
+                        ),
+                      )
+                    : null,
+              ),
+            ),
           ),
         if (_cached) const Text('Saved employee categories · offline'),
         if (!_cached && _snapshot?['can_manage'] == false)

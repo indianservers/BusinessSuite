@@ -30,7 +30,9 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--output',default=str(base_output.resolve()))
     parser.add_argument('--epochs',type=int,default=220)
-    parser.add_argument('--reviewed-examples',help='Approved JSON export from the NLP query review API')
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--reviewed-examples',help='Approved JSON export from the NLP query review API')
+    source.add_argument('--expanded',action='store_true',help='Use the larger authored baseline without private training data')
     parser.add_argument('--evaluation-examples',help='Separate sanitized validation/test rows; never used for training')
     args=parser.parse_args()
     if not 20<=args.epochs<=1000:parser.error('epochs must be 20–1000')
@@ -43,7 +45,9 @@ def main():
     tf.config.threading.set_intra_op_parallelism_threads(2)
     tf.config.threading.set_inter_op_parallelism_threads(1)
     tf.config.experimental.enable_op_determinism()
-    rows,idf,vectors=fit();base_count=len(rows);vocab=sorted(idf);indexes={word:i for i,word in enumerate(vocab)}
+    from app.ai_operator.local_features import expanded_fit
+    rows,idf,vectors=expanded_fit() if args.expanded else fit()
+    base_count=len(rows);vocab=sorted(idf);indexes={word:i for i,word in enumerate(vocab)}
     scope=dataset_hash=None;reviewed_count=0;baseline_count=0
     if args.reviewed_examples:
         from app.ai_operator.reviewed_data import load_reviewed
@@ -84,6 +88,9 @@ def main():
     bundle={'format':FORMAT,'feature_version':FEATURES,'corpus_version':VERSION,'corpus_sha256':corpus_hash(),
             'tensorflow_version':tf.__version__,'vocabulary':vocab,'idf':[idf[word] for word in vocab],
             'training_commands':dict(Counter(row['module'] for row in rows)),'models':{}}
+    if args.expanded:
+        bundle['vocabulary_source']='expanded-authored'
+        bundle['corpus_sha256']=corpus_hash(rows)
     if scope:
         bundle['training_scope']=scope;bundle['reviewed_dataset_sha256']=dataset_hash;bundle['vocabulary_source']='reviewed-training'
     report={'format':FORMAT,'tensorflow_version':tf.__version__,'created_at':datetime.now(timezone.utc).isoformat(),

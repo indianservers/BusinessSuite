@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -51,7 +52,7 @@ class _PmsProjectOverviewPageState extends State<PmsProjectOverviewPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.projects,
       title: const Text('Delivery project'),
       actions: [
         IconButton(
@@ -67,19 +68,19 @@ class _PmsProjectOverviewPageState extends State<PmsProjectOverviewPage> {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError) return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
         final project = snapshot.data?.record;
         if (project == null) {
           return const Center(
-            child: Text('No project overview saved on this device'),
+            child: SuiteNotice('No project overview saved on this device', icon:Icons.view_kanban_outlined),
           );
         }
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
+            RecordHeading(
               '${project['name'] ?? 'Project'}',
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.view_kanban_outlined,
             ),
             if (snapshot.data?.live != true)
               const ListTile(title: Text('Saved project overview')),
@@ -91,7 +92,7 @@ class _PmsProjectOverviewPageState extends State<PmsProjectOverviewPage> {
             for (final field in _fields.entries)
               if (project[field.key] case final String value
                   when value.trim().isNotEmpty)
-                ListTile(title: Text(field.value), subtitle: Text(value)),
+                RecordField(field.value, value),
           ],
         );
       },

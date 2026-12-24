@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -87,7 +88,12 @@ class _MyAttendancePageState extends State<MyAttendancePage> {
     return (rows: rows, saved: true);
   }
 
-  static const _punchFields = ['check_in', 'check_out', 'hours_worked', 'total_hours'];
+  static const _punchFields = [
+    'check_in',
+    'check_out',
+    'hours_worked',
+    'total_hours',
+  ];
 
   Future<_AttendanceSnapshot> _loadToday() =>
       _read('/attendance/today', _date(DateTime.now()), _punchFields);
@@ -188,7 +194,8 @@ class _MyAttendancePageState extends State<MyAttendancePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.hr,
       title: const Text('My Attendance'),
       actions: [
         IconButton(
@@ -201,7 +208,7 @@ class _MyAttendancePageState extends State<MyAttendancePage> {
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Today', style: Theme.of(context).textTheme.titleLarge),
+        const SectionHeading('Today', Icons.today_outlined),
         FutureBuilder<_AttendanceSnapshot>(
           future: _today,
           builder: (context, snapshot) {
@@ -209,7 +216,7 @@ class _MyAttendancePageState extends State<MyAttendancePage> {
               return const LinearProgressIndicator();
             }
             if (snapshot.hasError) {
-              return ListTile(title: Text('${snapshot.error}'));
+              return SuiteNotice('${snapshot.error}', icon: Icons.info_outline);
             }
             final data = snapshot.requireData;
             final row = data.rows.single;
@@ -229,7 +236,9 @@ class _MyAttendancePageState extends State<MyAttendancePage> {
                   subtitle: Text(
                     '${data.saved ? 'Saved · ' : ''}Last punch · ${_punchTime(row['check_out'] ?? row['check_in'])}',
                   ),
-                  trailing: Text('${row['hours_worked'] ?? row['total_hours'] ?? 0} hours'),
+                  trailing: Text(
+                    '${row['hours_worked'] ?? row['total_hours'] ?? 0} hours',
+                  ),
                 ),
                 if (!checkedOut && !data.saved)
                   FilledButton(
@@ -249,10 +258,7 @@ class _MyAttendancePageState extends State<MyAttendancePage> {
         if (_message != null)
           Semantics(liveRegion: true, child: ListTile(title: Text(_message!))),
         const Divider(),
-        Text(
-          'Attendance history',
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
+        const SectionHeading('Attendance history', Icons.history_rounded),
         OutlinedButton.icon(
           onPressed: _changePeriod,
           icon: const Icon(Icons.date_range_outlined),
@@ -280,11 +286,14 @@ class _MyAttendancePageState extends State<MyAttendancePage> {
             final month = MaterialLocalizations.of(
               context,
             ).formatMonthYear(_period.start);
-            return ListTile(
-              title: Text(month),
-              subtitle: Text(
-                '${result.saved ? 'Saved · ' : ''}Present ${data['present'] ?? 0} · Absent ${data['absent'] ?? 0} · '
-                'Half day ${data['half_day'] ?? 0} · Overtime ${data['overtime_hours'] ?? 0} h',
+            return Card(
+              child: ListTile(
+                leading: const Icon(Icons.calendar_month_outlined),
+                title: Text(month),
+                subtitle: Text(
+                  '${result.saved ? 'Saved · ' : ''}Present ${data['present'] ?? 0} · Absent ${data['absent'] ?? 0} · '
+                  'Half day ${data['half_day'] ?? 0} · Overtime ${data['overtime_hours'] ?? 0} h',
+                ),
               ),
             );
           },
@@ -296,13 +305,14 @@ class _MyAttendancePageState extends State<MyAttendancePage> {
               return const LinearProgressIndicator();
             }
             if (snapshot.hasError) {
-              return ListTile(title: Text('${snapshot.error}'));
+              return SuiteNotice('${snapshot.error}', icon: Icons.info_outline);
             }
             final result = snapshot.requireData;
             final rows = result.rows;
             if (rows.isEmpty) {
-              return const ListTile(
-                title: Text('No attendance records in this period'),
+              return const SuiteNotice(
+                'No attendance records in this period',
+                icon: Icons.event_busy_outlined,
               );
             }
             return Column(

@@ -43,7 +43,10 @@ def require_model():
 
 def test_actual_trained_models_fit_all_480_examples_and_are_current():
     value=require_model()
-    assert value['training_commands']=={'CRM':120,'PMS':120,'Sales':120,'HRMS':120}
+    from collections import Counter
+    from app.ai_operator.local_features import expanded_fit
+    rows = expanded_fit()[0] if value.get('vocabulary_source') == 'expanded-authored' else examples()
+    assert value['training_commands'] == Counter(row['module'] for row in rows)
     assert neural.status()['active'] is True
     for row in examples():
         prediction=neural.predict(row['text'],row['module'])

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -178,7 +179,8 @@ class _SalesEngagementPageState extends State<SalesEngagementPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.sales,
       title: const Text('Engagement details'),
       actions: [
         IconButton(
@@ -191,7 +193,10 @@ class _SalesEngagementPageState extends State<SalesEngagementPage> {
     body: FutureBuilder(
       future: _detail,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError)
+          return Center(
+            child: SuiteNotice('${snapshot.error}', icon: Icons.info_outline),
+          );
         final loading = snapshot.connectionState != ConnectionState.done;
         final result = loading ? null : snapshot.data;
         final record = result?.record ?? _cached ?? widget.summary;
@@ -200,23 +205,21 @@ class _SalesEngagementPageState extends State<SalesEngagementPage> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
+            RecordHeading(
               '${record['name'] ?? 'Engagement'}',
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.forum_outlined,
             ),
             if (loading) const LinearProgressIndicator(),
             if (!loading && !live) const Text('Saved engagement'),
             if (_error case final message?) ListTile(title: Text(message)),
             for (final field in _fields.entries)
               if (record[field.key] != null)
-                ListTile(
-                  title: Text(field.value),
-                  subtitle: Text(
-                    field.key == 'budget_amount'
-                        ? '${record['currency'] ?? ''} ${record[field.key]}'
-                              .trim()
-                        : '${record[field.key]}',
-                  ),
+                RecordField(
+                  field.value,
+                  field.key == 'budget_amount'
+                      ? '${record['currency'] ?? ''} ${record[field.key]}'
+                            .trim()
+                      : '${record[field.key]}',
                 ),
             if (record['customer_id'] case final int id)
               ListTile(
@@ -380,7 +383,8 @@ class _EngagementHistoryState extends State<_EngagementHistory> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.sales,
       title: const Text('Lifecycle history'),
       actions: [
         IconButton(
@@ -401,7 +405,10 @@ class _EngagementHistoryState extends State<_EngagementHistory> {
         if (loading && record == null) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (snapshot.hasError)
+          return Center(
+            child: SuiteNotice('${snapshot.error}', icon: Icons.info_outline),
+          );
         if (record == null) {
           return const Center(
             child: Text('No lifecycle history saved on this device'),
@@ -416,7 +423,10 @@ class _EngagementHistoryState extends State<_EngagementHistory> {
             if (loading || snapshot.data?.live != true)
               const ListTile(title: Text('Saved lifecycle history')),
             if (events.isEmpty)
-              const ListTile(title: Text('No lifecycle changes')),
+              const SuiteNotice(
+                'No lifecycle changes',
+                icon: Icons.inbox_outlined,
+              ),
             for (final event in events.reversed)
               ListTile(
                 title: Text(switch (event['action']) {

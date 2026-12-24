@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -72,7 +73,7 @@ class _CrmSalesPerformancePageState extends State<CrmSalesPerformancePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.crm,
       title: const Text('Sales Performance'),
       actions: [
         IconButton(
@@ -136,7 +137,7 @@ class _CrmSalesPerformancePageState extends State<CrmSalesPerformancePage> {
                   ),
                 ),
             ] else if (!loading)
-              const ListTile(title: Text('No saved sales performance.')),
+              const SuiteNotice('No saved sales performance.', icon: Icons.cloud_off_outlined, hint: 'Connect and refresh to load the latest data.'),
           ],
         );
       },

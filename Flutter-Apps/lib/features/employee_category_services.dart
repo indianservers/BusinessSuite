@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -111,7 +112,7 @@ class _EmployeeCategoryServicesState extends State<EmployeeCategoryServices> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('Services for ${widget.target['name']}')),
+    appBar: workspaceBar(SuiteArea.hr, title: Text('Services for ${widget.target['name']}')),
     body: Column(
       children: [
         Padding(

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/inventory_stock_receipts.dart';
@@ -95,7 +96,7 @@ class _InventoryPendingMovementsPageState
   Widget build(BuildContext context) {
     if (!_current) return const SizedBox.shrink();
     return Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.stock,
         title: const Text('Pending Stock Movements'),
         actions: [
           IconButton(
@@ -112,7 +113,7 @@ class _InventoryPendingMovementsPageState
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(child: Text('${snapshot.error}'));
+            return Center(child: SuiteNotice('${snapshot.error}',icon:Icons.info_outline));
           }
           final entries = snapshot.requireData;
           return ListView(
@@ -120,7 +121,7 @@ class _InventoryPendingMovementsPageState
             children: [
               if (_syncing) const LinearProgressIndicator(),
               if (_error != null) Text(_error!),
-              if (entries.isEmpty) const Text('No pending stock movements.'),
+              if (entries.isEmpty) const SuiteNotice('No pending stock movements.',icon:Icons.task_alt_rounded),
               if (entries.any((row) => row.queued && row.error == null))
                 OutlinedButton(
                   onPressed: _syncing || !widget.api.hasSession ? null : _sync,

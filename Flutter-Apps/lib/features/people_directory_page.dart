@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -450,6 +451,9 @@ class _PeopleDirectoryPageState extends State<PeopleDirectoryPage> {
       childrenPadding: const EdgeInsets.symmetric(horizontal: 16),
       children: [
         DropdownButtonFormField<int>(
+          borderRadius: menuCorners,
+          menuMaxHeight: 360,
+          icon: const MenuChevron(),
           key: ValueKey(('workspace', _workspace)),
           initialValue: _workspaces.any((row) => row['id'] == _workspace)
               ? _workspace
@@ -470,6 +474,9 @@ class _PeopleDirectoryPageState extends State<PeopleDirectoryPage> {
           }),
         ),
         DropdownButtonFormField<int>(
+          borderRadius: menuCorners,
+          menuMaxHeight: 360,
+          icon: const MenuChevron(),
           key: ValueKey(('team', _team, _workspace)),
           initialValue: teams.any((row) => row['id'] == _team) ? _team : null,
           isExpanded: true,
@@ -485,7 +492,11 @@ class _PeopleDirectoryPageState extends State<PeopleDirectoryPage> {
           onChanged: (value) => setState(() => _team = value),
         ),
         DropdownButtonFormField<String>(
+          borderRadius: menuCorners,
+          menuMaxHeight: 360,
+          icon: const MenuChevron(),
           key: ValueKey(('role', _role)),
+          isExpanded: true,
           initialValue: roles.contains(_role) ? _role : null,
           decoration: const InputDecoration(labelText: 'Role'),
           items: [
@@ -541,7 +552,7 @@ class _PeopleDirectoryPageState extends State<PeopleDirectoryPage> {
         .where((person) => _matches(person, query, members))
         .toList();
     return Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.hr,
         title: const Text('People directory'),
         actions: [
           IconButton(

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -296,6 +297,10 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
         children: [
           if (years.isNotEmpty)
             DropdownButton<String>(
+              isExpanded: true,
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
               value: selected ?? '',
               onChanged: (year) => setState(() => _financialYear = year),
               items: [
@@ -337,9 +342,9 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
           children: [
             if (saved) const Text('Saved payslip · offline'),
             Text('Net pay · ${_month(_period)}'),
-            Text(
+            RecordHeading(
               _amount(slip['net_salary'], currency),
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.payments_outlined,
             ),
             Text('${slip['payroll_status'] ?? slip['status'] ?? 'Locked'}'),
             if (!saved && id is int)
@@ -425,7 +430,8 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.hr,
       title: const Text('My Payslips'),
       actions: [
         IconButton(
@@ -438,11 +444,15 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
     body: ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        Text('Payslip Period', style: Theme.of(context).textTheme.titleMedium),
+        const SectionHeading('Payslip Period', Icons.calendar_month_outlined),
         Wrap(
           spacing: 16,
           children: [
             DropdownButton<int>(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
               value: _period.month,
               onChanged: _busy
                   ? null
@@ -451,11 +461,19 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
                 for (var month = 1; month <= 12; month++)
                   DropdownMenuItem(
                     value: month,
-                    child: Text(_month(DateTime(_period.year, month))),
+                    child: Text(
+                      _month(
+                        DateTime(_period.year, month),
+                      ).replaceFirst('${_period.year}', '').trim(),
+                    ),
                   ),
               ],
             ),
             DropdownButton<int>(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
               value: _period.year,
               onChanged: _busy ? null : (year) => _select(_period.month, year!),
               items: [
@@ -473,8 +491,9 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
               return const SizedBox.shrink();
             }
             if (snapshot.hasError) {
-              return const Text(
+              return const SuiteNotice(
                 'Payslip history could not load. Use Refresh to retry.',
+                icon: Icons.history_rounded,
               );
             }
             if (snapshot.data?.data case final List<Json> rows) {
@@ -495,7 +514,10 @@ class _MyPayslipsPageState extends State<MyPayslipsPage> {
               return const LinearProgressIndicator();
             }
             if (snapshot.hasError) {
-              return Text('${snapshot.error}');
+              return SuiteNotice(
+                '${snapshot.error}',
+                icon: Icons.receipt_long_outlined,
+              );
             }
             final slip = snapshot.data?.data;
             return slip == null

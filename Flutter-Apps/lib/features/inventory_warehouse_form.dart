@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -88,7 +89,7 @@ class _InventoryWarehouseFormState extends State<InventoryWarehouseForm> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.stock,
       title: Text(_warehouseId == null ? 'New warehouse' : 'Edit warehouse'),
     ),
     body: Form(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -102,7 +103,7 @@ class _CrmDealStagePageState extends State<CrmDealStagePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Review stage move')),
+    appBar: workspaceBar(SuiteArea.crm, title: const Text('Review stage move')),
     body: FutureBuilder<Json>(
       future: _plan,
       builder: (context, snapshot) {
@@ -137,6 +138,9 @@ class _CrmDealStagePageState extends State<CrmDealStagePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DropdownButtonFormField<Json>(
+                  borderRadius: menuCorners,
+                  menuMaxHeight: 360,
+                  icon: const MenuChevron(),
                   decoration: const InputDecoration(
                     labelText: 'Destination stage',
                   ),

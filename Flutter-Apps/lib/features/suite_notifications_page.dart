@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/api_client.dart';
@@ -124,7 +125,7 @@ class _SuiteNotificationsPageState extends State<SuiteNotificationsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.business,
       title: const Text('Notifications'),
       actions: [
         IconButton(
@@ -197,10 +198,11 @@ class _SuiteNotificationsPageState extends State<SuiteNotificationsPage> {
                   Expanded(
                     child: rows.isEmpty
                         ? Center(
-                            child: Text(
+                            child: SuiteNotice(
                               _unread
                                   ? 'No unread notifications'
                                   : 'No notifications',
+                              icon: Icons.notifications_none_rounded,
                             ),
                           )
                         : ListView.builder(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -190,9 +191,13 @@ class _BusinessDefaultsPanelState extends State<BusinessDefaultsPanel> {
                 : 'Custom values here override inherited defaults for this scope.',
           ),
           DropdownButtonFormField<String>(
+            borderRadius: menuCorners,
+            menuMaxHeight: 360,
+            icon: const MenuChevron(),
             key: ValueKey(('application', _application, _scopeInputRevision)),
+            isExpanded: true,
             initialValue: _application,
-            decoration: const InputDecoration(labelText: 'Application'),
+            decoration: const InputDecoration(labelText: 'Application',prefixIcon: Icon(Icons.apps_rounded)),
             items: [
               for (final entry in _applications.entries)
                 DropdownMenuItem(value: entry.key, child: Text(entry.value)),
@@ -203,9 +208,13 @@ class _BusinessDefaultsPanelState extends State<BusinessDefaultsPanel> {
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<int>(
+            borderRadius: menuCorners,
+            menuMaxHeight: 360,
+            icon: const MenuChevron(),
             key: ValueKey(('branch', _branch, _scopeInputRevision)),
+            isExpanded: true,
             initialValue: branches.containsKey(_branch) ? _branch : 0,
-            decoration: const InputDecoration(labelText: 'Branch'),
+            decoration: const InputDecoration(labelText: 'Branch',prefixIcon: Icon(Icons.store_outlined)),
             items: [
               const DropdownMenuItem(value: 0, child: Text('All branches')),
               for (final entry in branches.entries)
@@ -226,7 +235,7 @@ class _BusinessDefaultsPanelState extends State<BusinessDefaultsPanel> {
                 setState(() => _search = value.trim().toLowerCase()),
           ),
           if (matching.isEmpty)
-            const ListTile(title: Text('No matching defaults')),
+            const SuiteNotice('No matching defaults', icon: Icons.search_off_rounded, hint: 'Try a different search or filter.'),
           for (final field in matching)
             _field(field, inherited, overrides, choices, enabled),
           if (_error != null)
@@ -300,6 +309,7 @@ class _BusinessDefaultsPanelState extends State<BusinessDefaultsPanel> {
               contentPadding: EdgeInsets.zero,
               title: Text(label),
               subtitle: Text(custom ? 'Custom value' : 'Inherited value'),
+              secondary: Icon(custom ? Icons.tune_rounded : Icons.link_rounded),
               value: custom,
               onChanged: enabled
                   ? (checked) => change(checked ? inherited[key] : _inherit)
@@ -334,8 +344,18 @@ class _BusinessDefaultsPanelState extends State<BusinessDefaultsPanel> {
                 ],
               )
             else if (key == 'fiscal_year_start_month')
-              DropdownButton<int>(
-                value: value is int && value >= 1 && value <= 12 ? value : null,
+              DropdownButtonFormField<int>(
+                isExpanded: true,
+                key: ValueKey((key, value, custom)),
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.calendar_month_outlined),
+                ),
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
+                initialValue: value is int && value >= 1 && value <= 12
+                    ? value
+                    : null,
                 items: [
                   for (var month = 1; month <= 12; month++)
                     DropdownMenuItem(
@@ -350,9 +370,13 @@ class _BusinessDefaultsPanelState extends State<BusinessDefaultsPanel> {
                 onChanged: enabled && custom ? change : null,
               )
             else if (type == 'reference' || type == 'select')
-              DropdownButton<Object>(
+              DropdownButtonFormField<Object>(
+                key: ValueKey((key, value, custom)),
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
                 isExpanded: true,
-                value: options.containsKey(value) ? value : null,
+                initialValue: options.containsKey(value) ? value : null,
                 hint: Text(value == null ? 'None' : 'Unavailable: $value'),
                 items: [
                   for (final option in options.entries)

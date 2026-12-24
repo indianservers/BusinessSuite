@@ -278,6 +278,9 @@ def permission_names(user):
 
 def action_for(request):
     path = request.url.path.lower()
+    if request.method == "POST" and re.fullmatch(r"/api/v1/ai-operator/suite/connections/(consent|[a-f0-9]{32}/revoke)", path):
+        # Personal OAuth consent never grants business create/edit permission.
+        return "view"
     if request.method == "PUT" and path.startswith("/api/v1/project-management/desktop-sync/notes/"):
         return "view"  # The versioned command authorizes create, edit or trash in the handler.
     if request.method == "POST" and path in {"/api/v1/project-management/note-actions/bulk", "/api/v1/project-management/note-actions/undo"}:

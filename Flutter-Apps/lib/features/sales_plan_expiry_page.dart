@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_client.dart';
@@ -355,7 +356,7 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.sales,
       title: Text(
         _kind == 'membership'
             ? 'Membership Expiry Report'
@@ -398,6 +399,10 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
           padding: const EdgeInsets.all(16),
           children: [
             DropdownButtonFormField<String>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
+              isExpanded: true,
               initialValue: _kind,
               decoration: const InputDecoration(labelText: 'Plan type'),
               items: const [
@@ -436,7 +441,7 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
             ),
             if (loading) const LinearProgressIndicator(),
             if (!loading && snapshot.hasError)
-              ListTile(title: Text('${snapshot.error}'))
+              SuiteNotice('${snapshot.error}',icon:Icons.info_outline)
             else if (data != null) ...[
               if (!live) const ListTile(title: Text('Saved expiry report')),
               Text('${data['start']} to ${data['end']}, inclusive'),
@@ -512,9 +517,7 @@ class _SalesPlanExpiryPageState extends State<SalesPlanExpiryPage> {
                   ],
                 ),
             ] else if (!loading)
-              const ListTile(
-                title: Text('No saved expiry report for this view.'),
-              ),
+              const SuiteNotice('No saved expiry report for this view.',icon:Icons.cloud_off_outlined, hint:'Connect and refresh to load the latest data.'),
           ],
         );
       },

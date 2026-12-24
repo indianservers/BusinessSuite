@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -259,10 +260,15 @@ class _MyLeavePageState extends State<MyLeavePage> {
         return const LinearProgressIndicator();
       }
       if (snapshot.hasError) {
-        return ListTile(
-          title: Text('${snapshot.error}'),
-          trailing: onBack == null
-              ? null
+        return SuiteNotice(
+          '${snapshot.error}',
+          icon: Icons.info_outline,
+          action: onBack == null
+              ? TextButton.icon(
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Try again'),
+                )
               : TextButton(onPressed: onBack, child: const Text('Previous')),
         );
       }
@@ -273,7 +279,8 @@ class _MyLeavePageState extends State<MyLeavePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.hr,
       title: const Text('My Leave'),
       actions: [
         IconButton(
@@ -298,41 +305,85 @@ class _MyLeavePageState extends State<MyLeavePage> {
             child: Text(_applying ? 'Loading…' : 'Apply for leave'),
           ),
         ),
-        Text('Leave balances', style: Theme.of(context).textTheme.titleLarge),
+        const SectionHeading('Leave balances', Icons.donut_large_rounded),
         _section(
           _balances,
           (rows, saved) => Column(
             children: [
               if (saved) const ListTile(title: Text('Saved leave balances')),
               if (rows.isEmpty)
-                const ListTile(title: Text('No leave balances')),
+                const SuiteNotice(
+                  'No leave balances',
+                  icon: Icons.inbox_outlined,
+                ),
               for (final row in rows)
-                ListTile(
-                  title: Text(_name(row)),
-                  subtitle: Text(
-                    'Used ${row['used']} · Pending ${row['pending']}',
+                Card(
+                  margin: const EdgeInsets.symmetric(vertical: 3),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 5,
+                            children: [
+                              Text(
+                                _name(row),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              Text(
+                                '${row['available']} days available',
+                                style: Theme.of(context).textTheme.labelLarge
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Used ${row['used']} · Pending ${row['pending']}',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
                   ),
-                  trailing: Text('${row['available']} days available'),
                 ),
             ],
           ),
         ),
         const Divider(),
-        Text('My requests', style: Theme.of(context).textTheme.titleLarge),
+        const SectionHeading('My requests', Icons.event_note_outlined),
         _section(
           _requests,
           (rows, saved) => Column(
             children: [
               if (saved) const ListTile(title: Text('Saved leave requests')),
               if (rows.isEmpty)
-                const ListTile(title: Text('No leave requests on this page')),
+                const SuiteNotice(
+                  'No leave requests on this page',
+                  icon: Icons.inbox_outlined,
+                ),
               for (final row in rows)
                 ListTile(
                   title: Text(_name(row)),
                   subtitle: Text(
                     '${row['from_date']} – ${row['to_date']} · ${row['days_count']} days',
                   ),
-                  trailing: Text('${row['status']}'),
+                  trailing: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * .28,
+                    ),
+                    child: StatusLabel('${row['status']}'),
+                  ),
                   onTap: _cancelling
                       ? null
                       : () => _openRequest(row, saved: saved),
@@ -447,11 +498,18 @@ class _LeaveRequestDialogState extends State<_LeaveRequestDialog> {
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               DropdownButtonFormField<int>(
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
                 initialValue: _type,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Leave type'),
+                decoration: const InputDecoration(
+                  labelText: 'Leave type',
+                  prefixIcon: Icon(Icons.event_note_outlined),
+                ),
                 items: [
                   for (final type in widget.types)
                     DropdownMenuItem(
@@ -466,9 +524,11 @@ class _LeaveRequestDialogState extends State<_LeaveRequestDialog> {
                         _halfDay = false;
                       }),
               ),
-              OutlinedButton(
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
                 onPressed: _saving ? null : _pickDates,
-                child: Text(
+                icon: const Icon(Icons.date_range_outlined),
+                label: Text(
                   dates == null
                       ? 'Choose leave dates'
                       : '${_date(dates.start)} – ${_date(dates.end)}',
@@ -484,9 +544,16 @@ class _LeaveRequestDialogState extends State<_LeaveRequestDialog> {
                       ? null
                       : (value) => setState(() => _halfDay = value == true),
                 ),
+              const SizedBox(height: 12),
               TextField(
                 enabled: !_saving,
-                decoration: const InputDecoration(labelText: 'Reason'),
+                minLines: 2,
+                maxLines: 4,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Reason',
+                  alignLabelWithHint: true,
+                ),
                 onChanged: (value) => _reason = value.trim(),
               ),
               if (_error != null) SelectableText(_error!),

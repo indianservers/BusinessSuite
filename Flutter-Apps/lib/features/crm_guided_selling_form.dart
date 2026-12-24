@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -114,7 +115,7 @@ class _CrmGuidedSellingFormState extends State<CrmGuidedSellingForm> {
           (field) => _configuration[field] != _originalConfiguration[field],
         );
     return Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(SuiteArea.crm,
         title: Text(
           creating ? 'New guided selling flow' : 'Edit guided selling flow',
         ),

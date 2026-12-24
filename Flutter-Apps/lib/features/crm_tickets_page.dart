@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/api_client.dart';
@@ -95,7 +96,9 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
           : () => clearCrmDetailSnapshots(prefix),
     );
     final searching = query['search'] != '' || query.containsKey('status');
-    if (result.live || prefix == null || (result.record != null && !searching)) {
+    if (result.live ||
+        prefix == null ||
+        (result.record != null && !searching)) {
       return result;
     }
     try {
@@ -220,7 +223,8 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.crm,
       title: const Text('Support Tickets'),
       actions: [
         IconButton(
@@ -236,6 +240,7 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
         Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
+            spacing: 12,
             children: [
               TextField(
                 controller: _searchInput,
@@ -254,6 +259,10 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
                 onSubmitted: _submitSearch,
               ),
               DropdownButtonFormField<String>(
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
+                isExpanded: true,
                 initialValue: _status,
                 decoration: const InputDecoration(labelText: 'Status filter'),
                 items: [
@@ -319,7 +328,12 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
                 return const Center(child: CircularProgressIndicator());
               }
               if (!refreshing && snapshot.hasError) {
-                return Center(child: Text('${snapshot.error}'));
+                return Center(
+                  child: SuiteNotice(
+                    '${snapshot.error}',
+                    icon: Icons.info_outline,
+                  ),
+                );
               }
               final result = refreshing
                   ? (record: _savedWhileRefreshing, live: false)
@@ -345,10 +359,11 @@ class _CrmTicketsPageState extends State<CrmTicketsPage> {
                   Expanded(
                     child: rows.isEmpty
                         ? Center(
-                            child: Text(
+                            child: SuiteNotice(
                               result.record == null
                                   ? 'Connect to load tickets.'
                                   : 'No matching tickets.',
+                              icon: Icons.filter_alt_outlined,
                             ),
                           )
                         : ListView.builder(
@@ -647,7 +662,8 @@ class _TicketDetailsState extends State<_TicketDetails> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: Scaffold(
-      appBar: AppBar(
+      appBar: workspaceBar(
+        SuiteArea.crm,
         title: Text(
           widget.pending != null
               ? 'Pending ticket'
@@ -666,7 +682,9 @@ class _TicketDetailsState extends State<_TicketDetails> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return Center(child: Text('${snapshot.error}'));
+            return Center(
+              child: SuiteNotice('${snapshot.error}', icon: Icons.info_outline),
+            );
           }
           final result = snapshot.requireData;
           final row = result.record ?? widget.ticket ?? const {};
@@ -722,6 +740,10 @@ class _TicketDetailsState extends State<_TicketDetails> {
                     ('status', 'Status', _statuses, 'Open'),
                   ])
                     DropdownButtonFormField<String>(
+                      borderRadius: menuCorners,
+                      menuMaxHeight: 360,
+                      icon: const MenuChevron(),
+                      isExpanded: true,
                       initialValue: '${row[key] ?? fallback}',
                       decoration: InputDecoration(labelText: label),
                       items: [

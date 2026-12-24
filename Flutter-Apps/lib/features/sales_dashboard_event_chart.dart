@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/models.dart';
 
@@ -51,12 +52,15 @@ class _SalesDashboardEventChartState extends State<SalesDashboardEventChart> {
       return amount > result ? amount : result;
     });
     if (currencies.isEmpty)
-      return const ListTile(title: Text('No commercial events.'));
+      return const SuiteNotice('No commercial events.', icon: Icons.inbox_outlined);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DropdownButtonFormField<String>(
+          borderRadius: menuCorners,
+          menuMaxHeight: 360,
+          icon: const MenuChevron(),
           key: ValueKey(('currency', currency)),
           initialValue: currency,
           isExpanded: true,
@@ -71,6 +75,9 @@ class _SalesDashboardEventChartState extends State<SalesDashboardEventChart> {
           }),
         ),
         DropdownButtonFormField<String>(
+          borderRadius: menuCorners,
+          menuMaxHeight: 360,
+          icon: const MenuChevron(),
           key: ValueKey(('event', type)),
           initialValue: type,
           isExpanded: true,
@@ -92,7 +99,7 @@ class _SalesDashboardEventChartState extends State<SalesDashboardEventChart> {
           'Bar lengths show absolute amounts. Labels show signed amounts.',
         ),
         if (events.isEmpty)
-          const ListTile(title: Text('No events for this currency and type.')),
+          const SuiteNotice('No events for this currency and type.', icon: Icons.inbox_outlined),
         for (final event in events.take(_visible))
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),

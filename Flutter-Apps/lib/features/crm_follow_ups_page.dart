@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:uuid/uuid.dart';
 
@@ -269,7 +270,8 @@ class _CrmFollowUpsPageState extends State<CrmFollowUpsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.crm,
       title: const Text('Follow-ups'),
       actions: [
         IconButton(
@@ -323,6 +325,9 @@ class _CrmFollowUpsPageState extends State<CrmFollowUpsPage> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             DropdownButton<String>(
+              borderRadius: menuCorners,
+              menuMaxHeight: 360,
+              icon: const MenuChevron(),
               value: _status,
               onChanged: (value) => _selectStatus(value!),
               items: [
@@ -365,14 +370,21 @@ class _CrmFollowUpsPageState extends State<CrmFollowUpsPage> {
               return ListView(
                 children: [
                   if (snapshot.hasError)
-                    ListTile(title: Text('${snapshot.error}'))
+                    SuiteNotice('${snapshot.error}', icon: Icons.info_outline)
                   else if (record == null)
-                    const ListTile(title: Text('Connect to load follow-ups.'))
+                    const SuiteNotice(
+                      'Connect to load follow-ups.',
+                      icon: Icons.cloud_off_outlined,
+                    )
                   else ...[
                     if (refreshing) const LinearProgressIndicator(),
                     if (!live) const ListTile(title: Text('Saved follow-ups')),
                     if (rows.isEmpty)
-                      const ListTile(title: Text('No follow-ups found')),
+                      const SuiteNotice(
+                        'No follow-ups found',
+                        icon: Icons.search_off_rounded,
+                        hint: 'Try a different search or filter.',
+                      ),
                     for (final row in rows)
                       ListTile(
                         title: Text('${row['title']}'),
@@ -719,6 +731,9 @@ class _FollowUpDetailState extends State<_FollowUpDetail> {
       );
       if (users.isEmpty) return const Text('No other assignees available.');
       return DropdownButton<int>(
+        borderRadius: menuCorners,
+        menuMaxHeight: 360,
+        icon: const MenuChevron(),
         value: _assignee,
         isExpanded: true,
         hint: const Text('Choose assignee'),
@@ -858,6 +873,9 @@ class _FollowUpDetailState extends State<_FollowUpDetail> {
             ],
             if (editable) ...[
               DropdownButton<String>(
+                borderRadius: menuCorners,
+                menuMaxHeight: 360,
+                icon: const MenuChevron(),
                 value: _action,
                 onChanged: _busy
                     ? null
@@ -1001,20 +1019,22 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
     });
     try {
       final payload = <String, dynamic>{
-          'title': _title.text.trim(),
-          'customer_id': _customer!['id'],
-          'required': true,
-          'type': 'date',
-          'due_at': _due!.toUtc().toIso8601String(),
-          'priority': _priority,
-          'contact_method': _method,
-          'notes': _notes.text.trim(),
+        'title': _title.text.trim(),
+        'customer_id': _customer!['id'],
+        'required': true,
+        'type': 'date',
+        'due_at': _due!.toUtc().toIso8601String(),
+        'priority': _priority,
+        'contact_method': _method,
+        'notes': _notes.text.trim(),
       };
       if (widget.saveDraft case final save?) {
         await save(payload);
       } else {
         await widget.api.request(
-          'POST', '/follow-ups', data: payload,
+          'POST',
+          '/follow-ups',
+          data: payload,
           scopeHeaders: {
             ...widget.headers,
             'X-Offline-Operation': _operation ??= const Uuid().v4(),
@@ -1051,9 +1071,15 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
     List<String> options,
     ValueChanged<String> select,
   ) => DropdownButtonFormField<String>(
+    borderRadius: menuCorners,
+    menuMaxHeight: 360,
+    icon: const MenuChevron(),
+    isExpanded: true,
     initialValue: value,
     decoration: InputDecoration(labelText: label),
-    onChanged: _canEditFields ? (value) => setState(() => select(value!)) : null,
+    onChanged: _canEditFields
+        ? (value) => setState(() => select(value!))
+        : null,
     items: [
       for (final option in options)
         DropdownMenuItem(value: option, child: Text(option)),
@@ -1071,43 +1097,50 @@ class _CreateFollowUpState extends State<_CreateFollowUp> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.customer case final Json customer)
-            ListTile(title: const Text('Customer'), subtitle: Text('${customer['name']}'))
-          else FutureBuilder(
-            future: _options,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return TextButton(
-                  onPressed: () => setState(() {
-                    _options = _load();
-                  }),
-                  child: const Text('Retry customers'),
+            ListTile(
+              title: const Text('Customer'),
+              subtitle: Text('${customer['name']}'),
+            )
+          else
+            FutureBuilder(
+              future: _options,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return TextButton(
+                    onPressed: () => setState(() {
+                      _options = _load();
+                    }),
+                    child: const Text('Retry customers'),
+                  );
+                }
+                if (!snapshot.hasData) return const LinearProgressIndicator();
+                final rows = snapshot.requireData;
+                return Autocomplete<Json>(
+                  displayStringForOption: (row) => '${row['name']}',
+                  optionsBuilder: (text) {
+                    final term = text.text.trim().toLowerCase();
+                    return rows
+                        .where(
+                          (row) =>
+                              '${row['name']}'.toLowerCase().contains(term),
+                        )
+                        .take(40);
+                  },
+                  fieldViewBuilder: (_, controller, focus, submitted) =>
+                      TextField(
+                        controller: controller,
+                        focusNode: focus,
+                        enabled: _canEditFields,
+                        onChanged: (_) => setState(() => _customer = null),
+                        onSubmitted: (_) => submitted(),
+                        decoration: const InputDecoration(
+                          labelText: 'Customer',
+                        ),
+                      ),
+                  onSelected: (row) => setState(() => _customer = row),
                 );
-              }
-              if (!snapshot.hasData) return const LinearProgressIndicator();
-              final rows = snapshot.requireData;
-              return Autocomplete<Json>(
-                displayStringForOption: (row) => '${row['name']}',
-                optionsBuilder: (text) {
-                  final term = text.text.trim().toLowerCase();
-                  return rows
-                      .where(
-                        (row) => '${row['name']}'.toLowerCase().contains(term),
-                      )
-                      .take(40);
-                },
-                fieldViewBuilder: (_, controller, focus, submitted) =>
-                    TextField(
-                      controller: controller,
-                      focusNode: focus,
-                      enabled: _canEditFields,
-                      onChanged: (_) => setState(() => _customer = null),
-                      onSubmitted: (_) => submitted(),
-                      decoration: const InputDecoration(labelText: 'Customer'),
-                    ),
-                onSelected: (row) => setState(() => _customer = row),
-              );
-            },
-          ),
+              },
+            ),
           TextField(
             controller: _title,
             enabled: _canEditFields,

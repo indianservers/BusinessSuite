@@ -17,8 +17,8 @@ FORMAT='tensorflow-local-intents-v1'
 FEATURES='redacted-slots-tfidf-bigrams-v2'
 
 
-def corpus_hash():
-    return hashlib.sha256(json.dumps(examples(),ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+def corpus_hash(rows=None):
+    return hashlib.sha256(json.dumps(examples() if rows is None else rows,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
 
 
 def artifact_path(scope=None):
@@ -28,8 +28,12 @@ def artifact_path(scope=None):
     from app.ai_operator.training_storage import platform_active_bundle
     platform=platform_active_bundle()
     if platform is not None:return platform
+    return base_directory()/'bundle.json'
+
+
+def base_directory():
     from app.core.config import settings
-    return Path(os.environ.get('LOCAL_NLP_MODEL_DIR') or settings.LOCAL_NLP_MODEL_DIR or Path(__file__).resolve().parents[3]/'.local/local-tensorflow-v1')/'bundle.json'
+    return Path(os.environ.get('LOCAL_NLP_MODEL_DIR') or settings.LOCAL_NLP_MODEL_DIR or Path(__file__).resolve().parents[3]/'.local/local-tensorflow-v1')
 
 
 def finite(values):
@@ -39,10 +43,11 @@ def finite(values):
 def validate(bundle):
     from app.ai_operator.local_features import fit
     if not isinstance(bundle,dict) or not isinstance(bundle.get('models'),dict):raise ValueError('Invalid bundle structure')
-    if bundle.get('format')!=FORMAT or bundle.get('feature_version')!=FEATURES or bundle.get('corpus_version')!=VERSION or bundle.get('corpus_sha256')!=corpus_hash():
+    from app.ai_operator.local_features import expanded_fit
+    rows,expected,_ = expanded_fit() if bundle.get('vocabulary_source')=='expanded-authored' else fit()
+    if bundle.get('format')!=FORMAT or bundle.get('feature_version')!=FEATURES or bundle.get('corpus_version')!=VERSION or bundle.get('corpus_sha256')!=corpus_hash(rows):
         raise ValueError('Model/corpus version mismatch')
     vocab=bundle['vocabulary']; idf=bundle['idf']
-    expected=fit()[1]
     adaptive=bundle.get('vocabulary_source')=='reviewed-training' and bundle.get('training_scope') is not None
     if not isinstance(vocab,list) or len(vocab)>4096 or len(idf)!=len(vocab) or not finite(idf):
         raise ValueError('Feature vocabulary mismatch')
@@ -136,6 +141,7 @@ def status(scope=None):
             'scope':'platform' if bundle.get('training_scope')=={'platform':True} else 'scoped' if bundle.get('training_scope') else 'authored',
             'dataset_sha256':bundle.get('reviewed_dataset_sha256')}
     return {'active':bool(bundle),'engine':FORMAT if bundle else 'retrieval-rules-fallback',
+            'vocabulary_source':bundle.get('vocabulary_source') if bundle else None,
             'description':'TensorFlow-trained neural intent models + typed rules' if bundle else 'Local retrieval + typed rules; TensorFlow artifact missing or incompatible',
             'tensorflow_version':bundle.get('tensorflow_version') if bundle else None,
             'training_commands':bundle.get('training_commands') if bundle else None,'release':release,

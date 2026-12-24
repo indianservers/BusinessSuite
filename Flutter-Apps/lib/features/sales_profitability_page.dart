@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../core/api_client.dart';
@@ -187,7 +188,8 @@ class _SalesProfitabilityPageState extends State<SalesProfitabilityPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.sales,
       title: const Text('Profitability'),
       actions: [
         IconButton(
@@ -233,12 +235,11 @@ class _SalesProfitabilityPageState extends State<SalesProfitabilityPage> {
                 title: Text('Saved profitability'),
               ),
             if (!loading && error == null && rows.isEmpty)
-              ListTile(
-                title: Text(
-                  record == null
-                      ? 'No saved profitability for these filters.'
-                      : 'No matching profitability records.',
-                ),
+              SuiteNotice(
+                record == null
+                    ? 'No saved profitability for these filters.'
+                    : 'No matching profitability records.',
+                icon: Icons.analytics_outlined,
               ),
             for (final row in rows)
               Card(

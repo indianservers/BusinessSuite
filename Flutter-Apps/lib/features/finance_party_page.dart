@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -143,7 +144,7 @@ class _FinancePartyPageState extends State<FinancePartyPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Party details')),
+    appBar: workspaceBar(SuiteArea.finance, title: const Text('Party details')),
     body: FutureBuilder(
       future: _party,
       builder: (context, snapshot) {
@@ -176,9 +177,9 @@ class _FinancePartyPageState extends State<FinancePartyPage> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
+            RecordHeading(
               '${party['legal_name']}',
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.account_balance_outlined,
             ),
             if (loading) const LinearProgressIndicator(),
             if (!loading && !live)
@@ -204,10 +205,7 @@ class _FinancePartyPageState extends State<FinancePartyPage> {
               'credit_limit': 'Credit limit',
             }.entries)
               if (party[field.key] != null && party[field.key] != '')
-                ListTile(
-                  title: Text(field.value),
-                  subtitle: SelectableText('${party[field.key]}'),
-                ),
+                RecordField(field.value, '${party[field.key]}', selectable: true),
             if (contacts.isNotEmpty) ...[
               const Divider(),
               Text('Contacts', style: Theme.of(context).textTheme.titleMedium),
@@ -318,7 +316,7 @@ class _PartyStatementState extends State<_PartyStatement> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(SuiteArea.finance,
       title: const Text('Party statement'),
       actions: [
         IconButton(
@@ -376,7 +374,7 @@ class _PartyStatementState extends State<_PartyStatement> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             if (bills.isEmpty)
-              const ListTile(title: Text('No bill references')),
+              const SuiteNotice('No bill references', icon: Icons.inbox_outlined),
             for (final bill in bills)
               ListTile(
                 title: Text('${bill['bill_number']} · ${bill['status']}'),
@@ -391,7 +389,7 @@ class _PartyStatementState extends State<_PartyStatement> {
             const Divider(),
             Text('Allocations', style: Theme.of(context).textTheme.titleMedium),
             if (allocations.isEmpty)
-              const ListTile(title: Text('No allocations')),
+              const SuiteNotice('No allocations', icon: Icons.inbox_outlined),
             for (final allocation in allocations)
               ListTile(
                 title: Text(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -153,7 +154,7 @@ class _PeopleMembershipPageState extends State<PeopleMembershipPage> {
       if (!didPop && !_busy && _saved != null) Navigator.of(context).pop(true);
     },
     child: Scaffold(
-      appBar: AppBar(title: const Text('Workspace & project assignments')),
+      appBar: workspaceBar(SuiteArea.hr, title: const Text('Workspace & project assignments')),
       body: FutureBuilder(
         future: _options,
         builder: (context, snapshot) {

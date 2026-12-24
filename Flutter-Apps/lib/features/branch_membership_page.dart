@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -33,7 +34,7 @@ class _BranchMembershipPageState extends State<BranchMembershipPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Branch memberships')),
+    appBar: workspaceBar(SuiteArea.business, title: const Text('Branch memberships')),
     body: FutureBuilder<List<Json>>(
       future: _members,
       builder: (context, snapshot) {
@@ -181,7 +182,7 @@ class _MemberPolicyState extends State<_MemberPolicy> {
     final grants = (policy?['grants'] as List? ?? []).cast<Json>();
     final enabled = !_busy && !_stale;
     return Scaffold(
-      appBar: AppBar(title: Text('${widget.member['email']}')),
+      appBar: workspaceBar(SuiteArea.business, title: Text('${widget.member['email']}')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

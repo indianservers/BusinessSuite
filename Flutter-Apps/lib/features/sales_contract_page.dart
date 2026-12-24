@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../workspace_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/crm_detail_snapshot.dart';
@@ -132,7 +133,8 @@ class _SalesContractPageState extends State<SalesContractPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: workspaceBar(
+      SuiteArea.sales,
       title: const Text('Contract details'),
       actions: [
         IconButton(
@@ -146,7 +148,9 @@ class _SalesContractPageState extends State<SalesContractPage> {
       future: _detail,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Center(child: Text('${snapshot.error}'));
+          return Center(
+            child: SuiteNotice('${snapshot.error}', icon: Icons.info_outline),
+          );
         }
         final loading = snapshot.connectionState != ConnectionState.done;
         final result = loading ? null : snapshot.data;
@@ -159,9 +163,9 @@ class _SalesContractPageState extends State<SalesContractPage> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
+            RecordHeading(
               '${record['title'] ?? 'Contract'}',
-              style: Theme.of(context).textTheme.headlineSmall,
+              Icons.description_outlined,
             ),
             if (loading) const LinearProgressIndicator(),
             if (!loading && result?.live != true)
@@ -176,14 +180,13 @@ class _SalesContractPageState extends State<SalesContractPage> {
               ),
             for (final field in _fields.entries)
               if (record[field.key] != null)
-                ListTile(
-                  title: Text(field.value),
-                  subtitle: SelectableText(
-                    field.key == 'contract_value'
-                        ? '${record['currency'] ?? ''} ${record[field.key]}'
-                              .trim()
-                        : '${record[field.key]}',
-                  ),
+                RecordField(
+                  field.value,
+                  field.key == 'contract_value'
+                      ? '${record['currency'] ?? ''} ${record[field.key]}'
+                            .trim()
+                      : '${record[field.key]}',
+                  selectable: true,
                 ),
             if (customerId is int ||
                 order?['id'] is int ||

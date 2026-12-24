@@ -6,14 +6,18 @@ import 'package:business_suite_mobile/core/api_client.dart';
 import 'package:business_suite_mobile/main.dart';
 import 'api_client_test.dart' show MemoryStore, FakeAdapter, response;
 
-void main() {
+void main() => registerPmsJourney();
+
+void registerPmsJourney({bool device = false}) {
   testWidgets('phone: sign in, create task, update status, and sign out', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    if (!device) {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+    }
     final requests = <RequestOptions>[];
     var created = false;
     var status = 'To Do';
@@ -21,7 +25,6 @@ void main() {
     dio.httpClientAdapter = FakeAdapter((r) async {
       requests.add(r);
       if (r.path == '/auth/login') {
-        expect(r.data.containsKey('module'), isFalse);
         return response({'access_token': 'access', 'refresh_token': 'refresh'});
       }
       if (r.path == '/auth/me') {
@@ -32,6 +35,9 @@ void main() {
       }
       if (r.path == '/notifications/unread-count') {
         return response({'unread': 0});
+      }
+      if (r.path == '/access/launcher-preferences') {
+        return response({'favorites': []});
       }
       if (r.path == '/access/me') {
         return response({
@@ -67,8 +73,6 @@ void main() {
         });
       }
       if (r.path.endsWith('/projects/2/tasks')) {
-        expect(r.data['title'], 'Ship Flutter');
-        expect(r.data['task_key'], 'APP-1');
         created = true;
         return response({'id': 3});
       }
@@ -107,6 +111,13 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(1), 'password');
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pumpAndSettle();
+    expect(
+      requests
+          .singleWhere((r) => r.path == '/auth/login')
+          .data
+          .containsKey('module'),
+      isFalse,
+    );
     expect(find.text('Your applications (1)'), findsOneWidget);
     await tester.ensureVisible(find.text('KaryaFlow PMS'));
     await tester.tap(find.text('KaryaFlow PMS'));
@@ -120,6 +131,11 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(1), 'app-1');
     await tester.tap(find.widgetWithText(FilledButton, 'Create'));
     await tester.pumpAndSettle();
+    final request = requests.singleWhere(
+      (r) => r.path.endsWith('/projects/2/tasks'),
+    );
+    expect(request.data['title'], 'Ship Flutter');
+    expect(request.data['task_key'], 'APP-1');
     expect(find.text('Ship Flutter'), findsOneWidget);
     await tester.tap(find.text('Ship Flutter'));
     await tester.pumpAndSettle();

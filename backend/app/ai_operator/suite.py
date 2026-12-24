@@ -155,8 +155,14 @@ def check_tool_access(db, user, workspace_id, name):
     tool = TOOLS.get(name)
     if not tool:
         raise HTTPException(422, 'Unsupported suite tool')
+    return check_definition_access(db, user, workspace_id, name, tool, "suite")
+
+
+def check_definition_access(db, user, workspace_id, name, tool, engine):
+    if engine not in ("suite", "mcp"):
+        raise HTTPException(403, "Unsupported tool registry")
     from app.ai_agents.security import authorize_tool
-    authorize_tool(db,user,"suite",name,tool)
+    authorize_tool(db,user,engine,name,tool)
     authorize(db, user, workspace_id, tool.module)
     from app.access.service import check_background_access
     check_background_access(db, user, MODULES[tool.module], "view" if tool.method == "GET" else "create" if tool.method == "POST" else "edit")
@@ -1081,8 +1087,6 @@ async def _command(data,request,db,user,scope):
         proposed,workflow_state=assignment if assignment is not None else workflow_plan(data,parent,runtime_scope(db,user,data.workspace_id),project_choice=choice)
         if proposed:data.local_plan=Plan.model_validate(proposed)
     if data.provider == 'local' and not data.local_plan:
-        if data.module=='FAM' or ':' in data.text and data.text.split(':',1)[0].strip().upper()=='FAM':
-            raise HTTPException(422,'Local NLP is not trained for Finance. Choose an enabled connected provider or use a reviewed native Finance form.')
         from app.ai_operator.local_nlp import parse,contexts,SCOPES
         from app.ai_operator.local_tensorflow import runtime_scope
         from app.ai_operator.suite_conversations import resolve_task_reference
