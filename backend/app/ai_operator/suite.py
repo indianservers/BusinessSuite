@@ -234,18 +234,20 @@ def references(value, position, steps, receipts=None):
     return value
 
 
-async def api_call(app, authorization, method, path, payload=None, *, if_match=None):
+async def api_call(app, authorization, method, path, payload=None, *, if_match=None, mcp_read=False, pack_context=None):
     if if_match is not None:
         import re
         if method!='PUT' or not re.fullmatch(r'/employees/[1-9]\d*',path) or not isinstance(if_match,str) or not re.fullmatch(r'[a-f0-9]{64}',if_match):
             raise HTTPException(422,'Invalid native employee version guard')
     from app.ai_agents.security import delegated_token
-    authorization=delegated_token(authorization,method,'/api/v1'+path,payload)
+    authorization=delegated_token(authorization,method,'/api/v1'+path,payload,mcp_read=mcp_read,pack_context=pack_context)
     from app.core.security import verify_access_token
     origin=verify_access_token(authorization.partition(' ')[2])['ai_origin'];selected=origin['company_id']
     # Fixed local ASGI transport invokes canonical routers AND their dependencies.
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
                                  base_url='http://suite-internal', headers={'Authorization': authorization,'X-Suite-Organization':str(selected),
+                                     **({'X-Suite-Expected-Pack-Realm': 'pack' if pack_context else 'legacy'} if mcp_read else {}),
+                                     **({'X-Suite-Pack-Context': str(pack_context['id'])} if pack_context else {}),
                                      **({'X-Suite-Branch':str(origin['branch_id'])} if origin.get('branch_id') is not None else {})}, follow_redirects=False) as client:
         for attempt in range(3):
             response = await client.request(method, '/api/v1'+path, params=payload if method == 'GET' else None,
@@ -1606,6 +1608,9 @@ async def retry_planning(ident: int, data: PlanningRetry, request: Request,
 @router.post('/runs/{ident}/approve')
 def approve(ident: int, data: Approval, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     run = owned(db, user, ident, True)
+    if (run.result or {}).get("mcp_origin"):
+        from app.suite_mcp.proposals import validate_origin
+        validate_origin(db, user, run)
     from app.ai_operator.action_recovery import validate_source
     validate_source(db,user,run)
     if (run.result or {}).get('request',{}).get('test_skill_id'):raise HTTPException(409,'Skill tests prepare drafts only. Start a separate agent conversation to review and perform business actions.')
@@ -1837,6 +1842,11 @@ async def process_suite_batch(db, app, limit=10, *, telegram_only=False):
                 raise HTTPException(403, 'Initiator unavailable')
             from app.access.service import activate_run_context
             activate_run_context(db,user,run)
+            if (run.result or {}).get("mcp_origin"):
+                from app.suite_mcp.proposals import validate_origin
+                from app.access.service import background_scope
+                execution_branch = validate_origin(db, user, run, worker=True)
+                execution_scopes.enter_context(background_scope(db, user, "ai", "view", branch_id=execution_branch))
             if (run.result or {}).get('telegram_origin'):
                 from app.apps.power_apps.telegram_approvals import validate_origin
                 from app.access.service import background_scope

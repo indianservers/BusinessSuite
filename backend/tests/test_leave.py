@@ -55,6 +55,11 @@ def _create_employee_with_leave(db, client, headers):
         pending=Decimal("0"),
     )
     db.add(balance)
+    # Rolling test dates can land in January or span two allowance years.
+    last_year = (date.today() + timedelta(days=32)).year
+    if last_year != balance.year:
+        db.add(LeaveBalance(employee_id=emp.id, leave_type_id=lt.id, year=last_year,
+                            allocated=Decimal("21"), used=Decimal("0"), pending=Decimal("0")))
     db.commit()
 
     return emp, lt, user
@@ -543,14 +548,18 @@ def test_leave_ledger_tracks_apply_and_cancel(client, db):
     from app.models.leave import LeaveBalance
 
     emp, lt, user = _create_employee_with_leave(db, client, {})
+    # This test asserts one two-day debit on a single annual balance.
+    start = date.today() + timedelta(days=20)
+    if start.month == 12 and start.day == 31:
+        start += timedelta(days=1)
 
     login_resp = client.post("/api/v1/auth/login", json={"email": user.email, "password": "Test@123"})
     headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
 
     apply_resp = client.post("/api/v1/leave/apply", json={
         "leave_type_id": lt.id,
-        "from_date": (date.today() + timedelta(days=20)).isoformat(),
-        "to_date": (date.today() + timedelta(days=21)).isoformat(),
+        "from_date": start.isoformat(),
+        "to_date": (start + timedelta(days=1)).isoformat(),
         "reason": "Track ledger",
     }, headers=headers)
     assert apply_resp.status_code == 201, apply_resp.text
@@ -571,5 +580,5 @@ def test_leave_ledger_tracks_apply_and_cancel(client, db):
     assert ledger_after_cancel.json()[0]["transaction_type"] == "request_cancelled"
     assert ledger_after_cancel.json()[0]["balance_after"] == "21.0"
 
-    balance = db.query(LeaveBalance).filter_by(employee_id=emp.id, leave_type_id=lt.id).first()
+    balance = db.query(LeaveBalance).filter_by(employee_id=emp.id, leave_type_id=lt.id, year=start.year).one()
     assert balance.pending == Decimal("0")

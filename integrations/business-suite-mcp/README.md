@@ -1,6 +1,6 @@
 # Business Suite MCP
 
-See [Phase 1 deployment and verification](PHASE1.md) for the authenticated backend, the 14 read tools and the web settings page. The local preview below is separate.
+See [Phase 1 deployment and verification](PHASE1.md) for installation and the initial 14 tools. [Phase 2](PHASE2.md) adds 18 optional reads for a total of 32. [Phase 3](PHASE3.md) adds seven opt-in proposals that require human review. [Phase 4](PHASE4.md) adds 17 optional finance, analytics and industry reads. [Phase 5](PHASE5.md) covers deployment checks and hosted connector rollout. The local preview below remains the original planning inventory. Live discovery is permission-filtered by the authenticated server.
 
 ## Local preview
 

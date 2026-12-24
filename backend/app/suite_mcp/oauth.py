@@ -5,7 +5,7 @@ from hashlib import sha256
 import re
 import secrets
 from time import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import jwt
 from fastapi import HTTPException, Request
@@ -22,12 +22,45 @@ from .tools import SCOPES
 MANAGE = "/api/v1/ai-operator/suite/connections"
 
 
+def valid_origin(value):
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]+)?", value):
+        return False
+    try:
+        url = urlsplit(value)
+        return url.port != 0 and all(re.fullmatch(
+            r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label
+        ) for label in url.hostname.split("."))
+    except ValueError:
+        return False
+
+
 def configured():
-    for origin in (settings.MCP_ISSUER, settings.MCP_WEB_ORIGIN):
-        if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]+)?", origin):
-            return False
     key = settings.MCP_SIGNING_KEY.get_secret_value()
-    return len(key) >= 32 and key not in (settings.SECRET_KEY, settings.REFRESH_SECRET_KEY) and bool(settings.MCP_CLIENTS)
+    return (valid_origin(settings.MCP_ISSUER) and valid_origin(settings.MCP_WEB_ORIGIN)
+            and len(key.strip()) >= 32 and key not in (settings.SECRET_KEY, settings.REFRESH_SECRET_KEY,
+                settings.PLATFORM_SECRET_KEY, settings.TENANT_SECRET_KEY) and bool(settings.MCP_CLIENTS))
+
+
+def valid_client(client, spec):
+    redirect = spec.get("redirect_uri")
+    name = spec.get("name")
+    companies, scopes = spec.get("companies"), spec.get("scopes")
+    secret = spec.get("secret")
+    company_pattern = r"(?:legacy|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):[1-9][0-9]*"
+    if "secret" in spec and (not isinstance(secret, str) or len(secret.strip()) < 32
+                             or secret in (settings.MCP_SIGNING_KEY.get_secret_value(),
+                                           settings.SECRET_KEY, settings.REFRESH_SECRET_KEY)):
+        return False
+    return (set(spec) <= {"name", "redirect_uri", "companies", "scopes", "secret"}
+            and re.fullmatch(r"[A-Za-z0-9._~-]{1,128}", client)
+            and isinstance(name, str) and 0 < len(name.strip()) <= 128
+            and isinstance(redirect, str) and len(redirect) <= 1024
+            and re.fullmatch(r"https://[A-Za-z0-9.:-]+/[^?#*\\\s]*", redirect)
+            and valid_origin("https://" + urlsplit(redirect).netloc)
+            and isinstance(companies, list) and bool(companies)
+            and all(isinstance(c, str) and re.fullmatch(company_pattern, c) for c in companies)
+            and isinstance(scopes, list) and bool(scopes)
+            and all(isinstance(s, str) and s in SCOPES for s in scopes))
 
 
 def resource():
@@ -36,10 +69,7 @@ def resource():
 
 def client_config(client):
     spec = settings.MCP_CLIENTS.get(client, {})
-    redirect = spec.get("redirect_uri", "")
-    if (not configured() or not spec or len(client) > 128 or len(redirect) > 1024
-            or not re.fullmatch(r"https://[a-zA-Z0-9.-]+(:[0-9]+)?/[^?#\s]*", redirect)
-            or not spec.get("name") or not spec.get("scopes") or not set(spec["scopes"]) <= SCOPES.keys()):
+    if not configured() or not valid_client(client, spec):
         raise HTTPException(400, "Unregistered client")
     return spec
 
@@ -83,9 +113,19 @@ def start(params):
                                 challenge=params["code_challenge"], state=state), 600)
 
 
-def grant_token(grant, tenant, kind, ttl):
+def pack_binding(db):
+    from app.business_packs.request_scope import authorization_fingerprint
+    from app.ai_agents.security import digest
+    scope = db.info.get("business_pack_scope")
+    if scope is None:
+        return None
+    return {"id": scope.context_id, "key": scope.pack_key,
+            "proof": digest(authorization_fingerprint(scope))}
+
+
+def grant_token(grant, tenant, kind, ttl, pack=None):
     return sign(kind, {"sub": grant.id, "tenant": tenant, "v": grant.version,
-                       "client": grant.client}, ttl)
+                       "client": grant.client, "pack": pack}, ttl)
 
 
 def callback(data, code=None):
@@ -112,7 +152,11 @@ def connected(request, token, kind):
             permitted(spec, grant.company_id, tenant)
             if grant.redirect_uri != spec["redirect_uri"] or not set(grant.scopes) <= set(spec["scopes"]):
                 raise HTTPException(401)
-            yield db, grant, spec
+            db.info["mcp_pack"] = data.get("pack")
+            try:
+                yield db, grant, spec
+            finally:
+                db.info.pop("mcp_pack", None)
 
 
 @contextmanager
@@ -126,11 +170,21 @@ def actor(request, db, grant):
         headers["x-suite-branch"] = str(grant.branch_id)
     # POST applies the same operational policy as consent. GET would select
     # the broader administrative inspection mode for company administrators.
-    native = Request({**request.scope, "method": "POST", "path": MANAGE, "raw_path": MANAGE.encode(),
+    from .api import consent, router
+    pack = db.info.get("mcp_pack")
+    headers["x-suite-expected-pack-realm"] = "pack" if pack else "legacy"
+    if pack:
+        headers["x-suite-pack-context"] = str(pack["id"])
+    route = next(r for r in router.routes if r.endpoint is consent)
+    path = MANAGE + "/consent"
+    native = Request({**request.scope, "method": "POST", "path": path, "raw_path": path.encode(),
+                      "route": route, "endpoint": consent, "path_params": {},
                       "headers": [(k.encode(), v.encode()) for k, v in headers.items()],
                       "query_string": b"", "state": {}})
     creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
     with contextmanager(get_current_user)(native, creds, db) as user:
+        if pack_binding(db) != pack:
+            raise HTTPException(403)
         if identity(db, user) != (grant.company_id, grant.branch_id, grant.session_id):
             raise HTTPException(403)
         yield user, headers["authorization"]
@@ -175,8 +229,8 @@ def exchange(request, form):
             remaining = max(1, grant.expires - int(time()))
             ttl = min(600, remaining)
             # Sign the exact version won by this exchange before releasing its lock.
-            response = {"access_token": grant_token(grant, tenant, "access", ttl),
+            response = {"access_token": grant_token(grant, tenant, "access", ttl, pack_binding(db)),
                     "token_type": "Bearer", "expires_in": ttl, "scope": " ".join(grant.scopes),
-                    "refresh_token": grant_token(grant, tenant, "refresh", remaining)}
+                    "refresh_token": grant_token(grant, tenant, "refresh", remaining, pack_binding(db))}
             audit(db, grant, kind)
             return response

@@ -297,6 +297,8 @@ def audit(db: Session, request: Request, user: User, company_id: int, record_typ
 
 def bootstrap(db: Session, user: User) -> int:
     company_id = company_id_for(user)
+    if db.info.get("ai_request_context", {}).get("mcp_read"):
+        return company_id
     ensure_fam_seed_data(db, company_id)
     if db.info.get('fam_recurring_transaction'):
         db.flush()

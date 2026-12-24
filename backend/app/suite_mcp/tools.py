@@ -1,12 +1,28 @@
 """Closed set of external reads. Native GETs still enforce record access."""
 from dataclasses import dataclass
 from datetime import date
+from functools import partial
 import re
 from fastapi import HTTPException
 from anyio import from_thread
 from app.ai_agents.security_catalog import MCP_READS
+from .proposals import SCOPES as PROPOSAL_SCOPES
 
 SCOPES = {
+    **PROPOSAL_SCOPES,
+    "fam.balances.read": "Company ledger totals, cash, receivables, payables and overdue balances",
+    "fam.books.read": "Accounting branches, financial years and cost centers",
+    "fam.ledgers.read": "Ledger names, codes, types and status",
+    "fam.vouchers.read": "Voucher types, dates, branch and status for the company",
+    "analytics.volumes.read": "Lead, deal and invoice counts across accessible records",
+    "analytics.amounts.read": "Open pipeline, invoiced totals and company receipts by currency",
+    "analytics.collections.read": "Latest 100 visible invoice IDs, status, currency and outstanding amounts",
+    "industry.retail_stock.read": "Retail branch products, stock and reorder levels",
+    "industry.retail_daily.read": "Daily retail sales counts, gross and tax by currency",
+    "industry.pharma_batches.read": "Pharmacy batch numbers, products, warehouses, expiry, status and quantities",
+    "industry.pharma_recalls.read": "Pharmacy recall status, batch numbers and expiry",
+    "industry.restaurant_tabs.read": "Active restaurant orders, tables and status",
+    "industry.accounting_periods.read": "Accounting practice engagement status, periods and due dates",
     "crm.pipeline.read": "My lead and deal stages and follow-up dates",
     "crm.tasks.read": "My CRM task titles, deadlines and status",
     "pms.progress.read": "Visible projects, tasks and milestone progress",
@@ -37,7 +53,30 @@ class Read:
     required: str = ""
 
 
+PACKS = {
+    "industry.retail_stock": "retail", "industry.retail_daily": "retail",
+    "industry.pharma_batches": "pharma", "industry.pharma_recalls": "pharma",
+    "industry.restaurant_tabs": "restaurant", "industry.accounting_periods": "accounting_firm",
+}
+VOUCHER = Read("fam.vouchers.read", "voucher_date voucher_type_id financial_year_id branch_id status")
 READS = {
+    "fam.dashboard": Read("fam.balances.read", "baseCurrency totalAssets totalLiabilities totalIncome totalExpenses cashAndBankBalance receivablesOutstanding payablesOutstanding overdueReceivables overduePayables booksStatus"),
+    "fam.branches": Read("fam.books.read", "branch_code branch_name active"),
+    "fam.financial_years": Read("fam.books.read", "name start_date end_date status is_current"),
+    "fam.cost_centers": Read("fam.books.read", "code name parent_id active"),
+    "fam.ledgers": Read("fam.ledgers.read", "ledger_code ledger_name ledger_group_id nature ledger_type active"),
+    "fam.voucher_types": Read("fam.vouchers.read", "voucher_type_code voucher_type_name category active"),
+    "fam.vouchers": VOUCHER,
+    "fam.voucher": Read(VOUCHER.scope, VOUCHER.fields, "voucher_id"),
+    "analytics.funnel": Read("analytics.volumes.read", "stage count"),
+    "analytics.forecast": Read("analytics.amounts.read", "series currency amount"),
+    "analytics.collections": Read("analytics.collections.read", "invoice_id status currency outstanding"),
+    "industry.retail_stock": Read("industry.retail_stock.read", "product_id sku name branch_quantity reorder_threshold is_low_stock stock_status"),
+    "industry.retail_daily": Read("industry.retail_daily.read", "currency count gross tax"),
+    "industry.pharma_batches": Read("industry.pharma_batches.read", "batch_number item_name warehouse_name expiry_date status available_quantity"),
+    "industry.pharma_recalls": Read("industry.pharma_recalls.read", "state batch_number expiry_date batch_status"),
+    "industry.restaurant_tabs": Read("industry.restaurant_tabs.read", "table_id state"),
+    "industry.accounting_periods": Read("industry.accounting_periods.read", "state starts_on ends_on due_on engagement_status"),
     "crm.leads": Read("crm.pipeline.read", "status stage stage_id next_follow_up_date next_follow_up_at"),
     "crm.deals": Read("crm.pipeline.read", "stage stage_id status next_follow_up_at"),
     "crm.tasks": Read("crm.tasks.read", "title due_date status"),
@@ -71,8 +110,10 @@ READS = {
     "hrms.report": Read("hrms.reports.self", "status count"),
     "srm.report": Read("srm.reports.read", "status count"),
 }
-SINGLE = {"crm.task", "pms.milestone", "crm.lead", "crm.deal", "hrms.ticket", "pms.timer", "pms.time_summary"}
-LOCAL_PAGE = {"hrms.leave_balance", "hrms.leave_types", "hrms.ticket_categories", "hrms.policies",
+SINGLE = {"fam.dashboard", "fam.voucher", "crm.task", "pms.milestone", "crm.lead", "crm.deal", "hrms.ticket", "pms.timer", "pms.time_summary"}
+LOCAL_PAGE = {"fam.branches", "fam.financial_years", "fam.ledgers", "fam.cost_centers",
+              "fam.voucher_types", "fam.vouchers", "analytics.funnel", "analytics.forecast", "analytics.collections",
+              "hrms.leave_balance", "hrms.leave_types", "hrms.ticket_categories", "hrms.policies",
               "hrms.roster", "hrms.expenses", "srm.warehouse_stock", "srm.stock_summary", "srm.reorder"}
 EMPLOYEE = {"hrms.my_tickets", "hrms.my_leave", "hrms.leave_balance", "hrms.ticket",
             "hrms.attendance", "hrms.roster", "hrms.expenses"}
@@ -90,7 +131,17 @@ def schema(name):
     }
     if read.required:
         props[read.required] = {"type": "integer", "minimum": 1, "maximum": 2147483647}
-    note = ""
+    note = {
+        "fam.vouchers": "Latest 200 vouchers only. ",
+        "fam.dashboard": "Current balances across the company. ",
+        "analytics.funnel": "Record volumes only. ",
+        "analytics.forecast": "All-time amounts and current pipeline. ",
+    }.get(name, "")
+    if name == "industry.retail_daily":
+        props = {"day": {"type": "string", "format": "date"}}
+    elif name in PACKS:
+        del props["page"]
+        props["after"] = {"type": "integer", "minimum": 1, "maximum": 2147483647}
     if name in WINDOW or name in REPORTS:
         required.extend(["start", "end"])
         for key in ("start", "end"):
@@ -113,6 +164,32 @@ def schema(name):
 def authorize(db, user, name):
     from app.ai_operator.suite import check_tool_access, check_definition_access
     from app.ai_operator.suite_tools import Tool
+    from app.core.deps import RequirePermission
+    pack = db.info.get("business_pack_scope")
+    if pack is not None or name in PACKS:
+        from app.business_packs.operations import capabilities
+        from app.business_packs.request_operations import RULES
+        if not pack or PACKS.get(name) != pack.pack_key:
+            raise HTTPException(403)
+        rule = RULES[("GET", "/api/v1" + MCP_READS[name][2])]
+        if not capabilities(db, user).intersection(rule.actions):
+            raise HTTPException(403)
+    if name.startswith("fam."):
+        from app.apps.fam import access
+        permissions = access.FAM_VIEW_PERMISSIONS
+        if name == "fam.ledgers":
+            permissions = access.FAM_CHART_VIEW_PERMISSIONS
+        elif name.startswith("fam.voucher"):
+            permissions = access.FAM_VOUCHER_VIEW_PERMISSIONS
+        RequirePermission(*permissions)(user)
+    if name.startswith("analytics."):
+        from app.access.service import check_background_access
+        check_background_access(db, user, "analytics", "view")
+        if name != "analytics.collections":
+            RequirePermission("analytics_view")(user)
+            check_tool_access(db, user, None, "crm.deals")
+        if name != "analytics.funnel":
+            RequirePermission("analytics_financial_view", "analytics_admin")(user)
     if (name in EMPLOYEE or name == "hrms.report") and not getattr(user, "employee", None):
         raise HTTPException(403)
     if name in MCP_READS:
@@ -143,7 +220,7 @@ def arguments(name, args, user_id):
     if not isinstance(args, dict) or not set(spec["required"]) <= args.keys() <= spec["properties"].keys():
         raise ValueError
     for key, value in args.items():
-        if key in ("start", "end"):
+        if key in ("start", "end", "day"):
             if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
                 raise ValueError
         elif key == "entity":
@@ -153,7 +230,13 @@ def arguments(name, args, user_id):
             raise ValueError
     page, size = args.get("page", 1), args.get("limit", 25)
     query = {}
-    if name in WINDOW or name in REPORTS:
+    if name == "industry.retail_daily":
+        if "day" in args:
+            query["day"] = date.fromisoformat(args["day"]).isoformat()
+        size = 50
+    elif name in PACKS:
+        query.update(after=args.get("after", 0), limit=size)
+    elif name in WINDOW or name in REPORTS:
         days = (date.fromisoformat(args["end"]) - date.fromisoformat(args["start"])).days + 1
         if not 1 <= days <= 31:
             raise ValueError
@@ -198,7 +281,13 @@ def project(name, raw, user, offset, limit):
         return {"items": items, "entity": raw["entity"], "date_basis": raw["date_basis"],
                 "complete": raw.get("complete") is True and len(groups) <= 50,
                 "coverage": "Only authorized rows scanned within the report limit. Dates use Asia/Kolkata."}
-    if name in SINGLE:
+    if name == "analytics.forecast":
+        rows = [{"series": series, "currency": row["currency"], "amount": row["amount"]}
+                for series in ("pipeline", "invoiced", "collected")
+                for row in raw["by_currency"][series]]
+    elif name == "industry.retail_daily":
+        rows = raw.get("sales")
+    elif name in SINGLE:
         rows = [raw.get("record", raw)]
     else:
         rows = raw.get("items") if isinstance(raw, dict) else raw
@@ -233,7 +322,19 @@ def project(name, raw, user, offset, limit):
                 item[field] = value[:180] if isinstance(value, str) else value
         if item:
             items.append(item)
-    return {"items": items}
+    result = {"items": items}
+    if name in LOCAL_PAGE and name.startswith(("fam.", "analytics.")):
+        result["has_more"] = offset + limit < len(rows)
+    if name == "industry.retail_daily":
+        result["complete"] = len(rows) <= limit
+        for field in ("day", "timezone"):
+            if isinstance(raw.get(field), str):
+                result[field] = raw[field][:80]
+    elif name in PACKS:
+        cursor = raw.get("next_after", raw.get("next"))
+        if type(cursor) is int and cursor > 0:
+            result["after"] = cursor
+    return result
 
 
 def execute(app, db, user, authorization, name, args):
@@ -242,7 +343,9 @@ def execute(app, db, user, authorization, name, args):
     query, offset, size = arguments(name, args, user.id)
     tool = authorize(db, user, name)
     path = tool.path.format(record_id=args.get(READS[name].required))
-    raw = from_thread.run(api_call, app, authorization, "GET", path, query)
+    from .oauth import pack_binding
+    call = partial(api_call, mcp_read=True, pack_context=pack_binding(db))
+    raw = from_thread.run(call, app, authorization, "GET", path, query)
     output = bounded_result(db, user, project(name, raw, user, offset, size))
     if output.get("truncated"):
         raise HTTPException(413)

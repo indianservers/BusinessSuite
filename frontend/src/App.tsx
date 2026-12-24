@@ -1,3 +1,4 @@
+import { ConnectionLogin } from "@/pages/settings/ConnectionLogin";
 import CommonEntityPage from "@/common/CommonEntityPage";
 import CommonCommercialEntry from "@/common/CommonCommercialEntry";
 import { useQueryClient } from "@tanstack/react-query";
@@ -123,6 +124,8 @@ function ProtectedRoute({ children, sessionOnly=false }: { children: React.React
   }, [isHydrated, isAuthenticated, user?.id, roleAllowed, membershipPath, accessKey, sessionOnly, contextReady, scope, queryClient]);
   if (!isHydrated) return <LoadingFallback />;
   if (!isAuthenticated) {
+    if (location.pathname === "/settings/ai-connections" && location.hash.startsWith("#request="))
+      return <ConnectionLogin hash={location.hash} />;
     return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`} replace />;
   }
   if (!user) return <LoadingFallback />;

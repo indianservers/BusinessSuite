@@ -312,7 +312,8 @@ def has_overlapping_leave(
     return query.with_entities(LeaveRequest.id).first() is not None
 
 
-def create_leave_request(db: Session, employee_id: int, data: dict) -> LeaveRequest:
+def validate_leave_request(db: Session, employee_id: int, data: dict) -> tuple[Decimal, list[tuple[LeaveBalance, Decimal]]]:
+    """Check dates, overlap and every year's allowance without reserving leave."""
     from_date = data["from_date"]
     to_date = data["to_date"]
     employee = db.query(Employee).filter(Employee.id == employee_id, Employee.deleted_at.is_(None)).first()
@@ -343,6 +344,11 @@ def create_leave_request(db: Session, employee_id: int, data: dict) -> LeaveRequ
         if available < year_days:
             raise ValueError(f"Insufficient leave balance for {year}. Available: {available}, Requested: {year_days}")
         balances.append((balance, year_days))
+    return days, balances
+
+
+def create_leave_request(db: Session, employee_id: int, data: dict) -> LeaveRequest:
+    days, balances = validate_leave_request(db, employee_id, data)
 
     employee = db.query(Employee).filter(Employee.id == employee_id, Employee.deleted_at.is_(None)).first()
     company_id = employee.branch.company_id if employee and employee.branch else None

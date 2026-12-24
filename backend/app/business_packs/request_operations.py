@@ -39,6 +39,10 @@ class RequestOperation:
 
 # Exact server canonical templates, never caller paths, labels or prefixes.
 _RULES = {
+    # User-owned connection metadata only. Each tool requires its own native route.
+    ('POST', '/api/v1/ai-operator/suite/connections/consent'): RequestOperation(mode='connection_metadata'),
+    ('GET', '/api/v1/ai-operator/suite/connections'): RequestOperation(mode='connection_metadata'),
+    ('POST', '/api/v1/ai-operator/suite/connections/{ident}/revoke'): RequestOperation(mode='connection_metadata'),
     ('GET', '/api/v1/srm/industry/workspaces/{workspace_id}/member-options'): RequestOperation(('settings.manage',), mode='construction_planning'),
     ('POST', '/api/v1/srm/industry/workspaces/{workspace_id}/member-definitions'): RequestOperation(('settings.manage',), mode='construction_planning'),
     ('POST', '/api/v1/srm/industry/workspace-definitions'): RequestOperation(('settings.manage',), mode='construction_planning'),

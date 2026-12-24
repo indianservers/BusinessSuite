@@ -3,6 +3,15 @@
 # These routes have no general-purpose agent executor. Only the inbound MCP
 # adapter builds their arguments and projects their responses.
 MCP_READS = {
+    "analytics.funnel": ("SRM", "GET", "/analytics/funnel", ()),
+    "analytics.forecast": ("SRM", "GET", "/analytics/forecast", ()),
+    "analytics.collections": ("SRM", "GET", "/analytics/collections", ()),
+    "industry.retail_stock": ("SRM", "GET", "/srm/retail/stock", ()),
+    "industry.retail_daily": ("SRM", "GET", "/srm/retail/reports/daily", ()),
+    "industry.pharma_batches": ("SRM", "GET", "/srm/pharma/batches", ()),
+    "industry.pharma_recalls": ("SRM", "GET", "/srm/pharma/recalls", ()),
+    "industry.restaurant_tabs": ("SRM", "GET", "/srm/restaurant/tabs", ()),
+    "industry.accounting_periods": ("SRM", "GET", "/srm/accounts/periods", ()),
     "hrms.attendance": ("HRMS", "GET", "/attendance/my", ()),
     "hrms.roster": ("HRMS", "GET", "/hrms/shift-roster/my", ()),
     "hrms.expenses": ("HRMS", "GET", "/expenses/claims/my", ()),

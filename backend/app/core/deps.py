@@ -210,8 +210,12 @@ def get_current_user(
             from app.business_packs.request_operations import authorize_request
             from app.business_packs.native_policy import native_srm_policy
             from app.business_packs.boundary import install as install_pack_boundary
-            authorize_request(db, user, request, pack_scope)
-            stack.callback(install_pack_boundary(db, pack_scope, policy=native_srm_policy(pack_scope.pack_key).policy))
+            operation = authorize_request(db, user, request, pack_scope)
+            if operation["adapter"] == "connection_metadata":
+                from app.suite_mcp.metadata import restrict_metadata
+                stack.enter_context(restrict_metadata(db, pack_scope))
+            else:
+                stack.callback(install_pack_boundary(db, pack_scope, policy=native_srm_policy(pack_scope.pack_key).policy))
         elif route_kind is RouteKind.OPERATIONAL:
             stack.callback(install_legacy_exclusion(db, user, user.organization_id))
         # Capture the resolved realm and native authority, never a caller label.

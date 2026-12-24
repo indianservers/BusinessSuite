@@ -5,21 +5,28 @@ import { ArrowLeft, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useRecordScope } from "@/lib/record-scope"
 import { api } from "@/services/api"
+import { clearConnection, resumeConnection } from "./ConnectionLogin"
+import ProposalReviews from "./ProposalReviews"
 
 const base = "/ai-operator/suite/connections"
 type Permissions = Record<string, string>
 type Review = {
-  name: string, company: number, branch: number | null, destination: string,
+  name: string, company: number, pack?: string | null, branch: number | null, destination: string,
   permissions: Permissions, review: string
 }
 type Overview = {
   enabled: boolean, url: string, permissions: Permissions,
+  pack?: boolean,
+  apps?: {id: string, name: string, confidential: boolean}[],
   connections: {id: string, name: string, scopes: string[], expires: number, branch: number | null}[],
   events: {at: number, client: string, action: string, outcome: string, count: number | null}[]
 }
 const card = "rounded-xl border bg-card p-5 shadow-sm space-y-4"
 const date = (time: number) => new Date(time * 1000).toLocaleString()
 const areas = [
+  ["fam", "Finance and accounting"],
+  ["analytics", "Business analytics"],
+  ["industry", "Business Pack"],
   ["crm", "Customers and sales"],
   ["pms", "Projects and time"],
   ["hrms", "Employee services"],
@@ -28,8 +35,10 @@ const areas = [
 
 export default function AIConnections() {
   const scope = useRecordScope()
-  const { hash } = useLocation()
-  const ticket = new URLSearchParams(hash.slice(1)).get("request")
+  const { hash, search } = useLocation()
+  const resume = new URLSearchParams(search).get("resume")
+  const ticket = resume ? resumeConnection(resume) : new URLSearchParams(hash.slice(1)).get("request")
+  if (resume && !ticket) return <p role="alert">Connection request expired. Restart it from your AI app.</p>
   return <main className="min-h-screen bg-background text-foreground">
     <div className="mx-auto max-w-2xl space-y-6 px-5 py-10">
       <Link className="inline-flex items-center gap-2 text-sm" to="/settings"><ArrowLeft size={16}/> Settings</Link>
@@ -52,6 +61,7 @@ function Consent({ticket}: {ticket: string}) {
     setBusy(true)
     try {
       const result = await api.post<{redirect: string}>(base + "/consent", {ticket, scopes, review: data?.review}, {recordSync: false})
+      clearConnection(ticket)
       window.location.replace(result.data.redirect)
     } catch {
       setFailed(true)
@@ -62,8 +72,10 @@ function Consent({ticket}: {ticket: string}) {
   if (!data) return <p role="status">Checking access…</p>
   return <section className={card}>
     <h2 className="text-xl font-semibold">Connect {data.name}?</h2>
-    <p className="text-sm text-muted-foreground">Company {data.company} · {data.branch ? "Branch " + data.branch : "Current branch access"} · Returns to {data.destination}</p>
-    <p>Choose what this app can read for up to 30 days, while your sign-in remains active. Your Business Suite permissions still apply.</p>
+    <p className="text-sm text-muted-foreground">Company {data.company} · {data.pack && data.pack + " · "} {data.branch ? "Branch " + data.branch : "Current branch access"} · Returns to {data.destination}</p>
+    <p>Choose permissions for up to 30 days, while your sign-in remains active. Your Business Suite permissions still apply.</p>
+    {Object.keys(data.permissions).some(key => key.endsWith(".propose")) &&
+      <p className="rounded-md bg-muted p-3 text-sm">Proposal permissions let the app send requests for your review. Only you can approve them in Business Suite. Unapproved requests expire after 15 minutes.</p>}
     {areas.map(([prefix, title]) => {
       const choices = Object.entries(data.permissions).filter(([key]) => key.startsWith(prefix + "."))
       if (!choices.length) return null
@@ -88,6 +100,7 @@ function Consent({ticket}: {ticket: string}) {
 function OverviewPanel({scope}: {scope: string}) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
+  const [copy, setCopy] = useState("")
   const {data, isError, refetch} = useQuery({
     queryKey: ["mcp-connections", scope], retry: false, gcTime: 0,
     queryFn: () => api.get<Overview>(base, {_recordSyncBypass: true}).then(r => r.data)
@@ -105,10 +118,22 @@ function OverviewPanel({scope}: {scope: string}) {
   if (!data) return <p role="status">Loading connections…</p>
   if (!data.enabled) return <p>External AI connections are disabled for this installation.</p>
   return <>
+    {!data.pack && <ProposalReviews scope={scope} key={data.connections.map(c => c.id).join(",")}/>}
     <section className={card}>
       <h2 className="font-semibold">Connect an approved app</h2>
-      <p>Add this MCP server URL in your AI app, then sign in here to choose permissions.</p>
+      <p>In your AI app, add a remote MCP server with OAuth and select a predefined client.</p>
       <code className="block break-all rounded-md bg-muted p-3">{data.url}</code>
+      <Button variant="outline" onClick={async () => {
+        try { await navigator.clipboard.writeText(data.url); setCopy("URL copied") }
+        catch { setCopy("Select and copy the URL above.") }
+      }}>Copy server URL</Button>
+      <span className="ml-2 text-sm" role="status">{copy}</span>
+      {data.apps?.length === 0 && <p>No AI apps are configured for this company.</p>}
+      {data.apps?.map(app => <div key={app.id} className="border-t pt-3">
+        <strong>{app.name}</strong>
+        <p className="break-all text-sm">Client ID <code>{app.id}</code></p>
+        {app.confidential && <p className="text-sm text-muted-foreground">An administrator must configure the client secret in the AI app.</p>}
+      </div>)}
     </section>
     <section className={card}>
       <h2 className="font-semibold">Connected apps</h2>

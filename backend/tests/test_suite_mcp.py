@@ -25,7 +25,7 @@ def configured(monkeypatch):
         "name": "Test", "redirect_uri": REDIRECT, "companies": ["legacy:1"], "scopes": list(tools.SCOPES)}})
 
 
-def connect(client, headers, scopes):
+def connect(client, headers, scopes, *, basic=None, post_secret=None):
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     params = dict(client_id=CLIENT, redirect_uri=REDIRECT, resource=oauth.resource(),
@@ -48,6 +48,12 @@ def connect(client, headers, scopes):
     data = dict(client_id=CLIENT, redirect_uri=REDIRECT, code=code, resource=oauth.resource(),
                 code_verifier=verifier, grant_type="authorization_code")
     def exchange(payload):
+        if basic:
+            payload = dict(payload)
+            payload.pop("client_id")
+            return client.post("/oauth/token", headers={**HOST, "Authorization": basic}, data=payload)
+        if post_secret:
+            payload = {**payload, "client_secret": post_secret}
         return client.post("/oauth/token", headers=HOST, data=payload)
     assert exchange({**data, "code_verifier": "x"*64}).status_code == 400
     assert exchange({**data, "resource": "https://other.example.org/mcp"}).status_code == 400
@@ -114,8 +120,8 @@ def test_personal_grants(configured, client, db):
 
 def test_contracts():
     from app.ai_operator.suite_tools import TOOLS
-    assert len(tools.READS) == 32
-    assert len(tools.SCOPES) == 20
+    assert len(tools.READS) == 49
+    assert len(tools.SCOPES) == 40
     for name, spec in tools.READS.items():
         if name in tools.MCP_READS:
             assert tools.MCP_READS[name][1] == "GET"
@@ -217,13 +223,14 @@ def test_native_reads(configured, client, superuser_headers, db):
     own_workflow_records(db, project, task, milestone, employee, lead, contact, account,
                          pipeline, stage, deal, ticket, attendance, expense, shift, roster, policy, draft)
     db.commit()
-    access = connect(client, superuser_headers, list(tools.SCOPES))["access_token"]
+    reads = {k: v for k, v in tools.READS.items() if k.startswith(("crm.", "pms.", "hrms.", "srm."))}
+    access = connect(client, superuser_headers, sorted({r.scope for r in reads.values()}))["access_token"]
     listing = rpc(client, access, "tools/list").json()["result"]["tools"]
     assert len(listing) == 32
     ids = {"project_id": project.id, "milestone_id": milestone.id, "task_id": task.id,
            "deal_id": deal.id, "lead_id": lead.id, "ticket_id": ticket.id}
     failures = {}
-    for name, spec in tools.READS.items():
+    for name, spec in reads.items():
         args = {spec.required: ids[spec.required]} if spec.required else {}
         if name in tools.WINDOW or name in tools.REPORTS:
             args.update(start="2026-01-01", end="2026-01-31")

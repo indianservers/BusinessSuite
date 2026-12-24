@@ -847,6 +847,11 @@ def bind_http(db, user, request, claims):
             branch=db.info.get('branch_context')
             if type(delegated['branch_id']) is not int or delegated['branch_id']<1 or not branch or branch.branch_id!=delegated['branch_id']:
                 raise HTTPException(403,'AI delegated request branch mismatch')
+        if request.method == "GET" and delegated.get("mcp_read") is True:
+            from app.suite_mcp.oauth import pack_binding
+            if delegated.get("pack") != pack_binding(db):
+                raise HTTPException(403, "MCP context changed")
+            info["mcp_read"] = True
         boundary(request.method, request.url.path)
     info["is_ai"] = ai_path or bool(delegated)
     from app.core.audit_context import context
@@ -867,7 +872,7 @@ def bind_http(db, user, request, claims):
     return cleanup
 
 
-def delegated_token(authorization, method, path, payload=None):
+def delegated_token(authorization, method, path, payload=None, *, mcp_read=False, pack_context=None):
     from app.core.security import verify_access_token, create_access_token
 
     claims = verify_access_token(authorization.partition(" ")[2])
@@ -892,6 +897,7 @@ def delegated_token(authorization, method, path, payload=None):
             **({'branch_id':branch_id} if branch_id is not None else {}),
             "method": method,
             "path": path,
+            **({"mcp_read": True, "pack": pack_context} if mcp_read and method == "GET" else {}),
             "arguments": digest(
                 __import__("httpx").QueryParams(payload or {}).multi_items()
                 if method == "GET"
